@@ -1,0 +1,77 @@
+[
+  {
+    "name": "the row as it was reported: en dashes under a three-column header",
+    "input": "| Merkmal | Lifetime Access (heute kaufbar) | Agency Plan (coming soon) |\n| – | – | – |\n| Zahlmodell | Einmalzahlung, kein Abo | jährliche Erneuerung |\n| Anzahl Projekte | unbegrenzt | 10 |\n",
+    "expected": "| Merkmal | Lifetime Access (heute kaufbar) | Agency Plan (coming soon) |\n| --- | --- | --- |\n| Zahlmodell | Einmalzahlung, kein Abo | jährliche Erneuerung |\n| Anzahl Projekte | unbegrenzt | 10 |\n"
+  },
+  {
+    "name": "em dashes keep their alignment colons",
+    "input": "| Name | Preis |\n|:—|—:|\n| A | 1 |",
+    "expected": "| Name | Preis |\n|:---|---:|\n| A | 1 |"
+  },
+  {
+    "name": "a minus sign, a figure dash and no outer pipes",
+    "input": "Name | Preis\n− | ‒‒\nA | 1",
+    "expected": "Name | Preis\n--- | ---\nA | 1"
+  },
+  {
+    "name": "hyphens and an en dash in one row",
+    "input": "| A | B |\n| ----- | –– |",
+    "expected": "| A | B |\n| --- | --- |"
+  },
+  {
+    "name": "a single column",
+    "input": "| Nur eine Spalte |\n| — |\n| Wert |",
+    "expected": "| Nur eine Spalte |\n| --- |\n| Wert |"
+  },
+  {
+    "name": "an escaped pipe in the header is text, not a cell",
+    "input": "| a \\| b | c |\n| – | – |",
+    "expected": "| a \\| b | c |\n| --- | --- |"
+  },
+  {
+    "name": "Windows line endings stay Windows line endings",
+    "input": "| A | B |\r\n| – | – |\r\n| 1 | 2 |\r\n",
+    "expected": "| A | B |\r\n| --- | --- |\r\n| 1 | 2 |\r\n"
+  },
+  {
+    "name": "a row already made of hyphens is left byte for byte",
+    "input": "| A | B |\n| --- | :-: |\nMit einem Gedankenstrich – hier.",
+    "expected": "| A | B |\n| --- | :-: |\nMit einem Gedankenstrich – hier."
+  },
+  {
+    "name": "a header with another number of cells is no table, so the row is left",
+    "input": "| A | B | C |\n| – | – |",
+    "expected": "| A | B | C |\n| – | – |"
+  },
+  {
+    "name": "no row with a pipe above it, so it is not an alignment row",
+    "input": "Absatz.\n\n| – | – |",
+    "expected": "Absatz.\n\n| – | – |"
+  },
+  {
+    "name": "a dash rule with no pipe at all is not a table",
+    "input": "| A | B |\n———",
+    "expected": "| A | B |\n———"
+  },
+  {
+    "name": "prose with a dash and a pipe in it is prose",
+    "input": "a | b\nx – y | z",
+    "expected": "a | b\nx – y | z"
+  },
+  {
+    "name": "nothing inside a fenced block is touched",
+    "input": "```markdown\n| A | B |\n| – | – |\n```\n\n| C | D |\n| – | – |",
+    "expected": "```markdown\n| A | B |\n| – | – |\n```\n\n| C | D |\n| --- | --- |"
+  },
+  {
+    "name": "a fence is closed only by a run at least as long as the one that opened it",
+    "input": "````\n```\n| A | B |\n| – | – |\n```\n````",
+    "expected": "````\n```\n| A | B |\n| – | – |\n```\n````"
+  },
+  {
+    "name": "indented by four spaces it is code",
+    "input": "    | A | B |\n    | – | – |",
+    "expected": "    | A | B |\n    | – | – |"
+  }
+]

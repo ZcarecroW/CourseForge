@@ -132,6 +132,34 @@ one card per group. The scheduler card is the one that matters most: your host
 calls `cron.php` once a minute, and from then on runs and publishing carry on
 with the browser closed.
 
+## What is new in 5.5.2
+
+**A table whose alignment row was drawn with dashes is a table again.** The row
+under a table's header has to be made of hyphens - `| --- | --- |` - for the
+preview and for BookStack to see a table at all. Drawn with en or em dashes, as
+in `| – | – | – |`, it is plain text, and the table above it came out as lines
+of pipes. A model, a pasted text or the punctuation pass could draw it that
+way. Such a row is now shown in the preview and sent to BookStack as hyphens -
+only where it can be nothing else: directly under a row with as many cells,
+never inside a code block. The page keeps the text it was written with, like
+the cross references that are resolved on the way out.
+
+A page already published with such a table shows as out of sync after the
+update, because what would be sent now differs from what the wiki has. One
+publish puts the table into BookStack.
+
+**The punctuation pass leaves every alignment row alone.** It kept its hands off
+a row with outer pipes, but one written without them, `:--- | --- | ---:`, had
+its middle turned into an en dash, and a rule drawn as `- - -` became `- – -`.
+Both are now lifted out before the rules run, with rows drawn in any dash.
+
+The preview and the server repair a row by the same rule, held to one set of
+cases (`tools/table-fixtures.json`) from both sides: `node tools/tables-test.mjs`
+for the preview, `tests/tables.test.php` for the server, and the Checks workflow
+runs both.
+
+Upgrading from 5.5.1 is a normal update with nothing to migrate.
+
 ## What is new in 5.5.1
 
 **If you installed 5.5.0, take this one.** In 5.5.0 the Publish tab of every

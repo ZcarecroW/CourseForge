@@ -118,6 +118,7 @@ php tests/run.php openrouter   # only the files whose name contains that word
 node tools/check-js.mjs        # every name the front end reads exists where it reads it
 node tools/outline-test.mjs    # the JavaScript outline parser against the PHP one's fixtures
 node tools/detect-test.mjs     # the language detector's corpus
+node tools/tables-test.mjs     # the preview's table repair against the server's fixtures
 php tools/assets.php --check   # every asset URL carries the current version
 ```
 

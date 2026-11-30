@@ -31,6 +31,7 @@
  */
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { repairTables } from '@/core/tables.js';
 
 /**
  * Links in the preview open in a new tab and cannot reach back into the app.
@@ -229,8 +230,10 @@ const PROSE_POLICY = {
 /** Preview HTML: sanitised, line-anchored, with the async parts still pending. */
 export function renderMarkdown(text) {
   // The lexer normalises line endings before it starts, so the source the line
-  // count is measured against has to be normalised too.
-  const source = String(text ?? '').replace(/\r\n|\r/g, '\n');
+  // count is measured against has to be normalised too. A table drawn with
+  // dashes is shown as the table BookStack will be sent (core/tables.js); the
+  // repair moves nothing between lines, so the count still holds.
+  const source = repairTables(String(text ?? '').replace(/\r\n|\r/g, '\n'));
   if (source.trim() === '') return '';
   const tokens = withLines(md.lexer(source), source);
   return DOMPurify.sanitize(md.parser(tokens), PROSE_POLICY);

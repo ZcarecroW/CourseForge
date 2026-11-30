@@ -64,12 +64,20 @@ final class AutoLinker
     }
 
     /**
-     * Rewrites every marker outside code blocks.
+     * Rewrites every marker outside code blocks - the page as it goes to
+     * BookStack.
+     *
+     * Every way out passes through here: the publisher, the fingerprint that
+     * says whether a page is out of sync, and the MCP preview of a push. So
+     * this is also where a table whose alignment row was drawn with dashes is
+     * put right (Markdown::repairTables()), on the way out like the links and
+     * for the same reason: the stored text stays what was written.
      *
      * @return array{content:string,resolved:int,pending:int,dropped:int,unknown:string[]}
      */
     public static function apply(string $markdown, LinkIndex $index, int $selfPageId = 0): array
     {
+        $markdown = Markdown::repairTables($markdown);
         $result = ['content' => $markdown, 'resolved' => 0, 'pending' => 0, 'dropped' => 0, 'unknown' => []];
         if ($markdown === '' || !self::hasMarkers($markdown)) {
             return $result;

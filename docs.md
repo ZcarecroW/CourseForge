@@ -873,7 +873,9 @@ Four things are worth knowing about it.
 
 **It never touches anything that is not prose.** A fenced block, an inline span,
 a link and its target, a bare address, an HTML tag, an HTML comment, a formula, a
-table's alignment row, a character the author escaped on purpose, and the two
+table's alignment row (with or without its outer pipes, and in whatever dashes it
+was drawn), a rule drawn as `- - -`, a character the author escaped on purpose,
+and the two
 markers CourseForge writes into a page — a cross reference and a cloze deletion —
 are lifted out before the rules run and put back exactly as they were. Turning a
 straight quote into a curly one inside a JSON sample is not a typographic
@@ -2845,6 +2847,8 @@ tools/deploy.php      an FTP deploy that uploads only what changed
 tools/router-dev.php  makes `php -S` behave roughly like the .htaccess
 tools/check-js.mjs    every name the front end reads exists where it reads it
 tools/detect-test.mjs the corpus behind the language detector
+tools/tables-test.mjs the preview's table repair against the cases in
+                      tools/table-fixtures.json, which the server's follows too
 tools/outline-test.mjs
                       the JavaScript outline parser against the fixtures
                       tools/outline-fixtures.php writes from the PHP one

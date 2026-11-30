@@ -37,6 +37,9 @@ jobs:
       - name: Outline parser against the PHP fixtures
         run: node tools/outline-test.mjs
 
+      - name: Table repair against the PHP fixtures
+        run: node tools/tables-test.mjs
+
   php:
     runs-on: ubuntu-latest
     strategy:

@@ -4,10 +4,11 @@ declare(strict_types=1);
 namespace CourseForge\Support;
 
 /**
- * Minimal Markdown → HTML converter.
+ * Minimal Markdown → HTML converter, and the Markdown a page goes out as.
  *
- * Only used for book and chapter *descriptions*, which BookStack stores as
- * HTML. Page bodies are handed to BookStack as Markdown and never touched.
+ * toHtml() is only used for book and chapter *descriptions*, which BookStack
+ * stores as HTML. Page bodies are handed to BookStack as Markdown, touched only
+ * where it would otherwise not be read as meant - see repairTables().
  */
 final class Markdown
 {
@@ -111,6 +112,91 @@ final class Markdown
             $out .= $segment['code'] ? $segment['text'] : $transform($segment['text']);
         }
         return $out;
+    }
+
+    /**
+     * Every character that is drawn as a dash: the hyphen-minus Markdown asks
+     * for, and the hyphens, dashes and minus sign a model, a word processor or
+     * an autocorrect put in its place. As the inside of a character class.
+     */
+    public const DASHES = '\-\x{2010}-\x{2015}\x{2212}';
+
+    /**
+     * Puts back the alignment row of a table that was written with dashes.
+     *
+     * GitHub-flavoured Markdown - the preview's and BookStack's - recognises a
+     * table by the row under its header, and that row has to be made of
+     * hyphen-minus: `| --- | :---: |`. One drawn with en or em dashes, as in
+     * `| – | – | – |`, is just text, and the whole table is then printed as
+     * lines of pipes. A model, a pasted text or a typographer's pass can
+     * produce that row, because to the eye it is the same one.
+     *
+     * Only a row that cannot be anything else is touched: every cell of it is
+     * dashes with an optional colon at either end, at least one of them is not
+     * a hyphen-minus, it stands directly under a row with a pipe in it, and
+     * the two have the same number of cells, as a table's header and
+     * alignment row must. Each run of dashes becomes `---`; colons, spacing,
+     * pipes and line endings stay as they were, so line numbers do too.
+     * Nothing inside a fenced block is looked at, and a document without a
+     * single such dash comes back untouched.
+     *
+     * This runs on the way out - for BookStack in AutoLinker::apply(), for the
+     * preview in assets/js/core/tables.js, which follows the same fixtures
+     * (tools/table-fixtures.json) - and never on what is stored.
+     */
+    public static function repairTables(string $markdown): string
+    {
+        if (preg_match('/[\x{2010}-\x{2015}\x{2212}]/u', $markdown) !== 1) {
+            return $markdown;
+        }
+
+        $dash = '[' . self::DASHES . ']+';
+        $cell = '[ \t]*:?' . $dash . ':?[ \t]*';
+        $alignment = '/^ {0,3}\|?' . $cell . '(?:\|' . $cell . ')*\|?[ \t]*$/u';
+
+        $lines = preg_split('/(?<=\n)/', $markdown, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $fence = null;
+        $above = '';
+        foreach ($lines as $i => $line) {
+            $body = rtrim($line, "\r\n");
+            // The fences as segments() reads them: closed by the same
+            // character, at least as many of it.
+            if (preg_match('/^[ \t]{0,3}(`{3,}|~{3,})/', $body, $m) === 1) {
+                if ($fence === null) {
+                    $fence = $m[1];
+                } elseif ($m[1][0] === $fence[0] && strlen($m[1]) >= strlen($fence)) {
+                    $fence = null;
+                }
+                $above = '';
+                continue;
+            }
+            if ($fence !== null) {
+                continue;
+            }
+            if (str_contains($body, '|')
+                && preg_match('/[\x{2010}-\x{2015}\x{2212}]/u', $body) === 1
+                && preg_match($alignment, $body) === 1
+                && str_contains($above, '|')
+                && self::cellCount($above) === self::cellCount($body)) {
+                $lines[$i] = (string)preg_replace('/' . $dash . '/u', '---', $body) . substr($line, strlen($body));
+            }
+            $above = $body;
+        }
+
+        return implode('', $lines);
+    }
+
+    /** How many cells a table row has: pipes between them, an outer pair optional, an escaped one text. */
+    private static function cellCount(string $row): int
+    {
+        $row = trim($row, " \t");
+        if (str_starts_with($row, '|')) {
+            $row = substr($row, 1);
+        }
+        if (str_ends_with($row, '|') && !str_ends_with($row, '\\|')) {
+            $row = substr($row, 0, -1);
+        }
+        return count(preg_split('/(?<!\\\\)\|/', $row) ?: []);
     }
 
     /**

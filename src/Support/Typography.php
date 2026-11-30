@@ -143,7 +143,14 @@ final class Typography
         . '|\{\{[^}\n]*\}\}'                    // a cloze deletion or a prompt placeholder
         . '|\(\x{1F517}(?:[^()\n]|\([^()\n]*\))*\)'  // a cross-reference marker, one level of parentheses inside ("Arrays (Teil 1)") as AutoLinker reads it
         . '|(?:https?|mailto):\S+'              // a bare address
-        . '|^\s*\|[\s:|-]+\|\s*$'               // a table's alignment row
+        // A table's alignment row, with its outer pipes or without them and in
+        // whatever dashes it was drawn - the dash rule below turned the middle
+        // of `--- | --- | ---` into an en dash, and an em-dash row into an
+        // en-dash one. Markdown::repairTables() puts a dash row right on the
+        // way out; this pass must not make one in the first place.
+        . '|^[ \t]*\|[ \t]*:?[\-\x{2010}-\x{2015}\x{2212}]+:?[ \t]*\|[ \t\r]*$'
+        . '|^[ \t]*\|?[ \t]*:?[\-\x{2010}-\x{2015}\x{2212}]+:?[ \t]*(?:\|[ \t]*:?[\-\x{2010}-\x{2015}\x{2212}]+:?[ \t]*)+\|?[ \t\r]*$'
+        . '|^[ ]{0,3}(?:-[ \t]*){3,}\r?$'       // a rule drawn as - - -, which the dash rule turned into - – -
         . '|\\\\[\p{P}\p{S}]'                   // a character the author escaped on purpose
         . '|```[\s\S]*$'                        // a fence nobody closed
         . '|~~~[\s\S]*$'

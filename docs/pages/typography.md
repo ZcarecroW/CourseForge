@@ -26,7 +26,9 @@ A language CourseForge does not recognise is set the English way. The course lan
 
 ## What it never touches
 
-Anything that is not prose: fenced code blocks, inline code, links and their targets, bare addresses, HTML tags and comments, formulas, a table's alignment row, characters escaped on purpose, cross-reference markers and cloze deletions. They are lifted out before the rules run and put back exactly as they were. A curly quote inside a JSON example is not typography, it is a broken example.
+Anything that is not prose: fenced code blocks, inline code, links and their targets, bare addresses, HTML tags and comments, formulas, a table's alignment row (with or without its outer pipes), a rule drawn as `- - -`, characters escaped on purpose, cross-reference markers and cloze deletions. They are lifted out before the rules run and put back exactly as they were. A curly quote inside a JSON example is not typography, it is a broken example.
+
+An alignment row only works when it is made of hyphens: `| – | – |` drawn with dashes turns the table above it into lines of pipes. Wherever such a row came from - a model, a pasted text - it is sent to BookStack and shown in the preview as `| --- | --- |`, while the page keeps the text it was written with.
 
 It reads a quotation mark the way a reader does: by **position** first (a mark glued to text on one side has said which side it is on, stepping over Markdown emphasis), by **depth** second, and by the glyph last. Nested quotations come out as `„… ‚…‘ …“` whatever was typed.
 
