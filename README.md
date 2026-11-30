@@ -174,6 +174,12 @@ as still to do.
   least, rather than sitting on the button the step is about.
 - A course opened and left again before it had finished loading no longer pulls
   the screen back to itself when its answer arrives.
+- Whether PHP refuses CourseForge's session settings while upload-progress
+  tracking is on is now asked of PHP rather than read off its version number.
+  Distributions backport the November 2026 fix to older branches, so the
+  installation check could call a host's sessions fine that were running on
+  the host's defaults. The first run of the new workflow found it: the packaged
+  PHP 8.1.34 there refuses, the 8.1.34 from php.net does not.
 
 Upgrading from 5.5.0 is a normal update with nothing to migrate. From 5.4, it is
 the 5.5 upgrade described below.

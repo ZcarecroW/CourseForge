@@ -417,9 +417,20 @@ test('a PHP that refuses runtime session settings degrades the session instead o
     $child = b1Child(<<<'PHP'
         ob_start();
         require 'src/bootstrap.php';
+        // Whether this PHP refuses, asked before boot() and without it: one
+        // setting rewritten with the value it already has.
         try {
+            ini_set('session.use_strict_mode', (string)ini_get('session.use_strict_mode'));
+            $refuses = false;
+        } catch (Error) {
+            $refuses = true;
+        }
+        try {
+            $probed = CourseForge\Security\Session::refusesRuntimeSettings();
             CourseForge\Security\Session::boot();
-            $out = json_encode(['active' => session_status() === PHP_SESSION_ACTIVE, 'degraded' => CourseForge\Security\Session::degraded(), 'csrf' => CourseForge\Security\Session::csrf() !== '']);
+            $out = json_encode(['active' => session_status() === PHP_SESSION_ACTIVE, 'degraded' => CourseForge\Security\Session::degraded(),
+                'csrf' => CourseForge\Security\Session::csrf() !== '', 'refuses' => $refuses, 'probed' => $probed,
+                'after' => CourseForge\Security\Session::refusesRuntimeSettings()]);
         } catch (Throwable $e) {
             $out = json_encode(['error' => get_class($e) . ': ' . $e->getMessage()]);
         }
@@ -430,9 +441,28 @@ test('a PHP that refuses runtime session settings degrades the session instead o
     ok(is_array($state) && !isset($state['error']), 'no exception escaped boot(): ' . $child['out'] . $child['err']);
     same(true, $state['active'], 'a session is running');
     same(true, $state['csrf'], 'with a CSRF token');
-    $refuses = PHP_VERSION_ID >= 80513 || (PHP_VERSION_ID >= 80428 && PHP_VERSION_ID < 80500)
+
+    // Decided by what this PHP does, not by its version: distributions
+    // backport the fix, and GitHub's PHP 8.1.34 refuses where php.net's does
+    // not. The releases that carry the fix upstream must refuse, though.
+    $fixedUpstream = PHP_VERSION_ID >= 80513 || (PHP_VERSION_ID >= 80428 && PHP_VERSION_ID < 80500)
         || (PHP_VERSION_ID >= 80337 && PHP_VERSION_ID < 80400) || (PHP_VERSION_ID >= 80236 && PHP_VERSION_ID < 80300);
-    same($refuses, $state['degraded'], 'degraded exactly where PHP refuses the settings');
+    if ($fixedUpstream) {
+        same(true, $state['refuses'], PHP_VERSION . ' carries the November 2026 fix, so it refuses');
+    }
+    same($state['refuses'], $state['degraded'], 'degraded exactly where PHP refuses the settings');
+    same($state['refuses'], $state['probed'], 'Session::refusesRuntimeSettings() gives the same answer before boot()');
+    same($state['refuses'], $state['after'], 'and after it, from what boot() met');
+});
+
+test('a PHP with upload-progress tracking off is never taken for one that refuses', static function (): void {
+    $child = b1Child(<<<'PHP'
+        require 'src/bootstrap.php';
+        echo json_encode(['probed' => CourseForge\Security\Session::refusesRuntimeSettings(), 'strict' => ini_get('session.use_strict_mode')]);
+        PHP, ['session.upload_progress.enabled' => '0', 'session.use_strict_mode' => '0']);
+    $state = json_decode($child['out'], true);
+    same(false, $state['probed'] ?? null, 'nothing is refused with tracking off: ' . $child['out'] . $child['err']);
+    same('0', $state['strict'] ?? null, 'and asking changed no setting');
 });
 
 test('Diagnostics names the upload-progress setting and the SQLite library', static function (): void {
@@ -442,17 +472,26 @@ test('Diagnostics names the upload-progress setting and the SQLite library', sta
 
     // Set explicitly in a fresh process both ways: PHP before the November
     // 2026 release ships with it on, the releases since with it off.
-    $statusWith = static function (string $value): ?string {
+    $statusWith = static function (string $value): array {
         $child = b1Child(<<<'PHP'
             require 'src/bootstrap.php';
+            try {
+                ini_set('session.use_strict_mode', (string)ini_get('session.use_strict_mode'));
+                $refuses = false;
+            } catch (Error) {
+                $refuses = true;
+            }
             $runtime = CourseForge\Support\Diagnostics::run()['sections'][0];
-            echo json_encode(array_column($runtime['checks'], 'status', 'key'));
+            echo json_encode(['refuses' => $refuses, 'statuses' => array_column($runtime['checks'], 'status', 'key')]);
             PHP, ['session.upload_progress.enabled' => $value]);
-        $statuses = json_decode($child['out'], true);
-        return is_array($statuses) ? ($statuses['session_upload_progress'] ?? null) : null;
+        $answer = json_decode($child['out'], true);
+        return [$answer['statuses']['session_upload_progress'] ?? null, $answer['refuses'] ?? null];
     };
-    same('ok', $statusWith('0'), 'switched off, the row passes');
-    ok(in_array($statusWith('1'), ['fail', 'warn'], true), 'switched on, it is reported');
+    same('ok', $statusWith('0')[0], 'switched off, the row passes');
+    // On: a failure where this PHP refuses CourseForge's session settings,
+    // because sessions then run on the host's; a warning where it does not.
+    [$status, $refuses] = $statusWith('1');
+    same($refuses ? 'fail' : 'warn', $status, 'switched on, it is reported as what it does on this PHP');
 });
 
 /* ------------------------------------------------------- 10. the deep check */

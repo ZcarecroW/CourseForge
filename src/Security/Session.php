@@ -84,6 +84,31 @@ final class Session
         return self::$frozen;
     }
 
+    /**
+     * Whether this PHP refuses runtime changes to session settings while
+     * upload-progress tracking is on - see $frozen.
+     *
+     * Asked of PHP rather than read off its version: distributions backport
+     * the November 2026 fix to branches whose version number says nothing
+     * about it (an 8.1.34 from a packaged repository refuses, the 8.1.34 from
+     * php.net does not). Rewriting one setting with the value it already has
+     * is a change PHP checks like any other, and leaves nothing changed. With a
+     * session already running PHP would refuse for that reason instead, so the
+     * answer is then the one boot() got.
+     */
+    public static function refusesRuntimeSettings(): bool
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            return self::$frozen;
+        }
+        try {
+            @ini_set('session.use_strict_mode', (string)ini_get('session.use_strict_mode'));
+            return false;
+        } catch (Error) {
+            return true;
+        }
+    }
+
     /** Whether PHP's upload-progress tracking is switched on - see $frozen. */
     public static function uploadProgressOn(): bool
     {

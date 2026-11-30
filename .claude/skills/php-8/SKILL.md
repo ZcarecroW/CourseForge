@@ -146,6 +146,16 @@ first, so on such a host every browser API request answers 500. Detect it
 Diagnostics with the fix, and decide how `Session::boot()` degrades. Details:
 `references/curl-openssl-session.md` section 3.
 
+**Never infer "has the fix" from `PHP_VERSION_ID`.** Distributions backport it: GitHub Actions'
+`setup-php` 8.1.34 (a packaged build, 21 Nov 2026) refuses exactly like 8.5.13, while php.net's
+8.1.34 (`cf-php:8.1`) does not - same version number, opposite behaviour. Ask PHP instead:
+rewriting one setting with the value it already has,
+`ini_set('session.use_strict_mode', (string)ini_get('session.use_strict_mode'))`, throws the Error
+on a fixed build and changes nothing either way [run 8.1.34, 8.5.13, 8.6.0]. With a session already
+active PHP refuses for that reason instead, so read what `boot()` met. Both live in
+`Session::refusesRuntimeSettings()`, which Diagnostics and `tests/b1-fixes.test.php` use (5.5.1 -
+5.5.0's test predicted by version and failed on the CI's 8.1).
+
 8.6 changed the session defaults to `use_strict_mode=1`, `cookie_httponly=1`, `cookie_samesite=Lax`.
 CourseForge sets all three explicitly, so it is unaffected. Keep setting them: 8.5 still defaults to
 the insecure values.

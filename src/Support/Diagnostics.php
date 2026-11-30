@@ -6,6 +6,7 @@ namespace CourseForge\Support;
 use CourseForge\Ai\Run\RunManager;
 use CourseForge\Domain\Details;
 use CourseForge\Security\Invite;
+use CourseForge\Security\Session;
 use CourseForge\Security\Users;
 use Throwable;
 
@@ -171,13 +172,10 @@ final class Diagnostics
             . 'release of 19 November 2026 and is PHP\'s own mitigation for CVE-2026-109619, CVE-2026-115560 and '
             . 'CVE-2026-126714; CourseForge does not use it.';
 
-        // Only the releases with the fix refuse the settings; on an older PHP
-        // the setting is the same exposure without the symptom.
-        $refuses = PHP_VERSION_ID >= 80513
-            || (PHP_VERSION_ID >= 80428 && PHP_VERSION_ID < 80500)
-            || (PHP_VERSION_ID >= 80337 && PHP_VERSION_ID < 80400)
-            || (PHP_VERSION_ID >= 80236 && PHP_VERSION_ID < 80300);
-        if (!$refuses) {
+        // Only a PHP with the fix refuses the settings; without it the setting
+        // is the same exposure without the symptom. Asked of PHP itself, not of
+        // its version number: distributions backport the fix to older branches.
+        if (!Session::refusesRuntimeSettings()) {
             return self::warn('session_upload_progress', 'Session upload progress', 'on', $hint);
         }
         return self::fail(
