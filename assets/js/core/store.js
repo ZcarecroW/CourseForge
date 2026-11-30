@@ -282,6 +282,9 @@ export function applyBookStackDev(payload) {
   return payload;
 }
 
+/** The workspace load under way, or the last one to finish. See workspaceSettled(). */
+let workspaceLoad = Promise.resolve();
+
 /**
  * Everything a signed-in account needs before a screen can be drawn.
  *
@@ -294,11 +297,26 @@ export function applyBookStackDev(payload) {
  * again the moment the password is chosen, and that is when the workspace fills
  * in.
  */
-export async function loadWorkspace() {
+export function loadWorkspace() {
+  workspaceLoad = fetchWorkspace();
+  return workspaceLoad;
+}
+
+async function fetchWorkspace() {
   if (mustChangePassword.value) return;
   await loadCatalogue();
   await Promise.all([loadProfiles(), loadProjects(), loadTags(), loadBookStackDev()]);
 }
+
+/**
+ * Settles once the workspace load under way has, whether it worked or not.
+ *
+ * Sign-in sets the user before it loads the courses, so anything keyed on
+ * "signed in" runs while the lists are still empty. The tour is: it starts by
+ * itself for a new account, and builds its steps from what is there - started
+ * before the courses had arrived, it left out the whole chapter about them.
+ */
+export const workspaceSettled = () => workspaceLoad.catch(() => {});
 
 /* ----------------------------------------------------------- administration
  *
@@ -488,6 +506,14 @@ function refresh(view) {
 }
 
 /**
+ * Which openProject() call is the latest. Two clicks on two courses in quick
+ * succession race; the answer that arrives last must not win over the course
+ * that was asked for last. Leaving for another screen counts as asking for
+ * something else, so a course that answers after that stays closed.
+ */
+let openTicket = 0;
+
+/**
  * @param {string} view
  * @param {object} [options]
  * @param {boolean} [options.discard=false]  the person has been asked about
@@ -503,7 +529,10 @@ export function go(view, { discard = false } = {}) {
   state.leaving = null;
   state.view = view;
   state.sidebarOpen = false;
-  if (view !== 'project') state.project = null;
+  if (view !== 'project') {
+    state.project = null;
+    openTicket++;
+  }
   refresh(view);
 }
 
@@ -511,13 +540,6 @@ export function go(view, { discard = false } = {}) {
 export function stayPut() {
   state.leaving = null;
 }
-
-/**
- * Which openProject() call is the latest. Two clicks on two courses in quick
- * succession race; the answer that arrives last must not win over the course
- * that was asked for last.
- */
-let openTicket = 0;
 
 export async function openProject(id) {
   const ticket = ++openTicket;
@@ -541,6 +563,7 @@ export function closeProject({ discard = false } = {}) {
   if (!discard && unsavedBlocks('projects')) return;
   state.leaving = null;
   state.project = null;
+  openTicket++;
   state.view = 'projects';
   refresh('projects');
 }

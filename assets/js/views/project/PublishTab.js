@@ -164,10 +164,7 @@ export const PublishTab = {
       if (open) {
         const p = targetProgress(open, row.id);
         const total = stats.value.generated ?? 0;
-        // Busy while a write of this tab is out, and while a push is being queued.
-    const anyBusy = computed(() => busy.value || queueing.value);
-
-    return {
+        return {
           tone: 'c-accent', icon: 'spinner', spin: true,
           text: p.status === 'partial' && p.pages
             ? `Publishing: ${p.pages} of ${plural(total, 'page')} written so far`
@@ -379,6 +376,9 @@ export const PublishTab = {
       if (!c.healthy) return `The scheduler last called in ${c.last_at ? relativeTime(c.last_at) : 'never'}, so this tab works a queued task itself while it is open.`;
       return `Worked by the scheduler, which last called in ${relativeTime(c.last_at)}. You can close this tab.`;
     });
+
+    /** Busy while a write of this tab is out, and while a push is being queued. */
+    const anyBusy = computed(() => busy.value || queueing.value);
 
     return {
       state, project, targets, shelvesFor, loadingShelves, force, removing, switching,

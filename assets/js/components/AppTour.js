@@ -135,8 +135,21 @@ export const AppTour = {
         left = s.left - GAP - cw;
         side = 'left';
       } else {
-        top = clampTop(vh - ch - MARGIN);
-        left = clampLeft((vw - cw) / 2);
+        // No side has room for the whole card - a large panel on a laptop
+        // screen. Of the four sides, pushed back inside the window, it takes
+        // the one where it covers least of what it is talking about. Centred
+        // at the bottom, as it used to be, it sat on the very button a step
+        // was pointing out. It overlaps, so it has no pointer.
+        const covered = (c) => Math.max(0, Math.min(c.left + cw, s.left + s.width) - Math.max(c.left, s.left))
+          * Math.max(0, Math.min(c.top + ch, s.top + s.height) - Math.max(c.top, s.top));
+        const best = [
+          { top: clampTop(midY - ch / 2), left: clampLeft(s.left + s.width + GAP) },
+          { top: clampTop(midY - ch / 2), left: clampLeft(s.left - GAP - cw) },
+          { top: clampTop(s.top + s.height + GAP), left: clampLeft(midX - cw / 2) },
+          { top: clampTop(s.top - GAP - ch), left: clampLeft(midX - cw / 2) },
+        ].reduce((a, b) => (covered(b) < covered(a) ? b : a));
+        top = best.top;
+        left = best.left;
       }
 
       // Where along its edge the pointer sits: opposite the middle of the

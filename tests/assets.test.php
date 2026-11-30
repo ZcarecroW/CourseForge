@@ -147,6 +147,24 @@ test('nothing imports another module by a relative path', function (): void {
     same([], $offenders, 'every cross-module import goes through the import map');
 });
 
+test('the front end reads no name the browser would fail on', function (): void {
+    // 5.5.0 shipped a Publish tab that drew nothing: one `const` had landed
+    // inside an `if`, so the name setup() handed its template did not exist
+    // where setup() returned it. Not a syntax error, so every module loaded and
+    // every test here passed. tools/check-js.mjs reads each module with the
+    // editor's own JavaScript parser and finds that kind of name - in scripts,
+    // in templates, and in imports the import map would not resolve. It needs
+    // Node, which a server need not have; the GitHub workflow always runs it.
+    exec('node --version 2>&1', $version, $found);
+    if ($found !== 0) {
+        ok(true, 'skipped: no node on this machine - .github/workflows/checks.yml runs it on every push');
+        return;
+    }
+    $command = 'node ' . escapeshellarg(CF_ROOT . '/tools/check-js.mjs');
+    exec($command . ' 2>&1', $output, $status);
+    same(0, $status, 'node tools/check-js.mjs is clean: ' . implode("\n", array_slice($output, -15)));
+});
+
 test('tools/assets.php agrees that index.html is already correct', function (): void {
     // The belt to the braces above: run the generator in --check mode and let it
     // have the last word, so a shape these tests do not think about still fails.

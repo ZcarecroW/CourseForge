@@ -132,6 +132,52 @@ one card per group. The scheduler card is the one that matters most: your host
 calls `cron.php` once a minute, and from then on runs and publishing carry on
 with the browser closed.
 
+## What is new in 5.5.1
+
+**If you installed 5.5.0, take this one.** In 5.5.0 the Publish tab of every
+course was empty. One line of a change had landed a block too deep, so a name
+the tab hands its template did not exist where the tab handed it over, and the
+tab stopped before it drew anything. Publishing from the Content tab, from the
+scheduler and over MCP kept working, and nothing stored was touched: the tab
+comes back exactly as it was.
+
+### Why no test saw it, and what sees it now
+
+The front end has no build step - what is in `assets/js` is what the browser
+runs - so nothing compiled it, and a name that does not exist where it is used
+is not a syntax error: the module loaded and every one of the PHP tests passed.
+`tools/check-js.mjs` now stands in for that compiler. It reads every module with
+the JavaScript parser the editor already ships and fails on a name no enclosing
+scope declares, on a name a template reads that its component does not provide,
+and on an import the import map cannot resolve or a module does not export. Run
+against the file 5.5.0 shipped, it names the line. The test suite runs it when
+Node is installed, and a new GitHub workflow runs it, the other Node checks and
+the PHP suite on 8.1, 8.5 and 8.6 on every push.
+
+### Checked on an upgraded installation, both ways
+
+A 5.4.0 installation with a course published to two wikis was upgraded straight
+to 5.5.1, and a copy of it through 5.5.0 first. On both, every screen, every
+course tab and all 42 steps of the tour opened with nothing in the browser
+console. The first publish after the upgrade wrote nothing to BookStack and
+recorded where every page stands; a page moved after that showed as out of sync
+in each wiki until it was pushed, and a push to one wiki left the other marked
+as still to do.
+
+### Also
+
+- The tour that starts by itself for a new account was put together on sign-in
+  before the account's courses and profiles had arrived, and left out the
+  chapters about them - 32 steps instead of 42. It now waits for them.
+- Where no side of a large highlighted panel has room for the tour's card - the
+  Publish panels on a 1024×768 window - the card takes the side where it covers
+  least, rather than sitting on the button the step is about.
+- A course opened and left again before it had finished loading no longer pulls
+  the screen back to itself when its answer arrives.
+
+Upgrading from 5.5.0 is a normal update with nothing to migrate. From 5.4, it is
+the 5.5 upgrade described below.
+
 ## What is new in 5.5
 
 **PHP 8.5.13 or newer.** On 21 October 2026 PHP fixed CVE-2026-109618 and

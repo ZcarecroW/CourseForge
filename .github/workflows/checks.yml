@@ -1,0 +1,66 @@
+# Runs every check CourseForge has on every push and pull request: the PHP test
+# suite on the oldest PHP the code must still run on and the two it is meant
+# for, and the front-end checks that need Node.
+#
+# The front end is buildless - what is in assets/js is what the browser runs -
+# so nothing compiles it before a release. tools/check-js.mjs stands in for
+# that compiler: a name that does not exist where it is used (5.5.0's empty
+# Publish tab), a template reading something its component never provides, or
+# an import the import map cannot resolve fails here instead of in a browser.
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  front-end:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Names, templates and imports
+        run: node tools/check-js.mjs
+
+      - name: Language detector corpus
+        run: node tools/detect-test.mjs
+
+      - name: Outline parser against the PHP fixtures
+        run: node tools/outline-test.mjs
+
+  php:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 8.1 because 5.5 keeps running below its floor on purpose (the
+        # installation check says what to upgrade); 8.5 and 8.6 are what it is
+        # written for.
+        php: ['8.1', '8.5', '8.6']
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, pdo_sqlite, curl, zip
+          ini-values: memory_limit=2G, error_reporting=-1
+          coverage: none
+
+      - name: Show PHP
+        run: php --version
+
+      - name: Every asset URL carries the current version
+        run: php tools/assets.php --check
+
+      - name: Test suite
+        run: php tests/run.php

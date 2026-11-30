@@ -38,8 +38,8 @@ const TEX_EXT_URL = new URL('../../vendor/mathjax/tex-ext-4.1.3', import.meta.ur
  * TeX packages the combined component does not carry, loaded up front.
  *
  * Autoload stays off (it could fetch from anywhere and brings href), so
- * without these color, 	extcolor, oldsymbol, cancel, raket, coloneqq
- * and erb were drawn as red macro names in the preview - while BookStack,
+ * without these \color, \textcolor, \boldsymbol, \cancel, \braket,
+ * \coloneqq and \verb were drawn as red macro names in the preview - while BookStack,
  * which autoloads, renders them. The files are vendored beside the font, under
  * a folder that names the version. Not mhchem: ce fetches a font extension of
  * its own from a CDN. Not bbox: it takes a raw CSS string.

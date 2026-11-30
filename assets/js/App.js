@@ -24,7 +24,7 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue';
 import {
   state, isSignedIn, isAdmin, minPassword, mustChangePassword, secretsLocked, ADMIN_VIEWS,
-  loadSetup, loadSession, loadWorkspace, probeUpdate, go, stayPut, signOut, unsavedWork,
+  loadSetup, loadSession, loadWorkspace, workspaceSettled, probeUpdate, go, stayPut, signOut, unsavedWork,
 } from '@/core/store.js';
 import { toast, attempt, toasts, dismiss } from '@/core/toast.js';
 import { post, put } from '@/core/api.js';
@@ -145,12 +145,12 @@ const COMPONENT_FOR = {
   security: 'security-view',
 };
 
-/* What a destination is called when it has to be named in a sentence. The
-   store holds the view a held-up move was heading for; the words for it are
-   the sidebar's, and the sidebar is here. */
 /** The destination state.leaving names when the move held up is signing out. */
 const SIGN_OUT = '@sign-out';
 
+/* What a destination is called when it has to be named in a sentence. The
+   store holds the view a held-up move was heading for; the words for it are
+   the sidebar's, and the sidebar is here. */
 const NAME_OF = Object.fromEntries(
   [...NAV, ...ADMIN_NAV].map((item) => [item.view, item.label]).concat([['project', 'the course']]),
 );
@@ -274,7 +274,16 @@ export const App = {
        stands on the screens the workspace draws. */
     watch(
       () => state.ready && isSignedIn.value && !mustChangePassword.value && state.user?.tour_seen === false,
-      (due) => { if (due && !tour.active) setTimeout(() => { if (!tour.active) startTour(null, { auto: true }); }, 600); },
+      (due) => {
+        if (!due || tour.active) return;
+        // After the courses and profiles have arrived: the steps about them
+        // are only there when they are, and sign-in loads them after it has
+        // set the user this watches.
+        setTimeout(async () => {
+          await workspaceSettled();
+          if (!tour.active && isSignedIn.value && state.user?.tour_seen === false) startTour(null, { auto: true });
+        }, 600);
+      },
       { immediate: true },
     );
 

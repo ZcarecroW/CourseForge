@@ -2843,6 +2843,7 @@ tools/cron.php        the scheduler, on the command line
 tools/update.php      check, install and roll back from a shell
 tools/deploy.php      an FTP deploy that uploads only what changed
 tools/router-dev.php  makes `php -S` behave roughly like the .htaccess
+tools/check-js.mjs    every name the front end reads exists where it reads it
 tools/detect-test.mjs the corpus behind the language detector
 tools/outline-test.mjs
                       the JavaScript outline parser against the fixtures
@@ -2900,6 +2901,15 @@ provider receives it in the shape its cache needs.
 detector must recognise, twenty-five it must not, and the rule that a fence
 naming the right language is never overruled. It needs Node and nothing else,
 and nothing is generated from it.
+
+`tools/check-js.mjs` stands in for the compiler a buildless front end does not
+have. It reads every module with the JavaScript parser the editor already ships
+and fails on a name that is not declared where it is used, a name a template
+reads that its component's `setup()` does not return, and an import the import
+map cannot resolve or a module does not export. None of those is a syntax
+error, so each would load and pass every PHP test - 5.5.0's empty Publish tab
+was one. `.github/workflows/checks.yml` runs it, the other Node checks and the
+PHP suite on 8.1, 8.5 and 8.6 on every push.
 
 Between them those cover the parts that are hard to see going wrong. The rest is
 checked by `tools/diagnose.php` against a live installation, and by the update's

@@ -115,10 +115,13 @@ No framework, no dependencies - CourseForge installs without Composer, so its te
 ```bash
 php tests/run.php              # every test (458 in 5.4)
 php tests/run.php openrouter   # only the files whose name contains that word
+node tools/check-js.mjs        # every name the front end reads exists where it reads it
 node tools/outline-test.mjs    # the JavaScript outline parser against the PHP one's fixtures
 node tools/detect-test.mjs     # the language detector's corpus
 php tools/assets.php --check   # every asset URL carries the current version
 ```
+
+`tools/check-js.mjs` stands in for the compiler a buildless front end does not have. It reads every module with the JavaScript parser the editor already ships and fails on a name that is not declared where it is used, on a name a component's template reads that its `setup()` does not return, and on an import the import map cannot resolve or a module does not export - none of which is a syntax error, so all of them would otherwise load and pass every test. GitHub runs it, the PHP suite on 8.1, 8.5 and 8.6, and the two other Node checks on every push (`.github/workflows/checks.yml`).
 
 The runner uses a scratch database in the system temp directory, never `data/`. The files worth reading first are the ones whose failure mode is silent: `adapters.test.php` (failures at HTTP 200), `access.test.php` (actor versus owner), `tasks.test.php` (resumable publishing), `jsonl-chunker.test.php`, `typography.test.php` and `course-context.test.php` (page scopes and cache-ordered prompts).
 
