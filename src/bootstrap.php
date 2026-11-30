@@ -8,7 +8,7 @@
  */
 declare(strict_types=1);
 
-const CF_VERSION = '5.5.1';
+const CF_VERSION = '5.5.2';
 
 /** Absolute path of the installation root (the folder holding index.html). */
 define('CF_ROOT', dirname(__DIR__));
