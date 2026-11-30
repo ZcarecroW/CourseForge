@@ -51,7 +51,7 @@ Measured on a course of 20 chapters × 7 pages with six-hundred-word chapter des
 | Identical for every page of the course or chapter | the system text, and only when no page had tags | 35,727 characters |
 | Building the prompt | 18 ms, 10 MB peak | 7 ms, 6 MB peak |
 
-That is **two thirds less input before any cache**, and with Anthropic's cache reading the shared part at a tenth of the price, a little over **nine tenths less billed input** on a live run. Building a prompt also stopped reading the text of every page of the course, which a batch used to do once per page.
+That is **two thirds less input before any cache**, and with Anthropic's cache reading the shared part at a tenth of the price or less - a twentieth on Claude Opus 5.5 and Sonnet 5.5 - a little over **nine tenths less billed input** on a live run. Building a prompt also stopped reading the text of every page of the course, which a batch used to do once per page.
 
 5.2's single cache breakpoint sat on a part of the prompt that differed for every page as soon as pages had tags, so it paid the cache-write premium on every page and was never read back. That is the kind of mistake the byte-identical-prefix rule exists to prevent.
 

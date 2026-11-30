@@ -256,7 +256,7 @@
     const langByCode = new Map();
     const codeKey = (s) => String(s == null ? '' : s).replace(/\r\n?/g, '\n').replace(/\s+$/, '');
 
-    const MERMAID_RE = /^\s*(?:%%\{[\s\S]*?\}%%\s*)?(?:graph\s+(?:TB|TD|BT|RL|LR)\b|flowchart(?:-elk)?\s+(?:TB|TD|BT|RL|LR)\b|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|journey|gantt|pie\b|requirementDiagram|gitGraph|mindmap|timeline|quadrantChart|zenuml|kanban|C4(?:Context|Container|Component|Dynamic|Deployment)|(?:sankey|xychart|block|packet|architecture|radar|treemap)-beta)\b/;
+    const MERMAID_RE = /^\s*(?:---\r?\n[\s\S]*?\r?\n---\s*)?(?:%%\{[\s\S]*?\}%%\s*)?(?:graph\s+(?:TB|TD|BT|RL|LR)\b|flowchart(?:-elk)?\s+(?:TB|TD|BT|RL|LR)\b|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|journey|gantt|pie\b|requirementDiagram|gitGraph|mindmap|timeline|quadrantChart|zenuml|kanban|C4(?:Context|Container|Component|Dynamic|Deployment)|(?:sankey|xychart|block|packet|treemap)(?:-beta)?\b|architecture(?:-beta)?\b|radar-beta|treeView-beta|usecase-beta|swimlane-beta|venn-beta|wardley-beta|cynefin-beta|ishikawa(?:-beta)?|eventmodeling|agentflow(?:-beta)?|railroad(?:-(?:abnf|ebnf|peg))?-beta)\b/;
 
     function langOf(el) {
       if (!el) return '';
@@ -377,7 +377,10 @@
       options: {
         /* Code the highlighter has not rendered yet sits in a <div>, not a
            <pre>, and a formula-shaped comment in it must not be typeset. */
-        ignoreHtmlClass: 'shiki-block|mermaid|mermaid-source|cm-editor|auto-embed|tex2jax_ignore',
+        /* Replacing the option replaces MathJax 4's own default, so its
+           mathjax_ignore class is named here too - an author who wrote it
+           expects it to work. */
+        ignoreHtmlClass: 'shiki-block|mermaid|mermaid-source|cm-editor|auto-embed|tex2jax_ignore|mathjax_ignore',
       },
       startup: {
         ready() {

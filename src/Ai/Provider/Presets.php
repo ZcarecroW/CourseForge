@@ -19,17 +19,29 @@ use CourseForge\Support\HttpException;
  * known to exist, and its third value - 'probe' - means the answer has to be
  * discovered against the user's own key rather than guessed, because a queue
  * can be present on the endpoint and unavailable to the account holding it.
- * `verified` says whether the row was read off live documentation on
- * 2026-08-24 or written from general knowledge; an unverified base URL is a
- * suggestion, not a fact, and must be confirmed by a probe before a badge in
- * the UI claims anything about it. Only one row in this table is verified.
+ * `verified` says whether the row was read off live documentation or written
+ * from general knowledge; an unverified base URL is a suggestion, not a fact,
+ * and must be confirmed by a probe before a badge in the UI claims anything
+ * about it. Every row was re-read against its gateway's own documentation on
+ * 2026-11-30, and each verified row's base URL also answered an
+ * unauthenticated request that day; the one row still unverified is marked
+ * with the reason. The .claude/skills/openai-compatible-gateways skill holds
+ * the evidence, row by row, with the addresses to read it again.
+ *
+ * `batch` is false for a gateway whose queue exists but is not OpenAI-shaped,
+ * and that is a statement about this driver rather than about the gateway.
+ * The file lane uploads JSONL to /files, creates the batch at /batches and
+ * reads `id` and `output_file_id` off OpenAI's own objects; a queue that
+ * takes a name instead of a file, wraps its answer in an envelope of its own
+ * or pages its results is one the probe can find and the driver cannot run,
+ * and a badge that promises it would orphan a paid batch at the first submit.
  *
  * The legend the table was written against, kept verbatim:
  *
  * 'batch'    true    = queue documented and OpenAI-shaped -> enable the queue UI immediately
  *            false   = confirmed absent -> hide the queue UI, never probe
  *            'probe' = unknown -> run the free capability probe (see section 5) on first save
- * 'verified' true    = base_url / quirks confirmed against live docs on 2026-08-24
+ * 'verified' true    = base_url / quirks confirmed against live docs (last on 2026-11-30)
  *            false   = from general knowledge; confirm with GET {base_url}/models before shipping
  * 'strip'            = params this gateway 400s on instead of ignoring
  * 'batch_endpoint'   = the value of the "endpoint" FIELD in the create-batch body.
@@ -86,74 +98,59 @@ final class Presets
             'batch'          => true,
             'batch_endpoint' => '/v1/chat/completions',  // NOTE: no /openai prefix in the field
             'window'         => '7d',                    // Groq's docs recommend 7d over 24h
-            'strip'          => ['logprobs', 'top_logprobs', 'n'], // 400s, does not ignore
-            'max_tokens_field' => 'max_completion_tokens',
-            'models_quirk'   => 'Adds context_window + max_completion_tokens per model - use them, '
-                              . 'do not hardcode. Llama ids were retired 2026-08-16: resolve at runtime.',
+            // 400s rather than ignoring them, and `n` must be 1.
+            'strip'          => ['logprobs', 'top_logprobs', 'logit_bias', 'n'],
+            'max_tokens_field' => 'max_completion_tokens', // max_tokens is marked deprecated
+            'models_quirk'   => 'Adds context_window (and active) per model - use it, do not hardcode. '
+                              . 'The Llama 3.x ids left the free and developer tiers on 2026-08-16: resolve at runtime.',
             'docs'           => 'https://console.groq.com/docs/api-reference',
-            'hint'           => 'Fastest inference; 50% batch discount, 7-day window. Model ids churn - never hardcode.',
+            'hint'           => 'Fastest inference; 50% batch discount, up to a 7-day window. Model ids churn - never hardcode.',
             'verified'       => true,
-        ],
-
-        // ---------- hosted, OpenAI-shaped chat, queue unknown ----------
-        'deepseek' => [
-            'label'    => 'DeepSeek',
-            'base_url' => 'https://api.deepseek.com/v1',
-            'batch'    => 'probe',
-            'docs'     => 'https://api-docs.deepseek.com/',
-            'hint'     => 'Very cheap long-context drafting. Off-peak pricing; check the queue probe result.',
-        ],
-        'together' => [
-            'label'    => 'Together AI',
-            // api.together.xyz still answers, but every current document uses
-            // api.together.ai and that is where the batch tutorial points.
-            'base_url' => 'https://api.together.ai/v1',
-            'batch'    => 'probe',
-            'files_upload_path' => '/files/upload',
-            'file_purpose'      => 'batch-api',
-            'sends_window'      => false,
-            'max_batch_requests' => 50000,
-            'max_batch_megabytes' => 100,
-            'docs'     => 'https://docs.together.ai/docs/inference/batch/tutorial',
-            'hint'     => 'Large open-weight catalogue. Its queue takes 50,000 requests and a 100 MB file, '
-                . 'and uploads to its own address; the probe still decides whether this key can reach it.',
-        ],
-        'fireworks' => [
-            'label'    => 'Fireworks AI',
-            'base_url' => 'https://api.fireworks.ai/inference/v1',
-            'batch'    => 'probe',
-            'models_quirk' => 'Model ids are namespaced paths (accounts/fireworks/models/...). '
-                            . 'Never urlencode into a path segment.',
-            'docs'     => 'https://docs.fireworks.ai/api-reference/introduction',
-            'hint'     => 'Open-weight hosting; model ids contain slashes.',
-        ],
-        'xai' => [
-            'label'    => 'xAI (Grok)',
-            'base_url' => 'https://api.x.ai/v1',
-            'batch'    => 'probe',
-            'docs'     => 'https://docs.x.ai/developers/rest-api-reference',
-            'hint'     => 'Grok models via an OpenAI-shaped endpoint.',
-        ],
-        'mistral' => [
-            'label'    => 'Mistral AI',
-            'base_url' => 'https://api.mistral.ai/v1',
-            'batch'    => false, // native queue exists at /v1/batch/jobs but is NOT OpenAI-shaped
-            'docs'     => 'https://docs.mistral.ai/api/',
-            'hint'     => 'Sync only in 4.0 - Mistral has a queue, but not an OpenAI-shaped one.',
-        ],
-        'cerebras' => [
-            'label'    => 'Cerebras',
-            'base_url' => 'https://api.cerebras.ai/v1',
-            'batch'    => 'probe',
-            'docs'     => 'https://inference-docs.cerebras.ai/',
-            'hint'     => 'Very high token throughput, small catalogue.',
         ],
         'deepinfra' => [
             'label'    => 'DeepInfra',
             'base_url' => 'https://api.deepinfra.com/v1/openai',
-            'batch'    => 'probe',
+            // Documented as OpenAI-compatible end to end: /files with purpose
+            // "batch", /batches with a 24h window, 50,000 lines and 200 MB -
+            // OpenAI's own numbers, so the defaults stand.
+            'batch'    => true,
+            'models_quirk' => 'Answers /models without a key; each entry adds metadata with context_length, '
+                            . 'max_tokens and pricing, and the list includes models that are not chat models.',
             'docs'     => 'https://docs.deepinfra.com/',
-            'hint'     => 'Cheap open-weight hosting.',
+            'hint'     => 'Cheap open-weight hosting. Its batch queue is OpenAI-shaped and takes 20% off.',
+            'verified' => true,
+        ],
+        'moonshot' => [
+            'label'    => 'Moonshot (Kimi)',
+            'base_url' => 'https://api.moonshot.ai/v1',
+            // OpenAI-shaped: purpose "batch", completion_window required and
+            // anywhere from 12h to 7d, a 100 MB file, 40% off.
+            'batch'    => true,
+            'max_batch_megabytes' => 100,
+            'max_tokens_field' => 'max_completion_tokens', // max_tokens is marked deprecated
+            // Every current Kimi model fixes these and answers any other value
+            // with an error - so the profile's temperature would cost a retry
+            // on every live page and fail every line of a batch.
+            'strip'    => ['temperature', 'top_p', 'presence_penalty', 'frequency_penalty', 'n'],
+            'models_quirk' => 'Adds context_length and supports_* flags per model.',
+            'docs'     => 'https://platform.kimi.ai/docs/api/overview',
+            'hint'     => 'Kimi K-series; very large single-response output budgets. The temperature is fixed by '
+                . 'the model, so the profile\'s is not sent.',
+            'verified' => true,
+        ],
+
+        // ---------- hosted, OpenAI-shaped chat, queue unknown ----------
+        'cerebras' => [
+            'label'    => 'Cerebras',
+            'base_url' => 'https://api.cerebras.ai/v1',
+            // OpenAI-shaped, but a private preview granted per account - which
+            // is exactly the question the probe answers against a key.
+            'batch'    => 'probe',
+            'max_tokens_field' => 'max_completion_tokens', // max_tokens is an alias; never send both
+            'models_quirk' => 'Plain OpenAI list. Without a key it answers 403, not 401.',
+            'docs'     => 'https://inference-docs.cerebras.ai/resources/openai',
+            'hint'     => 'Very high token throughput, small catalogue. Its batch queue is a private preview.',
+            'verified' => true,
         ],
         'nebius' => [
             'label'    => 'Nebius Token Factory',
@@ -161,24 +158,101 @@ final class Presets
             // keeps working, but AI Studio is now Token Factory and every
             // current document uses this address.
             'base_url' => 'https://api.tokenfactory.nebius.com/v1',
+            // The /batches routes still answer, but the batch pages were taken
+            // out of the documentation in November 2026: asked, not assumed.
             'batch'    => 'probe',
             'docs'     => 'https://docs.tokenfactory.nebius.com/',
             'hint'     => 'EU-hosted open-weight models.',
+            'verified' => true,
         ],
-        'moonshot' => [
-            'label'    => 'Moonshot (Kimi)',
-            'base_url' => 'https://api.moonshot.ai/v1',
-            'batch'    => 'probe',
-            'docs'     => 'https://platform.kimi.ai/docs',
-            'hint'     => 'Kimi K-series; very large single-response output budgets.',
+
+        // ---------- hosted, OpenAI-shaped chat, no queue this driver can use ----------
+        'deepseek' => [
+            'label'    => 'DeepSeek',
+            // The documented address has no /v1. The old one still answers, so
+            // an account saved with it keeps working.
+            'base_url' => 'https://api.deepseek.com',
+            // No batch API is documented, and every path on this host answers
+            // 401 without a key, so a probe could not tell a route from a wall.
+            'batch'    => false,
+            'models_quirk' => 'Rich list: context_window, max_output_tokens and supported effort levels per model.',
+            'docs'     => 'https://api-docs.deepseek.com/',
+            'hint'     => 'Very cheap long-context drafting. Off-peak hours bill at half price: all but '
+                . '01:00-04:00 and 06:00-10:00 UTC on weekdays.',
+            'verified' => true,
+        ],
+        'together' => [
+            'label'    => 'Together AI',
+            // api.together.xyz still answers, but every current document uses
+            // api.together.ai and that is where the batch tutorial points.
+            'base_url' => 'https://api.together.ai/v1',
+            // Together's own compatibility table lists OpenAI-shaped batches as
+            // not supported. Its native queue is close - the fields below are
+            // its upload address, purpose and ceilings - but the create call
+            // answers {job: {...}, warning} rather than a batch object, so the
+            // file driver would find no id and leave a paid batch running
+            // untracked. Off until the driver reads that envelope.
+            'batch'    => false,
+            'files_upload_path' => '/files/upload',
+            'file_purpose'      => 'batch-api',
+            'sends_window'      => false,
+            'max_batch_requests' => 50000,
+            'max_batch_megabytes' => 100,
+            'docs'     => 'https://docs.together.ai/docs/inference/openai-compatibility',
+            'hint'     => 'Large open-weight catalogue. Live generation only for now: its batch queue answers in '
+                . 'a shape of its own.',
+            'verified' => true,
+        ],
+        'fireworks' => [
+            'label'    => 'Fireworks AI',
+            'base_url' => 'https://api.fireworks.ai/inference/v1',
+            // "Batch is paused": new jobs are refused and dataset uploads
+            // answer 501. It was never OpenAI-shaped in any case.
+            'batch'    => false,
+            'models_quirk' => 'Model ids are namespaced paths (accounts/fireworks/models/...). '
+                            . 'Never urlencode into a path segment.',
+            'docs'     => 'https://docs.fireworks.ai/tools-sdks/openai-compatibility',
+            'hint'     => 'Open-weight hosting; model ids contain slashes. Its batch service is paused.',
+            'verified' => true,
+        ],
+        'xai' => [
+            'label'    => 'xAI / SpaceXSI (Grok)',
+            'base_url' => 'https://api.x.ai/v1',
+            // A queue exists, but it is created with a name rather than a file,
+            // takes its requests inline and pages its results - not a shape
+            // the file driver can run.
+            'batch'    => false,
+            'max_tokens_field' => 'max_completion_tokens', // max_tokens is marked deprecated
+            'models_quirk' => 'Adds aliases, context_length, reasoning-effort capabilities and per-token prices.',
+            'docs'     => 'https://docs.x.ai/developers/rest-api-reference/inference',
+            'hint'     => 'Grok models via an OpenAI-shaped endpoint. The documentation now brands the vendor '
+                . 'SpaceXSI; the API address is unchanged.',
+            'verified' => true,
+        ],
+        'mistral' => [
+            'label'    => 'Mistral AI',
+            // The native API, which has always taken OpenAI's chat body. A
+            // separate OpenAI-compatible preview at /openai/v1 serves chat
+            // completions only - no model list - so it is not the base here.
+            'base_url' => 'https://api.mistral.ai/v1',
+            'batch'    => false, // native queue exists at /v1/batch/jobs but is NOT OpenAI-shaped
+            'models_quirk' => 'Adds capabilities, max_context_length, aliases and deprecation per model.',
+            'docs'     => 'https://docs.mistral.ai/api/',
+            'hint'     => 'Live generation only - Mistral has a queue, but not an OpenAI-shaped one.',
+            'verified' => true,
         ],
         'zai' => [
             'label'    => 'Z.ai (GLM)',
             'base_url' => 'https://api.z.ai/api/paas/v4',
-            'batch'    => 'probe',
-            'models_quirk' => 'Non-/v1 base path; confirm /models exists before enabling the picker.',
-            'docs'     => 'https://docs.z.ai/',
-            'hint'     => 'GLM family at 1M context, aggressive pricing.',
+            // No batch API is documented, and like DeepSeek this host answers
+            // 401 on every path, real or not, so a probe proves nothing.
+            'batch'    => false,
+            // Unverified on purpose: the address is documented, but no /models
+            // route is, and the 401-on-every-path answer cannot show one.
+            'models_quirk' => 'Non-/v1 base path, and no documented /models: type the model id if the list is empty.',
+            'docs'     => 'https://docs.z.ai/api-reference/introduction',
+            'hint'     => 'GLM family at 1M context, aggressive pricing. The GLM Coding Plan has its own '
+                . 'address and keys, and is not this preset.',
         ],
 
         // ---------- self-hosted / local ----------
@@ -192,10 +266,11 @@ final class Presets
             'models_quirk' => '/v1/models works but is thin. Prefer the native GET '
                             . 'http://localhost:11434/api/tags for sizes and families, and always '
                             . 'allow free-text model entry.',
-            'docs'         => 'https://docs.ollama.com/api',
-            'hint'         => 'Local models. WATCH THE CONTEXT WINDOW: the OpenAI shim cannot set '
-                            . 'num_ctx, so a long course prompt can be silently truncated by the '
-                            . 'server default - raise OLLAMA_CONTEXT_LENGTH on the host.',
+            'docs'         => 'https://docs.ollama.com/api/openai-compatibility',
+            'hint'         => 'Local models. WATCH THE CONTEXT WINDOW: the OpenAI API has no way to set '
+                            . 'num_ctx, so a long course prompt runs into the server default (4k to 256k '
+                            . 'depending on VRAM) - raise OLLAMA_CONTEXT_LENGTH on the host.',
+            'verified'     => true,
         ],
         'lmstudio' => [
             'label'        => 'LM Studio (local)',
@@ -207,18 +282,23 @@ final class Presets
                             . 'identifiers, so free-text entry is mandatory.',
             'docs'         => 'https://lmstudio.ai/docs/developer/openai-compat',
             'hint'         => 'Local desktop server. Start the server in LM Studio first; first '
-                            . 'request may block while the model loads - use a long cURL timeout.',
+                            . 'request may block while the model loads - use a long cURL timeout. '
+                            . 'A key is only needed if an API token was switched on in its server settings.',
+            'verified'     => true,
         ],
         'vllm' => [
             'label'        => 'vLLM (self-hosted)',
             'base_url'     => 'http://localhost:8000/v1',
-            'batch'        => false, // vLLM's "batch" is an offline CLI, not an HTTP queue
+            // vLLM's "batch" is an offline CLI over the batch file format; the
+            // server publishes no /v1/batches and no /v1/files.
+            'batch'        => false,
             'requires_key' => false, // unless the server was started with --api-key
             'local'        => true,
             'models_quirk' => '/v1/models returns exactly the served model(s). The id must match '
                             . 'the --served-model-name / HF path EXACTLY or you get a 404.',
-            'docs'         => 'https://docs.vllm.ai/en/latest/serving/openai_compatible_server/',
+            'docs'         => 'https://docs.vllm.ai/en/latest/serving/online_serving/',
             'hint'         => 'Self-hosted GPU serving. Model id must match the server exactly.',
+            'verified'     => true,
         ],
         'llamacpp' => [
             'label'        => 'llama.cpp server (local)',
@@ -226,19 +306,24 @@ final class Presets
             'batch'        => false,
             'requires_key' => false,
             'local'        => true,
-            'models_quirk' => 'Often reports a single placeholder id. Free-text entry required.',
+            'models_quirk' => 'Reports exactly one model, often under a placeholder id. Free-text entry required.',
             'docs'         => 'https://github.com/ggml-org/llama.cpp/tree/master/tools/server',
             'hint'         => 'Bare-metal local inference. One model per server process.',
+            'verified'     => true,
         ],
         'litellm' => [
             'label'        => 'LiteLLM proxy (self-hosted)',
             'base_url'     => 'http://localhost:4000/v1',
-            'batch'        => 'probe', // LiteLLM proxies /batches for backends that have one
+            // LiteLLM proxies /files and /batches only for the backends it
+            // lists - OpenAI, Azure, Vertex, Bedrock, Mistral, vLLM and xAI - so
+            // the answer depends on what this particular proxy fronts.
+            'batch'        => 'probe',
             'local'        => true,
             'requires_key' => false,
             'models_quirk' => 'Ids are the proxy aliases from config.yaml, not upstream ids.',
             'docs'         => 'https://docs.litellm.ai/docs/simple_proxy',
             'hint'         => 'Your own gateway in front of many providers. Probe finds the queue.',
+            'verified'     => true,
         ],
 
         // ---------- escape hatch ----------

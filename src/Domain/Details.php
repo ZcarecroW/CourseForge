@@ -148,7 +148,7 @@ final class Details
             if (!isset($catalogue['features'][$key])) {
                 continue;
             }
-            $state = (int)$state;
+            $state = self::triState($state);
             if ($state !== self::INHERIT) {
                 $features[(string)$key] = $state > 0 ? self::ON : self::OFF;
             }
@@ -167,10 +167,10 @@ final class Details
                 }
                 continue;
             }
-            if (!is_numeric($value)) {
+            if (!is_numeric($value) || !is_finite((float)$value)) {
                 continue;
             }
-            $params[(string)$key] = max((int)$spec['min'], min((int)$spec['max'], (int)$value));
+            $params[(string)$key] = self::clamp($value, $spec);
         }
 
         return ['features' => $features, 'params' => $params];
@@ -212,7 +212,7 @@ final class Details
                     'The feature "' . $key . '" must be -1 (off), 0 (inherit) or 1 (on), not a list or an object.'
                 );
             }
-            $state = (int)$state;
+            $state = self::triState($state);
             if ($state === self::INHERIT) {
                 unset($current['features'][$key]);
             } else {
@@ -248,11 +248,43 @@ final class Details
             // answer for a number that is merely too big, and INF is what a
             // JSON body's 1e400 becomes.
             if (is_numeric($value) && is_finite((float)$value)) {
-                $current['params'][$key] = max((int)$spec['min'], min((int)$spec['max'], (int)$value));
+                $current['params'][$key] = self::clamp($value, $spec);
             }
         }
 
         return self::normalise($current);
+    }
+
+    /**
+     * A number clamped into a parameter's range, and only then made an int.
+     *
+     * The order is the point. Casting first is what the clamp used to do, and
+     * from PHP 8.5 on (int) of a float outside the integer range - 1e20 is a
+     * perfectly good JSON number - is a warning, which the front controller
+     * turns into a 500 for input that merely needed clamping. On 8.1 the same
+     * cast was silent and wrapped round, so -1e20 could land anywhere. Clamped
+     * as a float the value is always inside the range, and the cast is exact.
+     *
+     * @param array<string,mixed> $spec
+     */
+    private static function clamp(mixed $value, array $spec): int
+    {
+        return (int)max((float)$spec['min'], min((float)$spec['max'], (float)$value));
+    }
+
+    /**
+     * A feature's tri-state out of whatever number arrived: what (int) made of
+     * it, clamped to -1, 0 or 1 - only the sign was ever read. A float, or a
+     * numeric string, is compared rather than cast, for the reason clamp()
+     * gives: (int)1e20 is a warning, and a warning is a 500.
+     */
+    private static function triState(mixed $state): int
+    {
+        if (is_float($state) || (is_string($state) && is_numeric($state))) {
+            $number = (float)$state;
+            return $number >= 1 ? self::ON : ($number <= -1 ? self::OFF : self::INHERIT);
+        }
+        return max(self::OFF, min(self::ON, (int)$state));
     }
 
     /**

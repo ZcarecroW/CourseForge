@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CourseForge\Tasks;
 
 use CourseForge\Domain\Tasks;
+use CourseForge\Publish\BookStackClient;
 use CourseForge\Publish\PublishBudget;
 use CourseForge\Support\Runtime;
 use Throwable;
@@ -23,6 +24,9 @@ final class Runner
 {
     /** How much of a request or tick is left for the task before the slice is called off. */
     private const MARGIN_SECONDS = 2.0;
+
+    /** The most often a slice renews its lease, which is a database write. */
+    private const RENEW_EVERY_SECONDS = 5;
 
     /**
      * Works whatever is due until the deadline.
@@ -67,6 +71,21 @@ final class Runner
         $owner = bin2hex(random_bytes(8));
         $lease = self::leaseFor($deadline);
 
+        // The sweep the scheduler makes at the top of every tick, made here
+        // too. This door exists for the installation with no scheduler, and
+        // there nothing else ever gives back a task whose slice died with its
+        // request - a host time limit, a restart - so it stayed "running" for
+        // good, and claim() refuses a task that is running, and every other
+        // task of the course behind it. Safe to make from anywhere: it only
+        // touches tasks whose lease has already run out, each under a
+        // compare-and-set on that, and the lease is long enough to cover a
+        // slice that is merely slow.
+        try {
+            Tasks::recover();
+        } catch (Throwable $e) {
+            Runtime::log('task.recover', $e);
+        }
+
         $task = Tasks::claim($taskId, $owner, $lease);
         if ($task === null) {
             $current = Tasks::find($taskId);
@@ -106,6 +125,7 @@ final class Runner
         $budget = new PublishBudget(
             $deadline - self::MARGIN_SECONDS,
             static fn(): bool => Tasks::renew($id, $owner, $lease),
+            (float)self::RENEW_EVERY_SECONDS,
         );
 
         try {
@@ -116,15 +136,24 @@ final class Runner
         } catch (Throwable $e) {
             // The job itself broke rather than one wiki: a bug, or the
             // database going away. Counted as an attempt, with the place kept
-            // as far as it got before this slice.
+            // as far as it got before this slice - and held to the same limit
+            // as any other attempt. This path used to retry whatever the count
+            // said, so a task that broke the same way every time was tried
+            // again every quarter of an hour for ever.
             Runtime::log('task.slice', $e);
+            $attempt = (int)$row['attempts'] + 1;
+            $exhausted = $attempt >= max(1, (int)($row['max_attempts'] ?? Tasks::maxAttempts()));
             $result = [
-                'status' => 'retry',
+                'status' => $exhausted ? 'failed' : 'retry',
                 'progress' => $task['progress'],
                 'error' => $e->getMessage(),
-                'delay' => Tasks::backoff((int)$row['attempts'] + 1),
+                'delay' => Tasks::backoff($attempt),
             ];
             $log('Stopped by an error in CourseForge: ' . $e->getMessage(), 'error');
+            if ($exhausted) {
+                $log('Given up after ' . $attempt . ' attempt' . ($attempt === 1 ? '' : 's') . '. '
+                    . 'Everything that succeeded is kept; press Retry to try the rest again.', 'error');
+            }
         }
 
         // Nobody wants this any more: it was stopped, or the lease was taken
@@ -151,10 +180,30 @@ final class Runner
         }
     }
 
-    /** How long a claim is good for: the slice, plus a margin for the wiki to answer one last call. */
+    /**
+     * How long a claim is good for between two renewals.
+     *
+     * It used to be the slice plus a minute and a half - about two minutes -
+     * and it was renewed only between items. One item is a read and a write
+     * of up to `app.bookstack_timeout_seconds` each, four minutes apiece by
+     * default, and more for a book and its shelf. A wiki that was slow rather
+     * than dead let the lease lapse in the middle of an item, the sweep handed
+     * the task to the next worker, and that worker started the same item again
+     * from the last saved place - creating the page the first one was still
+     * creating, so the wiki ended up with two of it.
+     *
+     * The claim is now renewed before every request to the wiki as well (see
+     * PublishBudget::keepAlive()), so what it has to outlast is the longest
+     * stretch between two renewals: one request with its connection, the time
+     * spent waiting out a rate limit, and the throttle on renewing. Covering
+     * one request rather than a whole item keeps a worker that really died
+     * from holding its task for half an hour.
+     */
     private static function leaseFor(float $deadline): int
     {
-        return (int)max(120, ceil($deadline - microtime(true)) + 90);
+        $between = self::RENEW_EVERY_SECONDS + BookStackClient::requestSeconds() + BookStackClient::RETRY_SECONDS + 30;
+
+        return (int)max(120, ceil($deadline - microtime(true)) + 90, $between);
     }
 
     /** @param array<string,mixed> $task */

@@ -38,7 +38,7 @@ You can do all of that in a browser, or from an AI client - Claude Code, the Cla
 
 **Nothing hidden.** Every instruction the AI receives is one of [[count:slots]] documented, editable prompt slots. An administrator can change them for the whole installation; anybody can override them for their own profile. See [The prompt library](prompt-library.md).
 
-**Made for a web host.** It is PHP 8.1+ with SQLite and no dependencies to install. Long jobs survive a closed browser tab, a crashed worker or a host time limit, because work is written down before it starts and every page is stored the moment it is finished.
+**Made for a web host.** It is PHP 8.5+ with SQLite and no dependencies to install. Long jobs survive a closed browser tab, a crashed worker or a host time limit, because work is written down before it starts and every page is stored the moment it is finished.
 
 **Your provider, your price.** CourseForge talks to Anthropic, OpenAI, Google Gemini and OpenRouter natively, to sixteen OpenAI-compatible gateways through presets, and to any other endpoint you type in, including a model running on your own machine. See [AI providers](providers.md).
 
@@ -60,7 +60,7 @@ You can do all of that in a browser, or from an AI client - Claude Code, the Cla
 
 ## What you need
 
-- A web host with **PHP 8.1 or newer** (8.4 or 8.5 recommended) and the cURL, PDO SQLite, mbstring, json and session extensions.
+- A web host with **PHP 8.5.13 or newer** (or any 8.6) and the cURL, PDO SQLite, mbstring, json and session extensions.
 - A **BookStack** instance with an API token, if you want to publish. You can write a whole course without one.
 - An **AI provider account**, or an MCP client such as Claude Code to do the writing. You need at least one of them.
 - Optionally, a way to call a URL once a minute (any hosting control panel's cron), which is what lets runs and publishing carry on with the browser closed.

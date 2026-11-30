@@ -29,7 +29,7 @@ Copy the directory to a PHP host and it runs.
 |------------|---------------------------------------------------------------------|
 | Frontend   | Vue 3 as native ES modules through an import map, hand-written CSS  |
 | Editor     | CodeMirror 6; Shiki, Mermaid and MathJax in the preview             |
-| Backend    | PHP 8.1+, no Composer, one front controller                         |
+| Backend    | PHP 8.5.13+ (or any 8.6), no Composer, one front controller         |
 | Storage    | SQLite, migrated automatically                                      |
 | AI         | Anthropic, OpenAI, Google Gemini, OpenRouter, twenty-odd gateways, or a local model |
 | Bulk runs  | In the background from cron, or a provider batch queue at half price |
@@ -131,6 +131,147 @@ download.
 one card per group. The scheduler card is the one that matters most: your host
 calls `cron.php` once a minute, and from then on runs and publishing carry on
 with the browser closed.
+
+## What is new in 5.5
+
+**PHP 8.5.13 or newer.** On 21 October 2026 PHP fixed CVE-2026-109618 and
+CVE-2026-109619 - unauthenticated remote code execution through PHP-FPM,
+mod_php, php-cgi, FrankenPHP and LiteSpeed, reached before any application code
+runs - and on 19 November it fixed further critical issues. What matters is the
+patch release, not the branch, so the floor is the first 8.5 that carries both
+(every 8.6 qualifies). Below it the installation check fails and names the
+vulnerabilities; CourseForge keeps running there, because refusing to start
+would protect nothing and lock you out of the screen that says what to do.
+Upgrading PHP on the server is the fix. From this release on, the updater reads
+the floor of a release before it installs it and refuses one the server's PHP
+cannot run.
+
+**Nothing written in a failed request is lost any more on PHP 8.1 to 8.3.** Up to
+PHP 8.3, PDO does not see a transaction begun the way CourseForge begins one.
+Every nested transaction failed there, and a transaction whose work threw was
+never rolled back, so the rest of the request wrote into a transaction that was
+never committed. About a hundred tests failed on 8.1; none does now.
+
+**A guided tour that looks the part.** The welcome and the last step are a card
+of their own, with what the tour covers and how to move through it. Every other
+step names its chapter, points at what it describes, and shows its progress as
+one segment per chapter - each one a place to jump to. On a phone the card docks
+to the bottom edge, and on a narrow window the tour opens the sidebar when it has
+something there to show. Finishing the tour now counts as having seen it - it
+used to start again at the next sign-in - and the tour no longer starts over
+unsaved work, where the "Leave without saving?" question opened underneath it
+and could not be answered.
+
+**The providers, as they are today.**
+- *Claude:* a declined page says what to change (an instruction asking the model
+  to show its reasoning is never retried anywhere), a retired model is named as
+  one, aliases such as `claude-haiku-4-5` find their dated listing, and an option
+  a model refuses is not paid for again on every page.
+- *OpenAI:* accounts on a data-residency address (`eu.api.openai.com` and the
+  other regions) are recognised as OpenAI; the `-pro` models, which OpenAI serves
+  only through its Responses API, write pages instead of failing; the output limit
+  is sent as `max_completion_tokens`.
+- *Gemini:* Gemini 4 Neon and Hydrogen join the batch queue; live Gemini 4 pages
+  follow long decode past the per-request cap; a finished batch that comes back
+  without its answers is asked again instead of written off; a failed call never
+  quotes a reply from anything but Google.
+- *OpenRouter:* batches use the published Batch API (`/api/v1/batches`) and are
+  given the up to 96 hours a provider may take; researched pages are no longer
+  queued with a search the queue refuses, and searches are capped per page
+  rather than per search; Claude batches keep their cache for an hour; finished
+  batches are deleted from OpenRouter once their pages are stored.
+- *Presets:* DeepSeek's documented address; Kimi is no longer sent a
+  temperature it refuses; DeepInfra's and Kimi's queues are on, while Fireworks
+  (paused), Together and xAI (not OpenAI-shaped), DeepSeek and Z.ai run live.
+- Every download asks for gzip or deflate only, rather than whatever the cURL
+  build supports - Brotli included, which CVE-2026-111497 was reachable through.
+
+**MCP, on the current revision.** Requests on the 2026-07-28 revision are held
+to its envelope and headers, an unknown tool is a protocol error, a form is only
+sent to a client that can show one, and `structuredContent` is always an object.
+The Connect screen's recipes follow the clients as they are now: the Claude
+desktop app takes a remote server as a custom connector (reached from
+Anthropic's cloud, so it needs public HTTPS), and VS Code's recommended format is
+the portable `mcpServers` file.
+
+**The preview draws what BookStack draws.** Mindmaps and swimlane diagrams get
+their own layout back (the pinned `dagre` layout had taken it from them), task
+lists show their boxes, bold and italic survive code highlighting, and `\color`,
+`\cancel`, `\boldsymbol`, `\braket`, `\coloneqq` and `\verb` render instead of
+showing as red macro names. BookStackDev recognises the diagram types Mermaid 12
+added.
+
+**Work that is no longer lost on the way.** A slow answer for one course no
+longer replaces the course or screen opened since; signing out asks about unsaved
+work like leaving a screen does; a failed save no longer resets the course
+settings; an edited chapter asks before another chapter or page replaces it;
+deleting a stored secret or minting the cron token keeps the other unsaved
+settings; generating an outline over unapplied edits shows the new outline; a
+publish button cannot send the same push twice; and an in-tab generation stops
+when its tab or course goes away.
+
+**A security review, and what it found.**
+- The security check followed no redirects and counted a 301 as a refusal, so a
+  server that redirected every probe - http to https, a proxy - could be judged
+  secure while it served the data directory. It now follows them and judges the
+  final answer. Accepting the risk once no longer keeps secrets unlocked after a
+  later check finds the server exposed.
+- The block on the cloud metadata service could be passed with other spellings
+  of its address (`http://2852039166/`, hex, octal, `169.254.169.254.nip.io`). It
+  now reads every spelling and is checked again where the connection lands, on
+  every request including batch downloads.
+- Failed sign-ins could flush the audit log; the sign-in throttle let about
+  twice its limit through under concurrent guessing; an unknown user name
+  answered faster than a real one; and a deleted account's BookStackDev looks
+  went to the next account with that name. All four are closed.
+- Sessions lasted 24 minutes whatever the setting said, because PHP's own
+  clean-up deleted them; they now live in a directory of their own under
+  `data/`. Everyone is signed out once by this update.
+- A host that sets `session.upload_progress.enabled = On` - which PHP's security
+  release of 19 November turns into an error for any runtime session setting -
+  no longer answers every request with a 500, and the installation check says
+  to switch it off. A very large number in a setting or a content detail is a
+  refusal, not a 500, on PHP 8.5 and later.
+- Updates: an edited `.user.ini` is kept, and an edited `.htaccess` too (the new
+  one is written beside it as `.htaccess.new`); a refused or failed update
+  leaves no runnable copy of the release under `data/`; the check that boots the
+  new version runs from a web request too; a checksum file for another archive
+  no longer refuses a good update.
+
+**Courses, runs and publishing.**
+- A background run no longer overwrites a page that was written or edited by
+  hand after it was queued, and no longer pays for it twice.
+- A page title shaped like a long sentence survives the outline round trip: it
+  used to be read back as a description, and the next apply deleted the page.
+- Moving a page to another chapter, and reordering chapters or pages, now
+  reaches BookStack - before, the wiki kept the old place and order while the
+  badges said "up to date". The badges now count a move or a reorder as
+  something to push, per destination, from the first push after the update on.
+  A renamed book's page addresses are updated too.
+- One wiki that fails slowly no longer keeps a push from ever reaching the
+  others; a resumed push no longer skips the rest of a chapter whose page was
+  removed meanwhile; BookStack's rate limit is waited out - for exactly as long
+  as its `Retry-After` asks, within the push's time budget - instead of failing
+  the wiki, and a refused page says which field BookStack refused.
+- Background writers stay within the number of workers set; a long BookStack
+  call can no longer let a second worker publish the same page twice; a batch
+  still running past its deadline is waited for instead of written off; a task
+  without a scheduler no longer stays "running" for good, and one whose job
+  keeps failing stops at its attempt limit.
+- Cross references to titles with parentheses ("Arrays (Teil 1)") resolve;
+  `{{ msg }}` in a scope stays text instead of becoming a tag; a heading such as
+  "C#" keeps its `#` in what the next page is told.
+
+**Libraries current.** Vue 3.5.46, marked 18.3.0, DOMPurify 3.5.0 (two security
+fixes), Mermaid 12.4.0, CodeMirror view 6.44.2 with commands, search,
+lang-markdown and four Lezer packages, style-mod 4.1.5; Shiki 4.6.0, MathJax 4.1.3
+and Fuse.js 7.5.0 were already current.
+
+Upgrading from 5.4 is a normal update - on a server running PHP 8.5.13 or
+newer. The database migrates itself to schema version 12 on first open (two
+nullable columns that remember where each page and chapter was pushed). On an older PHP the update installs and runs, and
+the installation check says what the server needs. Everyone is signed out once,
+because sessions move to their own directory.
 
 ## What is new in 5.4
 

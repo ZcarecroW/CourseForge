@@ -680,6 +680,8 @@ class SetextHeadingParser {
         if (underline < 0)
             return false;
         let underlineMark = elt(Type.HeaderMark, cx.lineStart + line.pos, cx.lineStart + underline);
+        for (let m of line.markers)
+            leaf.marks.push(m);
         cx.nextLine();
         cx.addLeafElement(leaf, elt(next == 61 ? Type.SetextHeading1 : Type.SetextHeading2, leaf.start, cx.prevLineEnd(), [
             ...cx.parser.parseInline(leaf.content, leaf.start),
@@ -1617,7 +1619,7 @@ function parseLinkTitle(text, start, offset) {
     return null;
 }
 function parseLinkLabel(text, start, offset, requireNonWS) {
-    for (let escaped = false, pos = start + 1, end = Math.min(text.length, pos + 999); pos < end; pos++) {
+    for (let escaped = false, pos = start + 1, end = Math.min(text.length, pos + 1000); pos < end; pos++) {
         let ch = text.charCodeAt(pos);
         if (escaped)
             escaped = false;
@@ -1859,6 +1861,25 @@ function injectMarks(elements, marks) {
     }
     return elts;
 }
+function findBlankLine(from, to, input) {
+    for (let pos = to, inBlank = false; pos > from;) {
+        let start = Math.max(from, pos - 256);
+        let chunk = input.read(start, pos);
+        for (let i = chunk.length - 1; i >= 0; i--) {
+            let ch = chunk.charCodeAt(i);
+            if (ch == 10) {
+                if (inBlank)
+                    return start + i;
+                inBlank = true;
+            }
+            else if (!space(ch) && ch != 62 /* '>' */) {
+                inBlank = false;
+            }
+        }
+        pos = start;
+    }
+    return from;
+}
 // These are blocks that can span blank lines, and should thus only be
 // reused if their next sibling is also being reused.
 const NotLast = [Type.CodeBlock, Type.ListItem, Type.OrderedList, Type.BulletList];
@@ -1887,12 +1908,10 @@ class FragmentCursor {
             this.nextFragment();
         if (!this.fragment || this.fragment.from > (pos ? pos - 1 : 0))
             return false;
-        if (this.fragmentEnd < 0) {
-            let end = this.fragment.to;
-            while (end > 0 && this.input.read(end - 1, end) != "\n")
-                end--;
-            this.fragmentEnd = end ? end - 1 : 0;
-        }
+        if (this.fragmentEnd < 0)
+            this.fragmentEnd = this.fragment.openEnd
+                ? findBlankLine(this.fragment.from, this.fragment.to, this.input)
+                : this.fragment.to;
         let c = this.cursor;
         if (!c) {
             c = this.cursor = this.fragment.tree.cursor(IterMode.IncludeAnonymous | IterMode.IgnoreMounts);
@@ -1946,15 +1965,17 @@ class FragmentCursor {
                 // We checked earlier that anon nodes end in a block after
                 // which we can stop reuse.
                 if (cur.type.isAnonymous || NotLast.indexOf(cur.type.id) < 0) {
-                    end = cur.to - off;
-                    blockI = cx.block.children.length;
+                    end = prevEnd = cur.to - off;
+                    blockI = prevI = cx.block.children.length;
                 }
                 else {
                     end = prevEnd;
                     blockI = prevI;
+                    if (cur.type.id == Type.ListItem) {
+                        prevEnd = cur.to - off;
+                        prevI = cx.block.children.length;
+                    }
                 }
-                prevEnd = cur.to - off;
-                prevI = cx.block.children.length;
             }
             for (;;) {
                 if (cur.nextSibling())

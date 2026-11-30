@@ -311,6 +311,13 @@ final class Release
             if ($name === $wanted) {
                 return $asset;
             }
+            // The sidecar of a different archive is not a fallback: a release
+            // that ships a zip and a tar.gz with a digest only for the tar.gz
+            // had the zip checked against the tar.gz's digest, and a good
+            // update refused. A general list (SHA256SUMS, checksums.sha256) is.
+            if (str_ends_with($name, '.sha256') && preg_match('/\.(zip|tar\.gz|tgz|tar)\.sha256$/', $name) === 1) {
+                continue;
+            }
             if (str_ends_with($name, '.sha256') || str_contains($name, 'sha256sum')) {
                 $fallback ??= $asset;
             }
@@ -352,6 +359,22 @@ final class Release
         }
 
         if (preg_match_all('/\b([a-f0-9]{64})\b/i', $body, $all) === 1) {
+            // A lone digest is only "ours by elimination" when its line does
+            // not name some other file. `sha256sum` writes "<digest>  <name>",
+            // and a sidecar or a note that says "abc...  courseforge-5.5.0.tar.gz"
+            // is a statement about the tar.gz - checking a zip against it
+            // fails an update that is perfectly good.
+            foreach (preg_split('/\R/', $body) ?: [] as $line) {
+                if (stripos($line, $all[1][0]) === false) {
+                    continue;
+                }
+                $rest = str_ireplace($all[1][0], '', $line);
+                $namesFile = (preg_match('/^\s*[a-f0-9]{64}\s+\*?(\S+)\s*$/i', $line, $m) === 1 && $m[1] !== '-') // sha256sum: "<digest>  <name>"
+                    || preg_match('/[\w.+-]+\.(zip|tar\.gz|tgz|tar)\b/i', $rest) === 1;                         // anything naming an archive
+                if ($namesFile) {
+                    return '';
+                }
+            }
             return strtolower($all[1][0]);
         }
 

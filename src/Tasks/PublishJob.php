@@ -16,12 +16,13 @@ use Throwable;
  *
  * A task holds, per wiki, where the work stands: not started, part way through
  * with the exact item it stopped at, finished, or failed with the reason. A
- * slice takes the wikis in order, skips the finished ones, carries on with the
- * one that was interrupted, and stops when the budget runs out. A wiki that
- * fails does not stop the others - its failure is written down, the next wiki
- * is tried, and at the end of the slice the task is put back for later with
- * everything it achieved kept. The next attempt does not start over: it picks
- * up each failed wiki at the item it was writing when the failure happened.
+ * slice takes the wikis in order - those that failed last time at the end -
+ * skips the finished ones, carries on with the one that was interrupted, and
+ * stops when the budget runs out. A wiki that fails does not stop the others -
+ * its failure is written down, the next wiki is tried, and at the end of the
+ * slice the task is put back for later with everything it achieved kept. The
+ * next attempt does not start over: it picks up each failed wiki at the item
+ * it was writing when the failure happened.
  *
  * Only a refusal at the door - the course has no profile, no destination, no
  * credentials for one of them - ends a task at once. Those are things a person
@@ -60,7 +61,21 @@ final class PublishJob
         $paused = false;
         $failed = [];
 
-        foreach ($publisher->targets() as $target) {
+        // The wikis that failed last time go last. A wiki that fails slowly -
+        // a connect timeout, a gateway that answers after a minute - can use up
+        // the whole slice on its own, and taken first it did so on every
+        // attempt: the slice ran out before the next wiki was reached, the
+        // task came back as merely paused, no attempt was counted and nothing
+        // backed off, and the healthy wiki behind it was never published to at
+        // all. Last, a failing wiki only gets the time the others leave.
+        $targets = $publisher->targets();
+        usort($targets, static function (array $a, array $b) use ($progress): int {
+            $failedA = (string)($progress['targets'][(int)$a['id']]['status'] ?? '') === 'failed';
+            $failedB = (string)($progress['targets'][(int)$b['id']]['status'] ?? '') === 'failed';
+            return $failedA <=> $failedB;
+        });
+
+        foreach ($targets as $target) {
             $targetId = (int)$target['id'];
             $state = is_array($progress['targets'][$targetId] ?? null) ? $progress['targets'][$targetId] : [];
             $state += ['status' => 'pending', 'work' => [], 'error' => '', 'failures' => 0];
@@ -99,13 +114,29 @@ final class PublishJob
                     $paused = true;
                 }
             } catch (Throwable $e) {
-                Runtime::log('task.publish', $e);
                 // The place the walk had reached travels with the failure, so
                 // the next attempt starts at the item that broke rather than
                 // at the book.
                 if ($e instanceof PublishFailure) {
                     $state['work'] = $e->state;
                 }
+
+                // A wiki that says "too many requests" has not failed: it has
+                // asked to be left alone for the rest of its minute, and the
+                // client has already waited as long as the slice allowed. So it
+                // is put off to the next slice with its place kept, exactly as
+                // if the slice had run out of time - counting it as an attempt
+                // would give up on a large course for the crime of being large.
+                if (self::rateLimited($e)) {
+                    $state['status'] = 'partial';
+                    $state['error'] = '';
+                    $log($e->getMessage(), 'warn', $targetId);
+                    $progress['targets'][$targetId] = $state;
+                    $paused = true;
+                    break;
+                }
+
+                Runtime::log('task.publish', $e);
                 $state['status'] = 'failed';
                 $state['error'] = $e->getMessage();
                 $state['failures'] = (int)$state['failures'] + 1;
@@ -129,7 +160,11 @@ final class PublishJob
             Runtime::log('task.settle', $e);
         }
 
-        if ($paused) {
+        // Paused only when nothing failed. A slice in which a wiki failed is an
+        // attempt whether or not the slice also ran out of time, and it is
+        // counted and backed off like one; whatever was part way through keeps
+        // its place and carries on at the retry.
+        if ($paused && $failed === []) {
             return ['status' => 'paused', 'progress' => $progress, 'error' => '', 'delay' => 0];
         }
 
@@ -161,6 +196,15 @@ final class PublishJob
         }
 
         return ['status' => 'done', 'progress' => $progress, 'error' => '', 'delay' => 0];
+    }
+
+    /** Whether a wiki's failure was its rate limit - an HTTP 429 that outlasted the client's waiting. */
+    private static function rateLimited(Throwable $e): bool
+    {
+        if ($e instanceof PublishFailure) {
+            return $e->status() === 429;
+        }
+        return $e instanceof HttpException && $e->status() === 429;
     }
 
     /**

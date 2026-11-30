@@ -366,10 +366,62 @@ final class Targets
     }
 
     /**
+     * Where the outline puts a chapter or a page, in the terms a push records
+     * it: the priority BookStack is sent - its place among its siblings - and,
+     * for a page, the chapter it is sent to, as the local chapter id. One
+     * definition for the publisher that writes these and for every badge that
+     * compares against them, so the two cannot drift apart.
+     *
+     * @param 'chapter'|'page' $type
+     * @param array<string,mixed> $row a chapters or pages row
+     * @return array{pushed_chapter_id?:int,pushed_priority:int}
+     */
+    public static function placement(string $type, array $row): array
+    {
+        $placement = ['pushed_priority' => (int)$row['idx'] + 1];
+        if ($type === 'page') {
+            $placement['pushed_chapter_id'] = (int)$row['chapter_id'];
+        }
+        return $placement;
+    }
+
+    /**
+     * Whether an item now stands somewhere other than where the last push to a
+     * wiki left it - moved to another chapter, or to another place among its
+     * siblings. A push would write it, so it is out of sync just as surely as
+     * one whose text changed.
+     *
+     * A column that is NULL is not known, never different: rows pushed before
+     * 5.5 recorded no place, and reading that as "moved" would light up every
+     * published course on the day it upgraded. The next push to write the item
+     * fills it in.
+     *
+     * `$stored` is a publish_items row, or a chapters or pages row read for its
+     * mirror of the first destination - the columns are named alike.
+     *
+     * @param array<string,mixed>|null $stored
+     * @param 'chapter'|'page' $type
+     * @param array<string,mixed> $row the chapter or page as it stands now
+     */
+    public static function displaced(?array $stored, string $type, array $row): bool
+    {
+        if ($stored === null) {
+            return false;
+        }
+        foreach (self::placement($type, $row) as $column => $now) {
+            $then = $stored[$column] ?? null;
+            if ($then !== null && (int)$then !== $now) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Writes what a push made of one chapter or one page in one wiki.
      *
      * @param 'chapter'|'page' $type
-     * @param array{bs_id?:int|null,bs_slug?:string,bs_url?:string,pushed_hash?:string} $fields
+     * @param array{bs_id?:int|null,bs_slug?:string,bs_url?:string,pushed_hash?:string,pushed_chapter_id?:int|null,pushed_priority?:int|null} $fields
      */
     public static function saveItem(int $targetId, string $type, int $entityId, array $fields): void
     {
@@ -383,7 +435,7 @@ final class Targets
 
     /**
      * @param 'chapter'|'page' $type
-     * @param array{bs_id?:int|null,bs_slug?:string,bs_url?:string,pushed_hash?:string} $fields
+     * @param array{bs_id?:int|null,bs_slug?:string,bs_url?:string,pushed_hash?:string,pushed_chapter_id?:int|null,pushed_priority?:int|null} $fields
      */
     private static function writeItem(int $targetId, string $type, int $entityId, array $fields): void
     {
@@ -392,7 +444,8 @@ final class Targets
 
         if ($existing === null) {
             Db::run(
-                'INSERT INTO publish_items (target_id, ' . $column . ', bs_id, bs_slug, bs_url, pushed_hash) VALUES (?,?,?,?,?,?)',
+                'INSERT INTO publish_items (target_id, ' . $column . ', bs_id, bs_slug, bs_url, pushed_hash, pushed_chapter_id, pushed_priority)
+                 VALUES (?,?,?,?,?,?,?,?)',
                 [
                     $targetId,
                     $entityId,
@@ -400,6 +453,8 @@ final class Targets
                     (string)($fields['bs_slug'] ?? ''),
                     (string)($fields['bs_url'] ?? ''),
                     (string)($fields['pushed_hash'] ?? ''),
+                    $fields['pushed_chapter_id'] ?? null,
+                    $fields['pushed_priority'] ?? null,
                 ]
             );
             return;
@@ -407,7 +462,7 @@ final class Targets
 
         $set = [];
         $args = [];
-        foreach (['bs_id', 'bs_slug', 'bs_url', 'pushed_hash'] as $key) {
+        foreach (['bs_id', 'bs_slug', 'bs_url', 'pushed_hash', 'pushed_chapter_id', 'pushed_priority'] as $key) {
             if (array_key_exists($key, $fields)) {
                 $set[] = $key . ' = ?';
                 $args[] = $fields[$key];
@@ -446,8 +501,10 @@ final class Targets
                   WHERE username = ? AND id = ?",
                 [$username, $projectId]
             );
-            Db::run("UPDATE chapters SET bs_id = NULL, bs_slug = '', bs_url = '', pushed_hash = '' WHERE project_id = ?", [$projectId]);
-            Db::run("UPDATE pages    SET bs_id = NULL, bs_slug = '', bs_url = '', pushed_hash = '' WHERE project_id = ?", [$projectId]);
+            Db::run("UPDATE chapters SET bs_id = NULL, bs_slug = '', bs_url = '', pushed_hash = '',
+                            pushed_priority = NULL WHERE project_id = ?", [$projectId]);
+            Db::run("UPDATE pages    SET bs_id = NULL, bs_slug = '', bs_url = '', pushed_hash = '',
+                            pushed_chapter_id = NULL, pushed_priority = NULL WHERE project_id = ?", [$projectId]);
             return;
         }
 
@@ -469,16 +526,22 @@ final class Targets
         );
 
         // Correlated subqueries rather than UPDATE ... FROM: the latter wants
-        // SQLite 3.33, and CourseForge runs on whatever the host ships.
-        foreach ([['chapters', 'chapter_id'], ['pages', 'page_id']] as [$table, $column]) {
+        // SQLite 3.33, and CourseForge runs on whatever the host ships. Where
+        // the item was left is copied as it is, NULL included; a chapter is in
+        // no chapter, so only pages carry that column.
+        foreach ([['chapters', 'chapter_id', ['pushed_priority']], ['pages', 'page_id', ['pushed_chapter_id', 'pushed_priority']]] as [$table, $column, $placed]) {
+            $copies = '';
+            foreach ($placed as $field) {
+                $copies .= ",\n                     {$field} = (SELECT i.{$field} FROM publish_items i WHERE i.target_id = ? AND i.{$column} = {$table}.id)";
+            }
             Db::run(
                 "UPDATE {$table} SET
                      bs_id       = (SELECT i.bs_id FROM publish_items i WHERE i.target_id = ? AND i.{$column} = {$table}.id),
                      bs_slug     = COALESCE((SELECT i.bs_slug     FROM publish_items i WHERE i.target_id = ? AND i.{$column} = {$table}.id), ''),
                      bs_url      = COALESCE((SELECT i.bs_url      FROM publish_items i WHERE i.target_id = ? AND i.{$column} = {$table}.id), ''),
-                     pushed_hash = COALESCE((SELECT i.pushed_hash FROM publish_items i WHERE i.target_id = ? AND i.{$column} = {$table}.id), '')
+                     pushed_hash = COALESCE((SELECT i.pushed_hash FROM publish_items i WHERE i.target_id = ? AND i.{$column} = {$table}.id), ''){$copies}
                   WHERE project_id = ?",
-                [(int)$target['id'], (int)$target['id'], (int)$target['id'], (int)$target['id'], $projectId]
+                [...array_fill(0, 4 + count($placed), (int)$target['id']), $projectId]
             );
         }
     }

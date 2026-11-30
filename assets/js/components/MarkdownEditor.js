@@ -105,7 +105,9 @@ const marker = (regexp, className) => {
 };
 
 /** `(🔗 Exact Title)` — a cross reference the publisher turns into a real link. */
-const crossReferences = marker(/\(\u{1F517}\s*[^()\n]+\)/gu, 'cm-cf-xref');
+// One level of parentheses inside the title, as AutoLinker reads it: a title
+// such as "Arrays (Teil 1)" is a whole marker, not one cut at its first ")".
+const crossReferences = marker(/\(\u{1F517}\s*(?:[^()\n]|\([^()\n]*\))+\)/gu, 'cm-cf-xref');
 
 /** `{{c1::hidden text}}` — an Anki cloze deletion. */
 const clozeDeletions = marker(/\{\{c\d+::[^{}\n]*\}\}/g, 'cm-cf-cloze');

@@ -40,11 +40,19 @@ use Throwable;
  */
 final class Diagnostics
 {
-    /** The oldest PHP that can parse the 4.0 code - see phpFloor() for what forces it. */
-    public const PHP_FLOOR = 80100;
+    /**
+     * The oldest PHP this release supports, as PHP_VERSION_ID: 8.5.13 - see
+     * phpFloor() for why it is a patch release and not a branch.
+     *
+     * The updater reads this constant out of a downloaded release before it
+     * installs anything (Updater::assertRunsOnThisPhp), so raising it in a
+     * future release stops that release from being installed onto a server it
+     * does not support. Keep it a plain integer literal for that reason.
+     */
+    public const PHP_FLOOR = 80513;
 
-    /** Below this the release is supported but slower than it needs to be. */
-    public const PHP_PREFERRED = 80400;
+    /** The same floor, as people write it. */
+    public const PHP_FLOOR_LABEL = '8.5.13';
 
     /**
      * Every check, in the order a human wants to read them.
@@ -91,42 +99,162 @@ final class Diagnostics
                 ? self::ok('ext_' . $extension, 'Extension ' . $extension)
                 : self::fail('ext_' . $extension, 'Extension ' . $extension, 'not loaded');
         }
+        if (extension_loaded('pdo_sqlite')) {
+            $checks[] = self::sqliteLibrary();
+        }
+        if (extension_loaded('session')) {
+            $checks[] = self::sessionUploadProgress();
+        }
 
         return self::section('runtime', 'Runtime', $checks);
     }
 
+    /** The oldest SQLite library the schema and its writes work on. */
+    public const SQLITE_FLOOR = '3.24.0';
+
     /**
-     * The version floor, which is a fact about the parser rather than a taste
-     * for new things.
+     * The SQLite library PHP is linked against, which is not the extension.
      *
-     * The newest syntax anywhere in the tree is first-class callable syntax -
-     * self::estimate(...) in Ai/Batch/JsonlChunker.php, $this->assertOk(...) in
-     * Ai/Provider/AnthropicProvider.php - beside readonly promoted constructor
-     * properties and the never return type. All three arrived in 8.1 and all
-     * three are read by the parser, so an 8.0 interpreter never reaches the line
-     * to refuse it politely: it rejects the whole file and serves a blank page.
+     * Every setting and every piece of bookkeeping is written with an UPSERT -
+     * INSERT ... ON CONFLICT DO UPDATE, in Db and Meta - and SQLite learnt that
+     * in 3.24.0 (June 2018). Older libraries still turn up on long-term-support
+     * distributions, where the failure is a syntax error from the database on
+     * the first write rather than anything that names the cause. Asked of a
+     * throwaway in-memory database, so the answer comes even when the real one
+     * cannot be opened - which is when it is most needed.
+     */
+    private static function sqliteLibrary(): array
+    {
+        try {
+            $version = (string)(new \PDO('sqlite::memory:'))->query('SELECT sqlite_version()')->fetchColumn();
+        } catch (Throwable $e) {
+            return self::warn('sqlite_library', 'SQLite library', 'its version could not be read: ' . $e->getMessage());
+        }
+        if (version_compare($version, self::SQLITE_FLOOR, '<')) {
+            return self::fail(
+                'sqlite_library',
+                'SQLite library',
+                $version . ' - ' . self::SQLITE_FLOOR . ' or newer is required',
+                'CourseForge writes its settings with INSERT ... ON CONFLICT, which SQLite added in '
+                . self::SQLITE_FLOOR . '. The library comes with PHP\'s pdo_sqlite build: a PHP from your '
+                . 'distribution\'s current release, or your host\'s newer PHP version, brings a newer one.'
+            );
+        }
+        return self::ok('sqlite_library', 'SQLite library', $version);
+    }
+
+    /**
+     * session.upload_progress.enabled, which since 19 November 2026 decides
+     * whether CourseForge can configure its own session at all.
      *
-     * Nothing goes beyond that. There are no readonly classes, no typed class
-     * constants, no #[\Override] and no json_validate(), which are what 8.2 and
-     * 8.3 would buy; array_is_list(), which an earlier version of this check
-     * named as the reason for an 8.3 floor, has been there since 8.0.
+     * The PHP security release of that day (8.2.36, 8.3.37, 8.4.28, 8.5.13,
+     * 8.6.0) refuses every runtime change to a session setting while upload
+     * progress tracking is on, and switches it off by default - it is also
+     * PHP's own mitigation for CVE-2026-109619, CVE-2026-115560 and
+     * CVE-2026-126714. A php.ini or FPM pool that still switches it on
+     * explicitly leaves CourseForge to start its session with the host's
+     * defaults: another cookie name, no strict mode, and a lifetime the
+     * host's garbage collector decides. Security\Session copes; this is where
+     * an administrator learns that it had to.
      *
-     * So the floor is 8.1, which is what README.md and docs.md already promise.
+     * It has to be turned off where PHP reads it before a request starts - the
+     * php.ini or the FPM pool - and not in .user.ini, which is read too late
+     * for the upload it is meant to stop tracking.
+     */
+    private static function sessionUploadProgress(): array
+    {
+        if (!filter_var(ini_get('session.upload_progress.enabled'), FILTER_VALIDATE_BOOLEAN)) {
+            return self::ok('session_upload_progress', 'Session upload progress', 'off');
+        }
+        $hint = 'Set session.upload_progress.enabled = 0 in php.ini, or php_admin_flag[session.upload_progress.enabled] = off '
+            . 'in the PHP-FPM pool, and restart PHP. Not in .user.ini. It is off by default since the PHP security '
+            . 'release of 19 November 2026 and is PHP\'s own mitigation for CVE-2026-109619, CVE-2026-115560 and '
+            . 'CVE-2026-126714; CourseForge does not use it.';
+
+        // Only the releases with the fix refuse the settings; on an older PHP
+        // the setting is the same exposure without the symptom.
+        $refuses = PHP_VERSION_ID >= 80513
+            || (PHP_VERSION_ID >= 80428 && PHP_VERSION_ID < 80500)
+            || (PHP_VERSION_ID >= 80337 && PHP_VERSION_ID < 80400)
+            || (PHP_VERSION_ID >= 80236 && PHP_VERSION_ID < 80300);
+        if (!$refuses) {
+            return self::warn('session_upload_progress', 'Session upload progress', 'on', $hint);
+        }
+        return self::fail(
+            'session_upload_progress',
+            'Session upload progress',
+            'on - this PHP refuses CourseForge\'s session settings while it is, so sessions run on the host\'s '
+                . 'defaults (another cookie name, no strict mode, the host\'s session lifetime)',
+            $hint
+        );
+    }
+
+    /**
+     * The version floor, which since 5.5 is a fact about security rather than
+     * about the parser.
+     *
+     * Up to 5.4 the floor was 8.1, the oldest PHP that could parse the code.
+     * Then on 21 October 2026 PHP fixed CVE-2026-109618 and CVE-2026-109619
+     * ("PHP2Shell", CVSS 9.2): unauthenticated remote code execution through
+     * PHP-FPM, mod_php, php-cgi, FrankenPHP and LiteSpeed, reached while the
+     * request is still being parsed - before a line of any application runs.
+     * The release of 19 November 2026 fixed further critical issues on top
+     * (among them CVE-2026-129289 in PHP-FPM and CVE-2026-115560 in sessions).
+     * The fixes are in 8.5.13, 8.4.28, 8.3.37, 8.2.36 and 8.6.0. PHP 8.1 has
+     * been end of life since the end of 2025 and received none of the November
+     * fixes; 8.2 follows on 31 December 2026.
+     *
+     * So what matters is the patch release, not the branch: 8.5.0 to 8.5.12 are
+     * as exposed as 8.1. The floor is the first 8.5 that carries both fixes, and
+     * every 8.6 is above it.
+     *
+     * This is reported as a failed check and nothing more. The application
+     * keeps running below the floor on purpose: the attack happens before
+     * CourseForge is ever reached, so refusing to start would protect nothing,
+     * and it would lock the administrator out of an installation that was
+     * updated from 5.4 onto a server that has not been upgraded yet - which is
+     * exactly when they need to read this. The code itself still parses on 8.1
+     * for the same reason.
+     *
+     * When this floor is next raised: the updater reads PHP_FLOOR out of the
+     * release it is about to install and refuses it on an older PHP, so a
+     * release that needs a newer interpreter is never installed onto one.
      */
     private static function phpFloor(): array
     {
+        $hint = 'PHP ' . self::PHP_FLOOR_LABEL . ' or newer is required (any 8.6 qualifies). Releases before '
+            . '8.5.13, 8.4.28, 8.3.37 and 8.2.36 are missing the fixes for CVE-2026-109618 and CVE-2026-109619 '
+            . '(21 October 2026, unauthenticated remote code execution before any application code runs) and for '
+            . 'the critical issues fixed on 19 November 2026. Updating CourseForge does not close them - the PHP '
+            . 'on the server has to be upgraded; ask your host, or see https://www.php.net/supported-versions.php.';
+
+        if (PHP_VERSION_ID < 80500) {
+            // A patched 8.2 to 8.4 does carry the fixes; what it lacks is the
+            // branch this release supports, and the line says exactly that
+            // rather than claiming a hole that has been closed.
+            $patched = (PHP_VERSION_ID >= 80428 && PHP_VERSION_ID < 80500)
+                || (PHP_VERSION_ID >= 80337 && PHP_VERSION_ID < 80400)
+                || (PHP_VERSION_ID >= 80236 && PHP_VERSION_ID < 80300);
+            return self::fail(
+                'php_version',
+                'PHP version',
+                PHP_VERSION . ' - ' . self::PHP_FLOOR_LABEL . ' or newer is required'
+                    . match (true) {
+                        PHP_VERSION_ID < 80200 => '; this branch is end of life and receives no security fixes',
+                        $patched => '; this release has the 2026 security fixes, but CourseForge 5.5 supports 8.5 and newer only',
+                        default => '; this release lacks the security fixes of October and November 2026',
+                    },
+                $hint
+            );
+        }
         if (PHP_VERSION_ID < self::PHP_FLOOR) {
             return self::fail(
                 'php_version',
                 'PHP version',
-                PHP_VERSION . ' - 8.1 or newer is required',
-                'Readonly promoted properties, the never return type and first-class callable syntax are all '
-                . '8.1 and all three are read by the parser, so an older interpreter rejects the files rather '
-                . 'than failing at the point of use.'
+                PHP_VERSION . ' - lacks the security fixes of October and November 2026; '
+                    . self::PHP_FLOOR_LABEL . ' or newer is required',
+                $hint
             );
-        }
-        if (PHP_VERSION_ID < self::PHP_PREFERRED) {
-            return self::ok('php_version', 'PHP version', PHP_VERSION . ' - supported; 8.4 or 8.5 is faster');
         }
         return self::ok('php_version', 'PHP version', PHP_VERSION);
     }

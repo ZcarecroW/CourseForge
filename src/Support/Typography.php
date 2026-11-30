@@ -141,7 +141,7 @@ final class Typography
         . '|!?\[[^\]\n]*\]\([^)\n]*\)'          // a link or an image, target and all
         . '|<[^>\n\s][^>\n]*>'                  // an HTML tag or an autolink
         . '|\{\{[^}\n]*\}\}'                    // a cloze deletion or a prompt placeholder
-        . '|\(\x{1F517}[^)\n]*\)'               // a cross-reference marker
+        . '|\(\x{1F517}(?:[^()\n]|\([^()\n]*\))*\)'  // a cross-reference marker, one level of parentheses inside ("Arrays (Teil 1)") as AutoLinker reads it
         . '|(?:https?|mailto):\S+'              // a bare address
         . '|^\s*\|[\s:|-]+\|\s*$'               // a table's alignment row
         . '|\\\\[\p{P}\p{S}]'                   // a character the author escaped on purpose

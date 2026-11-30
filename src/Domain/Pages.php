@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CourseForge\Domain;
 
+use CourseForge\Publish\Targets;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Text;
@@ -185,7 +186,15 @@ final class Pages
             'bs_id' => $bsId,
             'bs_url' => (string)$page['bs_url'],
             'pushed' => $bsId !== null,
-            'dirty' => $bsId !== null && $pushedHash !== self::pushHash((string)$page['title'], $renderedContent, $effectiveTags),
+            // A page with no text is never pushed - the publisher skips it - so
+            // a published page somebody emptied would otherwise differ from its
+            // fingerprint for ever, and say "out of sync" through every push.
+            // One moved to another chapter or another place is out of sync as
+            // well: the next push moves it. The row mirrors the first
+            // destination, where the page was left included.
+            'dirty' => $bsId !== null && trim($content) !== ''
+                && ($pushedHash !== self::pushHash((string)$page['title'], $renderedContent, $effectiveTags)
+                    || Targets::displaced($page, 'page', $page)),
             'updated_at' => (int)$page['updated_at'],
             'tags' => $ownTags,
             'effective_tags' => $effectiveTags,

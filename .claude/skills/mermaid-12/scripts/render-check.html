@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mermaid render check</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; }
+  .case { border: 1px solid #ccc; margin: 8px 0; padding: 8px; }
+  pre { white-space: pre-wrap; font-size: 12px; }
+</style>
+</head>
+<body>
+<!--
+  Renders a fixed set of diagrams with the vendored Mermaid and the preview's
+  own configuration and sanitiser, and logs which chunks each one fetched.
+  Serve with scripts/serve.mjs (vendor dir = assets/vendor), open
+  http://127.0.0.1:8765/render-check.html            config as in core/diagrams.js today
+  http://127.0.0.1:8765/render-check.html?pin=scoped also scopes mindmap/swimlane layouts
+  then read #log (javascript: document.getElementById('log').textContent).
+-->
+<pre id="log"></pre>
+<div id="out"></div>
+<script type="module">
+import DOMPurify from '/vendor/purify.es.mjs';
+
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
+const fetched = () => performance.getEntriesByType('resource')
+  .map((e) => e.name.split('/').pop())
+  .filter((n) => n.endsWith('.mjs') && !n.startsWith('chunk-'));
+
+const mermaid = (await import('/vendor/mermaid/mermaid.esm.min.mjs')).default;
+const scoped = new URLSearchParams(location.search).get('pin') === 'scoped';
+
+// Keep this in step with configure() in assets/js/core/diagrams.js.
+mermaid.initialize({
+  startOnLoad: false,
+  securityLevel: 'strict',
+  suppressErrorRendering: true,
+  layout: 'dagre',
+  look: 'classic',
+  flowchart: { minNodeWidth: 0, wrappingWidth: 200 },
+  ...(scoped ? { mindmap: { layout: 'cose-bilkent' }, swimlane: { layout: 'swimlane' } } : {}),
+  theme: 'default',
+  fontFamily: 'system-ui',
+  themeVariables: { background: 'transparent', primaryTextColor: '#111', lineColor: '#666' },
+});
+log(`config: ${scoped ? 'scoped mindmap/swimlane layouts' : 'as core/diagrams.js'}`);
+
+const cases = {
+  flowchart: 'flowchart TD\n  A[Start] --> B{Is it?}\n  B -->|Yes| C[OK]\n  B -->|No| D[Not OK]',
+  sequence: 'sequenceDiagram\n  Alice->>Bob: Hi\n  Bob-->>Alice: Hello',
+  state: 'stateDiagram-v2\n  [*] --> S1\n  S1 --> S2\n  S2 --> [*]',
+  mindmap: 'mindmap\n  root((Topic))\n    A\n      A1\n    B',
+  swimlane: 'swimlane-beta LR\n  subgraph Customer\n    request[Request]\n    receive[Receive]\n  end\n  subgraph Support\n    triage[Triage]\n  end\n  request --> triage --> receive',
+  katexLabel: 'graph LR\n  A["$$x^2$$"] --> B["plain"]',
+  layered: '---\nconfig:\n  layout: layered\n---\nflowchart LR\n  A --> B --> C\n  A --> C',
+  grid: '---\nconfig:\n  layout: grid\n---\nflowchart TB\n  A@{ row: 1, column: 1 } --> B@{ row: 1, column: 2 }\n  B --> C@{ row: 2, column: 2 }',
+  elk: '---\nconfig:\n  layout: elk\n---\nflowchart LR\n  A --> B',
+  agentflow: 'agentflow TB\n  flow r["Review"]\n    a["Gather"]@{ shape: input }\n    b["Analyse"]@{ shape: task }\n    a --> b\n  end',
+  xss: 'flowchart LR\n  A["<img src=x onerror=alert(1)>"] --> B\n  click A "javascript:alert(2)"',
+  broken: 'flowchart TD\n  A --> ',
+};
+
+let n = 0;
+for (const [name, src] of Object.entries(cases)) {
+  const before = new Set(fetched());
+  const box = document.createElement('div');
+  box.className = 'case';
+  box.innerHTML = `<b>${name}</b>`;
+  document.getElementById('out').append(box);
+  try {
+    n += 1;
+    const { svg, diagramType } = await mermaid.render(`cf-diagram-${n}`, src);
+    // Same second pass as core/diagrams.js.
+    const clean = DOMPurify.sanitize(svg, {
+      USE_PROFILES: { svg: true, svgFilters: true, html: true },
+      ADD_TAGS: ['foreignObject'],
+      HTML_INTEGRATION_POINTS: { foreignobject: true, 'annotation-xml': true },
+    });
+    const holder = document.createElement('div');
+    holder.innerHTML = clean;
+    box.append(holder);
+    const raw = document.createElement('div');
+    raw.innerHTML = svg;
+    await new Promise((r) => setTimeout(r, 50));
+    const added = fetched().filter((f) => !before.has(f));
+    log(`${name}: OK type=${diagramType} chunks=[${added.join(' ')}] `
+      + `math raw/clean=${raw.querySelectorAll('math').length}/${holder.querySelectorAll('math').length} `
+      + `img=${holder.querySelectorAll('img').length} onerror=${/onerror/i.test(clean)} js-url=${/javascript:/i.test(clean)}`);
+  } catch (error) {
+    log(`${name}: ERROR ${String(error?.str ?? error?.message ?? error).split('\n')[0]}`);
+  }
+}
+log('DONE');
+</script>
+</body>
+</html>

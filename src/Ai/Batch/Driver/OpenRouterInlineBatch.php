@@ -19,25 +19,28 @@ use Generator;
  * OpenRouter's batch queue, which is unlike the other three in almost every
  * mechanical detail and therefore has its own class.
  *
- * Nothing is uploaded and nothing is downloaded. The whole submission travels
- * as one JSON body to /api/beta/batches - OpenRouter writes the JSONL on its
- * own side - and the answers come back inside the ordinary status response, in
- * a `results` array. Their documentation is explicit that there is no separate
- * results endpoint, so poll and fetch here are the same GET made twice.
+ * Nothing is uploaded and nothing is downloaded as a file. The whole
+ * submission travels as one JSON body to {base}/batches - /api/v1/batches, in
+ * the published API since 2026-09-25, after a spell as an undocumented beta
+ * under /api/beta - and the answers come back inside the ordinary status
+ * response, in a `results` array. A second route, /batches/{id}/results, pages
+ * through the same rows four megabytes at a time; it is read only when a
+ * finished batch comes back without the inline array.
  *
  * Two properties of that endpoint shape everything below.
  *
  * The first is that the create body is stream-parsed, so its key order is part
- * of the contract: `endpoint` and `model` have to be on the wire before
- * `requests`, or a body that is otherwise perfectly valid comes back as a 400.
- * That is what body() is for, and why it is one literal with nothing merged
- * into it.
+ * of the contract, and the documentation says so: `endpoint` and `model` have
+ * to be on the wire before `requests`, or a body that is otherwise perfectly
+ * valid comes back as a 400. That is what body() is for, and why it is one
+ * literal with nothing merged into it.
  *
- * The second is that neither a request cap nor a byte cap is published. The
- * only evidence that a ceiling exists at all is a typed `payload_too_large`
- * error, so the limits this driver works to are a guess: a submission is
- * chunked against them, halved once if a chunk is refused, and sent as however
- * many batches that takes. One CourseForge run can therefore stand behind more
+ * The second is that only one ceiling is published - 200 MB of body - while
+ * the cap on requests "follows the upstream providers", differs between
+ * accounts and is stated only in the 413 that enforces it. So the limits this
+ * driver works to are deliberately inside both: a submission is chunked
+ * against them, halved once if a chunk is refused, and sent as however many
+ * batches that takes. One CourseForge run can therefore stand behind more
  * than one OpenRouter batch - their ids live in the handle's `ref`, the poll
  * reports them as a single aggregate state, and the fetch reads them in turn.
  * The file lane refuses a run that needs more than one batch, and is right to,
@@ -47,11 +50,11 @@ use Generator;
  * unrecoverable, since OpenRouter offers no way to cancel what is already
  * running.
  *
- * It is beta, absent from the published OpenAPI spec, and an unknown path
- * under /api/beta answers with an HTML page rather than JSON. The contract is
- * treated as unstable throughout: every response is checked for being JSON at
- * all before it is read, and the status vocabulary is mapped by name with
- * anything unrecognised counted as still running.
+ * A 202 means the batch was stored, not that it is valid: every line is
+ * checked afterwards, and a batch with one bad line moves to `failed` with the
+ * reason in `error.message`. The status vocabulary is mapped by name, with
+ * anything unrecognised counted as still running, and every response is
+ * checked for being JSON at all before it is read.
  */
 final class OpenRouterInlineBatch
 {
@@ -61,11 +64,54 @@ final class OpenRouterInlineBatch
     /** Where the ids of every batch behind one run are kept inside the handle. */
     public const REF_IDS = 'batch_ids';
 
-    /** "The only supported completion window is 24h" - there is no flex option. */
-    private const WINDOW_SECONDS = 86400;
+    /**
+     * Where the latest deadline any part of the run has reported is kept.
+     *
+     * OpenRouter can move a batch to another provider before it starts, and
+     * the deadline moves with it. The handle's own deadline is fixed at
+     * submit, so the current one travels here for anything that wants to read
+     * it.
+     */
+    public const REF_EXPIRES = 'expires_at';
 
-    /** Inputs and results are held as JSONL in cloud storage for 30 days. */
+    /**
+     * The longest window the queue documents, in seconds.
+     *
+     * Most providers finish within 24 hours, Google AI Studio allows 48, and a
+     * Google Vertex batch can queue for 72 before it runs for 24. The handle's
+     * deadline is a safety net for a batch the queue stops reporting on - the
+     * queue reports `expired` by itself - so it is set at the longest of these
+     * rather than at the provider chosen at submit, because a deadline that
+     * passes early writes off pages a moved batch is still going to answer.
+     */
+    private const LONGEST_WINDOW_SECONDS = 96 * 3600;
+
+    /** Stored requests and results are deleted 30 days after each is written. */
     private const RETENTION_DAYS = 30;
+
+    /** The words that mean a batch will not change again. */
+    private const ENDED = ['completed', 'failed', 'expired', 'cancelled', 'canceled'];
+
+    /** Rows per page on the results route, which is its own maximum; the 4 MiB byte budget usually binds first. */
+    private const PAGE_ROWS = 1000;
+
+    /** A ceiling on pages, so a cursor that never ends cannot hold a request open for ever. */
+    private const MAX_PAGES = 5000;
+
+    /**
+     * Finished batch objects read by poll(), for the fetch that follows it.
+     *
+     * A finished batch answers its status request with every result inline,
+     * and the batch driver polls and then fetches on the same provider within
+     * one request - so without this the whole course would be downloaded
+     * twice, one call after the other. Only a run that stands behind a single
+     * batch is kept, because a run spanning several would otherwise hold all
+     * of their answers at once, where reading them again one at a time holds
+     * one.
+     *
+     * @var array<string,array<string,mixed>>
+     */
+    private array $finished = [];
 
     public function __construct(private readonly OpenRouterProvider $provider)
     {
@@ -116,14 +162,21 @@ final class OpenRouterInlineBatch
         }
         $createdAt ??= time();
 
-        // The batch object carries no expiry field of its own, so both
-        // deadlines are derived: the window is fixed at 24 hours, and the
-        // results are deleted 30 days after creation.
+        $reported = self::latestExpiry($accepted);
+        $ref = [self::REF_IDS => $ids];
+        if (is_int($reported)) {
+            $ref[self::REF_EXPIRES] = $reported;
+        }
+
+        // Results are deleted 30 days after they are written, which is never
+        // earlier than 30 days after the batch was created - so the download
+        // deadline errs on the side of closing a run a little before the
+        // answers are actually gone, never after.
         return new BatchHandle(
             $ids[0],
             (string)($accepted[0]['status'] ?? ''),
-            [self::REF_IDS => $ids],
-            $createdAt + self::WINDOW_SECONDS,
+            $ref,
+            self::deadline($reported, $createdAt),
             $createdAt + self::RETENTION_DAYS * 86400,
         );
     }
@@ -145,9 +198,10 @@ final class OpenRouterInlineBatch
         $raw = [];
         $counts = [];
         $errors = [];
+        $expiries = [];
 
         foreach ($ids as $id) {
-            $batch = $this->read($id, false);
+            $batch = $this->read($id);
 
             $remote = strtolower(trim((string)($batch['status'] ?? '')));
             $states[] = self::state($remote);
@@ -161,13 +215,28 @@ final class OpenRouterInlineBatch
             if ($error !== '') {
                 $errors[] = count($ids) > 1 ? $id . ': ' . $error : $error;
             }
+
+            $expiries[] = $batch;
+
+            if (count($ids) === 1 && in_array($remote, self::ENDED, true)) {
+                $this->finished[$id] = $batch;
+            } else {
+                unset($this->finished[$id]);
+            }
+            unset($batch);
+        }
+
+        $ref = [self::REF_IDS => $ids];
+        $latest = self::latestExpiry($expiries);
+        if (is_int($latest)) {
+            $ref[self::REF_EXPIRES] = $latest;
         }
 
         return BatchStatus::fromCounts(
             self::combine($states),
             implode(', ', $raw),
             $counts,
-            [self::REF_IDS => $ids],
+            $ref,
             implode(' ', $errors),
         );
     }
@@ -179,18 +248,33 @@ final class OpenRouterInlineBatch
      * hundred course pages is a JSON document of tens of megabytes and there is
      * no reason to hold two of them at once when a run spans several batches.
      * `results` is null while the batch is running and stays null when it
-     * failed, expired or was cancelled - none of those keeps partial answers -
-     * so yielding nothing is a normal outcome the caller already handles.
+     * failed before anything ran, so yielding nothing is a normal outcome the
+     * caller already handles.
+     *
+     * A batch that finished with answers but came back without the inline
+     * array is read through the results route instead, page by page. The
+     * documentation names that route for large batches, and reading it here
+     * is what stops a finished course from being written off as unanswered
+     * because one field was null.
      *
      * @return Generator<string,BatchItemResult>
      */
     public function fetch(BatchHandle $handle): Generator
     {
         foreach ($this->batchIds($handle) as $id) {
-            $batch = $this->read($id, true);
-            $rows = is_array($batch['results'] ?? null) ? $batch['results'] : [];
+            $batch = $this->finished[$id] ?? $this->read($id);
+            unset($this->finished[$id]);
 
-            foreach ($rows as $row) {
+            $rows = $batch['results'] ?? null;
+            $paged = !is_array($rows) && self::answeredWithoutRows($batch);
+            unset($batch);
+
+            if ($paged) {
+                yield from $this->pages($id);
+                continue;
+            }
+
+            foreach (is_array($rows) ? $rows : [] as $row) {
                 if (!is_array($row)) {
                     continue;
                 }
@@ -199,6 +283,37 @@ final class OpenRouterInlineBatch
                     yield $result->customId => $result;
                 }
             }
+            unset($rows);
+        }
+    }
+
+    /**
+     * Deletes every finished batch behind a run, with its stored requests and results.
+     *
+     * Only ever called once the answers are home. A 404 is the outcome wanted -
+     * the batch is gone already - and anything else is reported for the log,
+     * after every part has been tried, because one batch that would not go is
+     * no reason to keep the others.
+     */
+    public function release(BatchHandle $handle): void
+    {
+        $problems = [];
+        foreach ($this->batchIds($handle) as $id) {
+            $url = $this->provider->queueUrl('/batches/' . rawurlencode($id));
+            $res = $this->provider->queueRequest('DELETE', $url);
+            if ($res->ok() || $res->status === 404) {
+                continue;
+            }
+            $problems[] = $id . ' (HTTP ' . $res->status . ': '
+                . (is_array($res->data) ? self::describe($res->data) : ($res->error !== '' ? $res->error : Text::snippet($res->raw)))
+                . ')';
+        }
+
+        if ($problems !== []) {
+            throw HttpException::badRequest(
+                $this->provider->label() . ' did not delete ' . count($problems) . ' finished batch(es): '
+                . implode('; ', $problems) . '. They are deleted on OpenRouter\'s side 30 days after they were written.'
+            );
         }
     }
 
@@ -210,11 +325,12 @@ final class OpenRouterInlineBatch
      * This is not a style choice. The endpoint stream-parses the body as it
      * arrives, so `endpoint` and `model` must already have been read by the
      * time it reaches `requests`; send them the other way round and a body that
-     * validates perfectly by eye comes back as a 400. PHP preserves insertion
-     * order through json_encode, which is the only reason this can be written
-     * as ordinary code - and the reason it has to stay one literal. A later
-     * array_merge(), array_filter() or `+` that rebuilds this array can move
-     * `requests` in front of the other two keys and reintroduce the bug
+     * validates perfectly by eye comes back as a 400. The documentation puts it
+     * the same way: everything else first, `requests` last. PHP preserves
+     * insertion order through json_encode, which is the only reason this can be
+     * written as ordinary code - and the reason it has to stay one literal. A
+     * later array_merge(), array_filter() or `+` that rebuilds this array can
+     * move `requests` in front of the other two keys and reintroduce the bug
      * silently, with nothing failing until a submission is refused.
      *
      * @param array<int,array<string,mixed>> $requests
@@ -283,11 +399,12 @@ final class OpenRouterInlineBatch
     /**
      * Sends one chunk, and splits it once if the endpoint says it is too big.
      *
-     * No size ceiling is published for this endpoint, so a 413 is the only way
-     * to learn where it is. The answer is one halving and no more: a second
-     * refusal at half the size means the assumed limits are wrong by more than
-     * a factor of two, which is a thing to tell the operator about rather than
-     * to keep bisecting silently while accepted batches pile up behind it.
+     * The request cap is per account and published only in the 413 that
+     * enforces it, so a 413 is the only way to learn where it is. The answer is
+     * one halving and no more: a second refusal at half the size means the
+     * assumed limits are wrong by more than a factor of two, which is a thing
+     * to tell the operator about rather than to keep bisecting silently while
+     * accepted batches pile up behind it.
      *
      * @param array<int,BatchItemRequest> $chunk
      * @param array<string,array<string,mixed>> $rows
@@ -332,9 +449,9 @@ final class OpenRouterInlineBatch
             $requests[] = $rows[$item->customId];
         }
 
-        return $this->provider->betaRequest(
+        return $this->provider->queueRequest(
             'POST',
-            $this->provider->betaUrl('/batches'),
+            $this->provider->queueUrl('/batches'),
             self::body($model, $requests),
             true,
         );
@@ -347,7 +464,7 @@ final class OpenRouterInlineBatch
      */
     private function accept(HttpResult $res): array
     {
-        $batch = $this->assertBeta($res, 'the batch submission', $this->provider->betaUrl('/batches'));
+        $batch = $this->assertQueue($res, 'the batch submission', $this->provider->queueUrl('/batches'));
 
         $id = trim((string)($batch['id'] ?? ''));
         if ($id === '') {
@@ -369,16 +486,79 @@ final class OpenRouterInlineBatch
     /**
      * One batch object. The same call answers "where is it" and "what did it say".
      *
+     * Always on the long timeout: a running batch answers with a dozen fields,
+     * but the poll that first sees it finished receives every result inline,
+     * and that is a whole course.
+     *
      * @return array<string,mixed>
      */
-    private function read(string $id, bool $withResults): array
+    private function read(string $id): array
     {
-        // Ids look like batch_1a2b3c, but they came off the wire, so they are
-        // encoded rather than trusted into a path.
-        $url = $this->provider->betaUrl('/batches/' . rawurlencode($id));
-        $res = $this->provider->betaRequest('GET', $url, null, $withResults);
+        // Ids look like batch-1794949632-xDGJ..., but they came off the wire,
+        // so they are encoded rather than trusted into a path.
+        $url = $this->provider->queueUrl('/batches/' . rawurlencode($id));
+        $res = $this->provider->queueRequest('GET', $url, null, true);
 
-        return $this->assertBeta($res, 'the batch status', $url);
+        return $this->assertQueue($res, 'the batch status', $url);
+    }
+
+    /**
+     * Every row of one finished batch, through the paged results route.
+     *
+     * The route answers in pages of at most 4 MiB, follows an opaque cursor
+     * that is stable across retries, and answers 400 for a batch type it does
+     * not serve - which here means there is nothing more to read, not that
+     * anything failed. A 409 means the batch is still settling and is raised,
+     * so the run stays open and the next poll asks again.
+     *
+     * @return Generator<string,BatchItemResult>
+     */
+    private function pages(string $id): Generator
+    {
+        $base = $this->provider->queueUrl('/batches/' . rawurlencode($id) . '/results') . '?limit=' . self::PAGE_ROWS;
+        $cursor = '';
+
+        for ($page = 0; $page < self::MAX_PAGES; $page++) {
+            $url = $base . ($cursor !== '' ? '&cursor=' . rawurlencode($cursor) : '');
+            $res = $this->provider->queueRequest('GET', $url, null, true);
+            if ($page === 0 && $res->status === 400) {
+                return;
+            }
+            $body = $this->assertQueue($res, 'the batch results', $url);
+
+            foreach ((array)($body['data'] ?? []) as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $result = $this->readRow($row);
+                if ($result !== null) {
+                    yield $result->customId => $result;
+                }
+            }
+
+            $next = trim((string)($body['next_cursor'] ?? ''));
+            if (empty($body['has_more']) || $next === '') {
+                return;
+            }
+            $cursor = $next;
+        }
+    }
+
+    /**
+     * Whether a finished batch has answers that its status response left out.
+     *
+     * @param array<string,mixed> $batch
+     */
+    private static function answeredWithoutRows(array $batch): bool
+    {
+        $status = strtolower(trim((string)($batch['status'] ?? '')));
+        if (!in_array($status, ['completed', 'expired', 'cancelled', 'canceled'], true)) {
+            return false;
+        }
+        $counts = is_array($batch['request_counts'] ?? null) ? $batch['request_counts'] : [];
+
+        return (int)($counts['completed'] ?? 0) + (int)($counts['failed'] ?? 0) > 0
+            || $status === 'completed';
     }
 
     /**
@@ -446,10 +626,17 @@ final class OpenRouterInlineBatch
         return BatchItemResult::ok($customId, $text, $usage);
     }
 
-    /** @param array<string,mixed> $error */
+    /**
+     * A row's error is typed beside its message (`error_type`), where Chat
+     * Completions puts the same word under `metadata`; both are read.
+     *
+     * @param array<string,mixed> $error
+     */
     private static function itemStatus(array $error): string
     {
-        $code = strtolower(trim((string)($error['code'] ?? $error['metadata']['error_type'] ?? '')));
+        $code = strtolower(trim((string)(
+            $error['error_type'] ?? $error['code'] ?? $error['metadata']['error_type'] ?? $error['type'] ?? ''
+        )));
 
         return str_contains($code, 'expired') ? BatchItemResult::EXPIRED : BatchItemResult::ERRORED;
     }
@@ -457,9 +644,10 @@ final class OpenRouterInlineBatch
     /**
      * The documented progression is validating, in_progress, finalizing,
      * completed, with failed, expired, cancelling and cancelled off to the
-     * side. An unrecognised word from a beta endpoint counts as work still in
-     * progress: calling it finished would write every page off as unanswered,
-     * and the word itself travels back untouched for the operator to read.
+     * side - cancelled meaning the provider cancelled it, since there is no
+     * route to ask. An unrecognised word counts as work still in progress:
+     * calling it finished would write every page off as unanswered, and the
+     * word itself travels back untouched for the operator to read.
      */
     private static function state(string $remote): string
     {
@@ -502,6 +690,44 @@ final class OpenRouterInlineBatch
     }
 
     /* ------------------------------------------------------------ internals */
+
+    /**
+     * The latest `expires_at` any of these batches reported.
+     *
+     * Null when none of them carries the field at all, and also when one of
+     * them carries it as null - which the API uses for a provider that
+     * documents no hard expiry, and which therefore outranks every number.
+     * False is never returned; the distinction a caller needs is only whether
+     * there is a number.
+     *
+     * @param array<int,array<string,mixed>> $batches
+     */
+    private static function latestExpiry(array $batches): ?int
+    {
+        $latest = null;
+        foreach ($batches as $batch) {
+            if (!array_key_exists('expires_at', $batch)) {
+                continue;
+            }
+            $at = self::timestamp($batch['expires_at']);
+            if ($at === null) {
+                return null;
+            }
+            $latest = max($latest ?? $at, $at);
+        }
+
+        return $latest;
+    }
+
+    /**
+     * The deadline the handle carries: the longest documented window, or a
+     * later one if a provider reported it. See LONGEST_WINDOW_SECONDS for why
+     * it is not simply the deadline OpenRouter reported at submit.
+     */
+    private static function deadline(?int $reported, int $createdAt): int
+    {
+        return max($createdAt + self::LONGEST_WINDOW_SECONDS, $reported ?? 0);
+    }
 
     /**
      * Every batch id this run stands behind.
@@ -554,8 +780,8 @@ final class OpenRouterInlineBatch
      * A refusal for size, in either of the two ways it is reported.
      *
      * The typed vocabulary is the reliable half: OpenRouter's own guidance is
-     * to switch on error.metadata.error_type rather than on the status, because
-     * the status is lossy across the API skins it serves.
+     * to switch on error_type rather than on the status, because the status is
+     * lossy across the API skins it serves.
      */
     private static function tooLarge(HttpResult $res): bool
     {
@@ -570,11 +796,11 @@ final class OpenRouterInlineBatch
     }
 
     /**
-     * The one place a beta response is turned into something readable.
+     * The one place a queue response is turned into something readable.
      *
      * @return array<string,mixed>
      */
-    private function assertBeta(HttpResult $res, string $what, string $url): array
+    private function assertQueue(HttpResult $res, string $what, string $url): array
     {
         $label = $this->provider->label();
 
@@ -588,31 +814,58 @@ final class OpenRouterInlineBatch
             );
         }
 
-        // An unknown path under /api/beta answers with an HTML 404 page rather
-        // than a JSON error envelope, and Http keeps no response headers, so
-        // the shape of the body has to stand in for Content-Type. A body that
-        // will not decode means the route is gone, which is a different problem
-        // from a request the route rejected.
+        // OpenRouter answers every route, an unknown one included, with a JSON
+        // error envelope, and Http keeps no response headers, so the shape of
+        // the body has to stand in for Content-Type. A body that will not
+        // decode came from something in between - a proxy, a captive portal, a
+        // route that moved - which is a different problem from a request the
+        // queue rejected.
         if (!is_array($res->data)) {
             throw HttpException::badRequest(
                 $label . ': ' . $what . ' at ' . $url . ' did not answer with JSON (HTTP ' . $res->status . '). '
-                . 'The batch queue is a beta endpoint and may have moved. Response started with: '
-                . Text::snippet($res->raw)
+                . 'Check the base URL on the account. Response started with: ' . Text::snippet($res->raw)
             );
         }
 
+        $detail = self::describe($res->data);
+
         if ($res->status === 401 || $res->status === 403) {
-            // The gate answers "No cookie auth credentials found", which reads
-            // as though a browser session were wanted. It is not: a Bearer key
-            // is the correct credential on /api/beta as much as on /api/v1.
+            // Without a key the gate answers "No cookie auth credentials
+            // found", which reads as though a browser session were wanted. It
+            // is not: a Bearer key is the credential here as everywhere else.
             throw HttpException::badRequest(
                 $label . ' refused ' . $what . ' (HTTP ' . $res->status . '). Check the API key and its limits. '
-                . self::describe($res->data)
+                . $detail
+            );
+        }
+        if ($res->status === 402) {
+            throw HttpException::badRequest(
+                $label . ' needs more credit for ' . $what . ' (HTTP 402). A submission is refused when its '
+                . 'estimated cost exceeds the balance, and a finished batch withholds its results until the '
+                . 'balance covers what it cost. Add credits and check again; nothing is run twice. ' . $detail
+            );
+        }
+        if ($res->status === 409) {
+            throw HttpException::badRequest(
+                $label . ': the batch is still settling, so ' . $what . ' is not ready yet (HTTP 409). '
+                . 'It is asked again with the next check.'
+            );
+        }
+        if ($res->status === 410) {
+            throw HttpException::badRequest(
+                $label . ' no longer has ' . $what . ' (HTTP 410): stored results are deleted 30 days after '
+                . 'they are written and cannot be fetched again.'
+            );
+        }
+        if ($res->status === 429) {
+            throw HttpException::badRequest(
+                $label . ': rate limited during ' . $what . ' (HTTP 429) - too many submissions in a minute, '
+                . 'or too many batches or requests in progress on this account. ' . $detail
             );
         }
         if (!$res->ok()) {
             throw HttpException::badRequest(
-                $label . ': ' . $what . ' failed (HTTP ' . $res->status . '): ' . self::describe($res->data)
+                $label . ': ' . $what . ' failed (HTTP ' . $res->status . '): ' . $detail
             );
         }
 
@@ -632,7 +885,7 @@ final class OpenRouterInlineBatch
      *
      * A submission that spans several batches can be refused half way through,
      * and the batches already accepted keep going and keep billing. There is no
-     * documented way to stop them, so the only honest thing to do is name them.
+     * way to stop them, so the only honest thing to do is name them.
      *
      * @param array<int,string> $ids
      */
@@ -644,7 +897,7 @@ final class OpenRouterInlineBatch
 
         $out = new HttpException(
             $error->getMessage() . ' ' . count($ids) . ' earlier part(s) of the same submission had already been '
-            . 'accepted and are still running (' . implode(', ', $ids) . '). OpenRouter publishes no way to stop a '
+            . 'accepted and are still running (' . implode(', ', $ids) . '). OpenRouter has no way to stop a '
             . 'batch, so they will finish or expire on their own and this run cannot collect them.',
             $error->status(),
         );

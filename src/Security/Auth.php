@@ -68,36 +68,41 @@ final class Auth
         return $actor;
     }
 
-    /** @return array{ok:bool,error?:string,locked_for?:int,user?:array<string,mixed>} */
+    /**
+     * `throttled` is true for an attempt the lockout refused before any
+     * password was looked at. Those are counted in login_attempts already, and
+     * the caller keeps them out of the audit log - see SessionController.
+     *
+     * @return array{ok:bool,error?:string,locked_for?:int,throttled?:bool,user?:array<string,mixed>}
+     */
     public static function login(string $username, string $password): array
     {
         $ip = LoginThrottle::ip();
         $username = trim($username);
 
-        // Both counters are consulted: this account being guessed at from
+        // Claimed BEFORE the password is checked, and judged by what came
+        // before it - both counters: this account being guessed at from
         // anywhere, and this address guessing at anything.
-        $remaining = LoginThrottle::lockoutRemaining($ip, $username);
-        if ($remaining > 0) {
-            return [
-                'ok' => false,
-                'error' => 'Too many failed attempts. Try again in ' . (int)ceil($remaining / 60) . ' minute(s).',
-                'locked_for' => $remaining,
-            ];
-        }
-
-        // Recorded BEFORE the password is checked, not after.
         //
         // password_verify is bcrypt and takes about a quarter of a second on
         // purpose. Counting afterwards meant every request that arrived inside
         // that window read the same pre-burst total, so all of them passed a
         // cap of five and all of them got a real guess - the cap counted
         // attempts that had FINISHED rather than attempts that had started.
-        // Fifty concurrent requests bought fifty guesses.
-        //
-        // Writing the row first costs an insert per attempt and makes the
-        // counter mean what it says. A success removes it again below, so an
-        // ordinary sign-in leaves nothing behind.
-        LoginThrottle::record($ip, $username, false);
+        // Checking first and writing straight after narrowed that to the gap
+        // between two statements, which a burst still fitted through at about
+        // twice the cap. claim() writes first and counts only the attempts
+        // ahead of this one, so the cap is exact. A success removes the row
+        // again below, so an ordinary sign-in leaves nothing behind.
+        $claim = LoginThrottle::claim($ip, $username);
+        if ($claim['locked_for'] > 0) {
+            return [
+                'ok' => false,
+                'error' => 'Too many failed attempts. Try again in ' . (int)ceil($claim['locked_for'] / 60) . ' minute(s).',
+                'locked_for' => $claim['locked_for'],
+                'throttled' => true,
+            ];
+        }
 
         try {
             $user = Users::verify($username, $password);
@@ -144,7 +149,7 @@ final class Auth
      */
     public static function establish(array $user): void
     {
-        session_regenerate_id(true);
+        Session::regenerate();
         $_SESSION['user'] = (string)$user['username'];
         $_SESSION['uid'] = (int)$user['id'];
         $_SESSION['last_seen'] = time();

@@ -77,11 +77,18 @@ function configure(mermaid, theme) {
     // so the preview shrank it to fit and its text to half size. All four are
     // pinned to the 11.x values, measured to give the same geometry, and
     // BookStackDev sets the same ones: a published book does not change its
-    // diagrams because a library moved, and the 500 KB ELK chunk is fetched
-    // only by a diagram that asks for `layout: elk` in its own front matter.
+    // diagrams because a library moved, and the ELK chunk (1.6 MB, about
+    // 520 KB gzipped) is fetched only by a diagram that asks for `layout: elk`
+    // in its own front matter.
     layout: 'dagre',
     look: 'classic',
     flowchart: { minNodeWidth: 0, wrappingWidth: 200 },
+    // A global layout wins over a diagram type's own default, so the pin above
+    // also laid mindmaps out with dagre instead of cose-bilkent and turned a
+    // swimlane diagram into plain boxes without its lanes. Those two get their
+    // own layout back; everything else keeps the 11.x geometry.
+    mindmap: { layout: 'cose-bilkent' },
+    swimlane: { layout: 'swimlane' },
     theme: theme === 'light' ? 'default' : 'dark',
     fontFamily: token('--font'),
     themeVariables: {

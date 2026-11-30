@@ -512,8 +512,17 @@ export function stayPut() {
   state.leaving = null;
 }
 
+/**
+ * Which openProject() call is the latest. Two clicks on two courses in quick
+ * succession race; the answer that arrives last must not win over the course
+ * that was asked for last.
+ */
+let openTicket = 0;
+
 export async function openProject(id) {
+  const ticket = ++openTicket;
   const data = await get(`projects/${id}`);
+  if (ticket !== openTicket) return;
   state.project = data.project;
   state.view = 'project';
   state.projectTab = data.project.stats.pages > 0 ? 'content' : 'structure';
@@ -537,14 +546,25 @@ export function closeProject({ discard = false } = {}) {
 }
 
 export async function refreshProject() {
-  if (!state.project) return;
-  const data = await get(`projects/${state.project.id}`);
-  state.project = data.project;
+  const id = state.project?.id;
+  if (!id) return;
+  const data = await get(`projects/${id}`);
+  applyProject(data);
 }
 
-/** Applies a server response that carries a fresh project tree. */
+/**
+ * Applies a server response that carries a fresh project tree - but only to
+ * the course that is still open.
+ *
+ * An outline generation, a scope plan or a synchronous push takes tens of
+ * seconds, and nothing stops the author leaving meanwhile. The answer used to
+ * be written into state.project whatever was open by then; the shell keys the
+ * screen on state.project, so the Profiles screen, or another course, was torn
+ * down and course A drawn in its place - with any unsaved edits on the screen
+ * that had been showing thrown away without a question.
+ */
 export function applyProject(payload) {
-  if (payload?.project) state.project = payload.project;
+  if (payload?.project && payload.project.id === state.project?.id) state.project = payload.project;
   if (payload?.tags) state.tags = payload.tags;
   return payload;
 }

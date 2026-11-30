@@ -50,7 +50,20 @@ test('a transaction commits, and a throwing one leaves nothing behind', static f
     }, 'the closure throws through');
     same('boom', $e->getMessage(), 'and it is the closure\'s own error, not a rollback failure');
     same($before + 1, $count(), 'the rolled back row is not');
-    ok(!Db::pdo()->inTransaction(), 'and the connection is left clean');
+    ok(!Db::inTransaction(), 'and the connection is left clean');
+
+    // Asked of SQLite rather than of PDO or of Db: up to PHP 8.3 PDO did not see
+    // a transaction begun with exec(), so the rollback was skipped there and the
+    // connection stayed inside the failed transaction. A BEGIN is refused while
+    // one is open, whatever any flag says.
+    $clean = true;
+    try {
+        Db::pdo()->exec('BEGIN');
+        Db::pdo()->exec('ROLLBACK');
+    } catch (Throwable) {
+        $clean = false;
+    }
+    ok($clean, 'SQLite agrees that no transaction is left open');
 });
 
 test('a transaction inside a transaction joins the one already open', static function (): void {
@@ -59,7 +72,7 @@ test('a transaction inside a transaction joins the one already open', static fun
         Db::transaction(static function (): void {
             Db::run('INSERT INTO meta (key, value) VALUES (?,?)', ['tx.inner', '1']);
         });
-        ok(Db::pdo()->inTransaction(), 'the inner call did not commit the outer one');
+        ok(Db::inTransaction(), 'the inner call did not commit the outer one');
     });
     same(2, (int)Db::row("SELECT COUNT(*) AS n FROM meta WHERE key IN ('tx.outer','tx.inner')")['n'],
         'and both rows land together');
@@ -68,7 +81,7 @@ test('a transaction inside a transaction joins the one already open', static fun
 test('a transaction kind that SQLite has never heard of is refused, not sent', static function (): void {
     $e = raises(static fn(): mixed => Db::transaction(static fn(): int => 1, 'sideways'), 'an unknown kind throws');
     ok(str_contains($e->getMessage(), 'sideways'), 'and says which one - got: ' . $e->getMessage());
-    ok(!Db::pdo()->inTransaction(), 'nothing was begun');
+    ok(!Db::inTransaction(), 'nothing was begun');
 });
 
 test('a transaction holds the write lock before its first statement', static function (): void {

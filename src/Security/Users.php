@@ -5,6 +5,7 @@ namespace CourseForge\Security;
 
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
+use CourseForge\Support\Meta;
 use PDOException;
 use CourseForge\Support\Json;
 
@@ -103,14 +104,15 @@ final class Users
      * Verifies a sign-in.
      *
      * A missing account still costs one hash comparison, so "no such user" and
-     * "wrong password" take the same time and cannot be told apart.
+     * "wrong password" take the same time and cannot be told apart - which is
+     * only true if the comparison costs what a real one costs. See dummyHash().
      *
      * @return array<string,mixed>|null
      */
     public static function verify(string $username, string $password): ?array
     {
         $user = self::find($username);
-        $hash = (string)($user['password_hash'] ?? '$2y$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidinv');
+        $hash = (string)($user['password_hash'] ?? self::dummyHash());
         $ok = password_verify($password, $hash);
 
         if (!$ok || $user === null) {
@@ -351,7 +353,16 @@ final class Users
     public static function transferContent(string $from, string $to): void
     {
         Db::transaction(static function () use ($from, $to): void {
-            foreach (['projects', 'profiles', 'batch_jobs'] as $table) {
+            // bookstackdev_profiles: a look is something the account made,
+            // like a profile, and its key is already pasted into a wiki - so
+            // it goes to the heir rather than staying behind under a name the
+            // next account of that name would inherit.
+            //
+            // tasks: queued work runs as the account on its row and finds its
+            // course by that account. Left behind, a publish queued by the old
+            // account looks for a course its new owner now holds, answers
+            // "Project not found" on every tick, and never finishes.
+            foreach (['projects', 'profiles', 'batch_jobs', 'bookstackdev_profiles', 'tasks'] as $table) {
                 Db::run('UPDATE ' . $table . ' SET username = ? WHERE username = ? COLLATE NOCASE', [$to, $from]);
             }
             // Tags are unique per (owner, name), so a collision has to be
@@ -386,6 +397,12 @@ final class Users
             Db::run('DELETE FROM tags WHERE username = ? COLLATE NOCASE', [$username]);
             Db::run('DELETE FROM mcp_clients WHERE username = ? COLLATE NOCASE', [$username]);
             Db::run('DELETE FROM batch_jobs WHERE username = ? COLLATE NOCASE', [$username]);
+            // A user name is recyclable, so anything still filed under it is
+            // handed to whoever is given the name next. For a BookStackDev look
+            // that is somebody else's styling and the key a wiki already
+            // carries; for a task, work that runs as the new account.
+            Db::run('DELETE FROM bookstackdev_profiles WHERE username = ? COLLATE NOCASE', [$username]);
+            Db::run('DELETE FROM tasks WHERE username = ? COLLATE NOCASE', [$username]);
         });
     }
 
@@ -412,6 +429,48 @@ final class Users
     {
         return password_hash($password, PASSWORD_DEFAULT);
     }
+
+    /** Where the stand-in hash for a missing account is kept. */
+    public const META_DUMMY_HASH = 'security.dummy_hash';
+
+    /**
+     * A hash of nothing anybody knows, made exactly the way real ones are.
+     *
+     * It used to be a fixed cost-12 string. A real hash costs whatever
+     * PASSWORD_DEFAULT cost on the day it was written - 10 before PHP 8.4, 12
+     * since - so on an older PHP every real account answered in a quarter of
+     * the time a missing one did, and a stopwatch was a list of user names.
+     * Made with self::hash() instead, it costs what a current hash costs, and
+     * it is replaced whenever password_needs_rehash() says the default has
+     * moved on, which is the same rule that brings real hashes up to date at
+     * sign-in.
+     *
+     * Kept in the meta table rather than made per request, because making one
+     * is the very cost being imitated: a request that hashed AND verified
+     * would take twice as long as a real failure and give the game away the
+     * other way round. Only the first miss after an upgrade pays it.
+     */
+    public static function dummyHash(): string
+    {
+        if (is_string(self::$dummyHash)) {
+            return self::$dummyHash;
+        }
+        try {
+            $stored = Meta::get(self::META_DUMMY_HASH, '');
+            if ($stored === '' || password_needs_rehash($stored, PASSWORD_DEFAULT)) {
+                $stored = self::hash(bin2hex(random_bytes(32)));
+                Meta::set(self::META_DUMMY_HASH, $stored);
+            }
+        } catch (\Throwable) {
+            // A database that cannot be written still gets a comparison of the
+            // right cost; it is merely made again next time.
+            $stored = self::hash(bin2hex(random_bytes(32)));
+        }
+        return self::$dummyHash = $stored;
+    }
+
+    /** dummyHash() for the rest of this request, once it has been read. */
+    private static ?string $dummyHash = null;
 
     public static function validateUsername(string $username): string
     {

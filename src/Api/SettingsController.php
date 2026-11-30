@@ -75,6 +75,12 @@ final class SettingsController
             if ($field === null) {
                 throw HttpException::unprocessable('There is no setting called "' . $key . '".');
             }
+            // Text, before anything treats it as text: (string) on an array is
+            // a warning, which the front controller turns into a 500 for what
+            // is plainly a bad request.
+            if ($field['type'] === 'secret' && $value !== null && !is_scalar($value)) {
+                throw HttpException::unprocessable((string)$field['label'] . ' must be text.');
+            }
             // An empty secret means "leave what is stored alone", because the
             // form could not have shown it in the first place.
             if ($field['type'] === 'secret' && trim((string)$value) === '') {

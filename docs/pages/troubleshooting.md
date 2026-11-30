@@ -11,7 +11,7 @@ Start with the two built-in checks: **Administration › Settings › Diagnostic
 
 ### The page is blank
 
-Almost always PHP older than 8.1: the interpreter cannot parse the code and serves nothing. Check the PHP version your host runs for this directory - control panels often default an old site to an old PHP.
+Almost always PHP older than 8.1: the interpreter cannot parse the code and serves nothing. CourseForge needs 8.5.13 or newer since 5.5 (see [the PHP floor](security.md#the-php-floor)), but anything from 8.1 still boots far enough to say so on the installation check. Check the PHP version your host runs for this directory - control panels often default an old site to an old PHP.
 
 ### "The server is not configured correctly"
 
@@ -136,11 +136,11 @@ Apache drops the `Authorization` header under CGI/FastCGI. The shipped `.htacces
 
 ### The Claude desktop app cannot add the connector
 
-Custom connectors are reached from the public internet, so `localhost` or a VPN-only address does not work. Use a public hostname or a tunnel, or configure the server in `claude_desktop_config.json`, which runs on your machine. See [Connect an AI client](mcp.md#claude-desktop-app).
+Custom connectors are reached from the public internet, so `localhost` or a VPN-only address does not work. Use a public HTTPS hostname on port 443 or a tunnel, or use Claude Code (or the desktop app's Code tab), which connects from your machine. See [Connect an AI client](mcp.md#claude-desktop-app).
 
 ### Tool calls time out while a page is being written
 
-Raise the client's tool timeout (Codex: `tool_timeout_sec = 1800`) and the server's own limits. Writing pages in the client with `get_page_brief` / `write_page` avoids long server calls altogether.
+Raise the client's tool timeout (Codex: `tool_timeout_sec = 1800`) and the server's own limits. Claude Code aborts an HTTP call that is silent for five minutes (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`); Claude's chat connectors stop at 240 seconds. Writing pages in the client with `get_page_brief` / `write_page` avoids long server calls altogether.
 
 ## Updates
 

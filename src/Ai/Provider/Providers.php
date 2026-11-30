@@ -588,8 +588,9 @@ final class Providers
                 'hint' => 'One key for every vendor OpenRouter fronts. Model ids carry the vendor prefix, as in '
                     . 'anthropic/claude-opus-5, and the routing suffixes such as :free or :nitro are typed in '
                     . 'rather than picked from the list.',
-                'batch_note' => 'The queue is a beta API with no published size limits and no documented way to '
-                    . 'cancel, so a batch is designed to run to completion or expiry.',
+                'batch_note' => 'OpenRouter\'s Batch API has no way to cancel a batch, takes only models with a '
+                    . 'batch variant, and cannot search the web; a batch runs to completion or to its provider\'s '
+                    . 'expiry (up to 96 hours).',
             ]),
         ];
     }

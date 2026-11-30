@@ -521,6 +521,20 @@ function flattenRect(rect, toLeft) {
     let x = toLeft ? left : right;
     return { left: x, right: x, top: rect.top, bottom: rect.bottom };
 }
+function clipMargins(rect, margins) {
+    let { left, right, top, bottom } = rect;
+    for (let margin of margins) {
+        if (margin.left != null)
+            left = Math.max(left, margin.left);
+        if (margin.right != null)
+            right = Math.min(right, margin.right);
+        if (margin.top != null)
+            top = Math.max(top, margin.top);
+        if (margin.bottom != null)
+            bottom = Math.min(bottom, margin.bottom);
+    }
+    return { left, right, top, bottom };
+}
 function windowRect(win) {
     let vp = win.visualViewport;
     if (vp)
@@ -540,7 +554,7 @@ function getScale(elt, rect) {
         scaleY = 1;
     return { scaleX, scaleY };
 }
-function scrollRectIntoView(dom, rect, side, x, y, xMargin, yMargin, ltr) {
+function scrollRectIntoView(dom, rect, margins, side, x, y, xMargin, yMargin, ltr) {
     let doc = dom.ownerDocument, win = doc.defaultView || window;
     for (let cur = dom, stop = false; cur && !stop;) {
         if (isElt(cur)) { // Element
@@ -561,51 +575,52 @@ function scrollRectIntoView(dom, rect, side, x, y, xMargin, yMargin, ltr) {
                     cur = cur.assignedSlot || cur.parentNode;
                     continue;
                 }
-                let rect = cur.getBoundingClientRect();
-                ({ scaleX, scaleY } = getScale(cur, rect));
+                let eltRect = cur.getBoundingClientRect();
+                ({ scaleX, scaleY } = getScale(cur, eltRect));
                 // Make sure scrollbar width isn't included in the rectangle
-                bounding = { left: rect.left, right: rect.left + cur.clientWidth * scaleX,
-                    top: rect.top, bottom: rect.top + cur.clientHeight * scaleY };
+                bounding = { left: eltRect.left, right: eltRect.left + cur.clientWidth * scaleX,
+                    top: eltRect.top, bottom: eltRect.top + cur.clientHeight * scaleY };
             }
+            let clip = clipMargins(bounding, margins);
             let moveX = 0, moveY = 0;
             if (!yScroll) ;
             else if (y == "nearest") {
-                if (rect.top < bounding.top + yMargin) {
-                    moveY = rect.top - (bounding.top + yMargin);
-                    if (side > 0 && rect.bottom > bounding.bottom + moveY)
-                        moveY = rect.bottom - bounding.bottom + yMargin;
+                if (rect.top < clip.top + yMargin) {
+                    moveY = rect.top - (clip.top + yMargin);
+                    if (side > 0 && rect.bottom > clip.bottom + moveY)
+                        moveY = rect.bottom - clip.bottom + yMargin;
                 }
-                else if (rect.bottom > bounding.bottom - yMargin) {
-                    moveY = rect.bottom - bounding.bottom + yMargin;
-                    if (side < 0 && (rect.top - moveY) < bounding.top)
-                        moveY = rect.top - (bounding.top + yMargin);
+                else if (rect.bottom > clip.bottom - yMargin) {
+                    moveY = rect.bottom - clip.bottom + yMargin;
+                    if (side < 0 && (rect.top - moveY) < clip.top)
+                        moveY = rect.top - (clip.top + yMargin);
                 }
             }
             else {
-                let rectHeight = rect.bottom - rect.top, boundingHeight = bounding.bottom - bounding.top;
+                let rectHeight = rect.bottom - rect.top, boundingHeight = clip.bottom - clip.top;
                 let targetTop = y == "center" && rectHeight <= boundingHeight ? rect.top + rectHeight / 2 - boundingHeight / 2 :
                     y == "start" || y == "center" && side < 0 ? rect.top - yMargin :
                         rect.bottom - boundingHeight + yMargin;
-                moveY = targetTop - bounding.top;
+                moveY = targetTop - clip.top;
             }
             if (!xScroll) ;
             else if (x == "nearest") {
-                if (rect.left < bounding.left + xMargin) {
-                    moveX = rect.left - (bounding.left + xMargin);
-                    if (side > 0 && rect.right > bounding.right + moveX)
-                        moveX = rect.right - bounding.right + xMargin;
+                if (rect.left < clip.left + xMargin) {
+                    moveX = rect.left - (clip.left + xMargin);
+                    if (side > 0 && rect.right > clip.right + moveX)
+                        moveX = rect.right - clip.right + xMargin;
                 }
-                else if (rect.right > bounding.right - xMargin) {
-                    moveX = rect.right - bounding.right + xMargin;
-                    if (side < 0 && rect.left < bounding.left + moveX)
-                        moveX = rect.left - (bounding.left + xMargin);
+                else if (rect.right > clip.right - xMargin) {
+                    moveX = rect.right - clip.right + xMargin;
+                    if (side < 0 && rect.left < clip.left + moveX)
+                        moveX = rect.left - (clip.left + xMargin);
                 }
             }
             else {
-                let targetLeft = x == "center" ? rect.left + (rect.right - rect.left) / 2 - (bounding.right - bounding.left) / 2 :
+                let targetLeft = x == "center" ? rect.left + (rect.right - rect.left) / 2 - (clip.right - clip.left) / 2 :
                     (x == "start") == ltr ? rect.left - xMargin :
-                        rect.right - (bounding.right - bounding.left) + xMargin;
-                moveX = targetLeft - bounding.left;
+                        rect.right - (clip.right - clip.left) + xMargin;
+                moveX = targetLeft - clip.left;
             }
             if (moveX || moveY) {
                 if (top) {
@@ -637,6 +652,7 @@ function scrollRectIntoView(dom, rect, side, x, y, xMargin, yMargin, ltr) {
                 rect.left < bounding.left || rect.right > bounding.right)
                 rect = { left: Math.max(rect.left, bounding.left), right: Math.min(rect.right, bounding.right),
                     top: Math.max(rect.top, bounding.top), bottom: Math.min(rect.bottom, bounding.bottom) };
+            margins = margins.filter(m => !cur.contains(m.elt));
             cur = cur.assignedSlot || cur.parentNode;
         }
         else if (cur.nodeType == 11) { // A shadow root
@@ -1587,7 +1603,7 @@ function resolveIsolates(text, isolates) {
             for (let pos = i.from, j = 0; pos < i.to; j++) {
                 let nextInner = j < i.inner.length ? i.inner[j] : null;
                 let dir = autoDirection(text, pos, nextInner ? nextInner.from : i.to);
-                if (dir) {
+                if (dir != null) {
                     i.direction = dir;
                     break;
                 }
@@ -1603,22 +1619,39 @@ function resolveIsolates(text, isolates) {
     return isolates;
 }
 const scrollMargins = /*@__PURE__*/Facet.define();
-function getScrollMargins(view) {
-    let left = 0, right = 0, top = 0, bottom = 0;
-    for (let source of view.state.facet(scrollMargins)) {
-        let m = source(view);
+const coveredMargins = /*@__PURE__*/Facet.define();
+function getCoveredMargins(view) {
+    let margins = [];
+    for (let f of view.state.facet(coveredMargins)) {
+        let m = f(view);
+        if (m)
+            margins.push(m);
+    }
+    for (let f of view.state.facet(scrollMargins)) {
+        let m = f(view);
         if (m) {
+            let { win } = view;
+            let left = 0, right = win.innerWidth, top = 0, bottom = win.innerHeight;
+            if (view.viewState.scrollParent) {
+                let rect = view.viewState.scrollParent.getBoundingClientRect();
+                left = Math.max(rect.left, left);
+                right = Math.min(rect.right, right);
+                top = Math.max(rect.top, top);
+                bottom = Math.min(rect.bottom, bottom);
+            }
+            let margin = { elt: view.dom };
             if (m.left != null)
-                left = Math.max(left, m.left);
+                margin.left = left + m.left;
             if (m.right != null)
-                right = Math.max(right, m.right);
+                margin.right = right - m.right;
             if (m.top != null)
-                top = Math.max(top, m.top);
+                margin.top = top + m.top;
             if (m.bottom != null)
-                bottom = Math.max(bottom, m.bottom);
+                margin.bottom = bottom - m.bottom;
+            margins.push(margin);
         }
     }
-    return { left, right, top, bottom };
+    return margins;
 }
 const styleModule = /*@__PURE__*/Facet.define();
 class ChangedRange {
@@ -2577,6 +2610,7 @@ class TileCache {
         this.buckets = buckets.map(() => []);
         this.index = buckets.map(() => 0);
         this.reused = new Map;
+        this.dir = 1;
     }
     // Put a tile in the cache.
     add(tile) {
@@ -2589,8 +2623,11 @@ class TileCache {
     find(cls, test, type = 2 /* Reused.DOM */) {
         let i = cls.bucket;
         let bucket = this.buckets[i], off = this.index[i];
-        for (let j = 0; j < bucket.length; j++) {
-            // Look at the most oldest items first (first-in, first-out)
+        // When running through a preserved section, use last-in,
+        // first-out order. When building new content, go first-in,
+        // first-out.
+        let [start, end, step] = this.dir > 0 ? [0, bucket.length, 1] : [bucket.length - 1, -1, -1];
+        for (let j = start; j != end; j += step) {
             let index = (j + off) % bucket.length, tile = bucket[index];
             if ((!test || test(tile)) && !this.reused.has(tile)) {
                 bucket.splice(index, 1);
@@ -2680,7 +2717,9 @@ class TileUpdate {
             let skipA = next ? next.fromA : this.old.root.length;
             if (skipA > posA) {
                 let len = skipA - posA;
+                this.cache.dir = -1;
                 this.preserve(len, !i, !next);
+                this.cache.dir = 1;
                 posA = skipA;
                 posB += len;
             }
@@ -3038,7 +3077,7 @@ class DocView {
     // Used by update and the constructor do perform the actual DOM
     // update
     updateInner(changes, composition) {
-        this.view.viewState.mustMeasureContent = true;
+        this.view.viewState.setMustMeasure();
         let { observer } = this.view;
         observer.ignore(() => {
             if (composition || changes.length) {
@@ -3082,17 +3121,22 @@ class DocView {
     }
     // Sync the DOM selection to this.state.selection
     updateSelection(mustRead = false, fromPointer = false) {
-        if (mustRead || !this.view.observer.selectionRange.focusNode)
-            this.view.observer.readSelectionRange();
+        let { view } = this;
+        if (mustRead || !view.observer.selectionRange.focusNode)
+            view.observer.readSelectionRange();
         let { dom } = this.tile;
-        let activeElt = this.view.root.activeElement, focused = activeElt == dom;
-        let selectionNotFocus = !focused && !(this.view.state.facet(editable) || dom.tabIndex > -1) &&
-            hasSelection(dom, this.view.observer.selectionRange) && !(activeElt && dom.contains(activeElt));
+        let activeElt = view.root.activeElement, focused = activeElt == dom;
+        let selectionNotFocus = !focused && !(view.state.facet(editable) || dom.tabIndex > -1) &&
+            hasSelection(dom, view.observer.selectionRange) && !(activeElt && dom.contains(activeElt));
         if (!(focused || fromPointer || selectionNotFocus))
             return;
+        if (view.inputState.androidSelection > -1) {
+            view.inputState.androidSelectionNeedsFlush = true;
+            return;
+        }
         let force = this.forceSelection;
         this.forceSelection = false;
-        let main = this.view.state.selection.main, anchor, head;
+        let main = view.state.selection.main, anchor, head;
         if (main.empty) {
             head = anchor = this.inlineDOMNearPos(main.anchor, main.assoc || 1);
         }
@@ -3104,15 +3148,15 @@ class DocView {
         // avoid invisible cursor bugs (#111)
         if (browser.gecko && main.empty && !this.hasComposition && betweenUneditable(anchor)) {
             let dummy = document.createTextNode("");
-            this.view.observer.ignore(() => anchor.node.insertBefore(dummy, anchor.node.childNodes[anchor.offset] || null));
+            view.observer.ignore(() => anchor.node.insertBefore(dummy, anchor.node.childNodes[anchor.offset] || null));
             anchor = head = new DOMPos(dummy, 0);
             force = true;
         }
-        let domSel = this.view.observer.selectionRange;
+        let domSel = view.observer.selectionRange;
         // If the selection is already here, or in an equivalent position, don't touch it
         if (force || !domSel.focusNode || (!isEquivalentPosition(anchor.node, anchor.offset, domSel.anchorNode, domSel.anchorOffset) ||
             !isEquivalentPosition(head.node, head.offset, domSel.focusNode, domSel.focusOffset)) && !this.suppressWidgetCursorChange(domSel, main)) {
-            this.view.observer.ignore(() => {
+            view.observer.ignore(() => {
                 // Chrome Android will hide the virtual keyboard when tapping
                 // inside an uneditable node, and not bring it back when we
                 // move the cursor to its proper position. This tries to
@@ -3122,7 +3166,7 @@ class DocView {
                     dom.blur();
                     dom.focus({ preventScroll: true });
                 }
-                let rawSel = getSelection(this.view.root);
+                let rawSel = getSelection(view.root);
                 if (!rawSel) ;
                 else if (main.empty) {
                     // Work around https://bugzilla.mozilla.org/show_bug.cgi?id=1612076
@@ -3161,13 +3205,13 @@ class DocView {
                     rawSel.removeAllRanges();
                     rawSel.addRange(range);
                 }
-                if (selectionNotFocus && this.view.root.activeElement == dom) {
+                if (selectionNotFocus && view.root.activeElement == dom) {
                     dom.blur();
                     if (activeElt)
                         activeElt.focus();
                 }
             });
-            this.view.observer.setSelectionRange(anchor, head);
+            view.observer.setSelectionRange(anchor, head);
         }
         this.impreciseAnchor = anchor.precise ? null : new DOMPos(domSel.anchorNode, domSel.anchorOffset);
         this.impreciseHead = head.precise ? null : new DOMPos(domSel.focusNode, domSel.focusOffset);
@@ -3343,6 +3387,9 @@ class DocView {
         }
         return scan(tile, offset);
     }
+    // Returns an array of line heights in the given range, possibly
+    // prefixed by a negative number indicating the extra space above
+    // the line.
     measureVisibleLineHeights(viewport) {
         let result = [], { from, to } = viewport;
         let contentWidth = this.view.contentDOM.clientWidth;
@@ -3501,13 +3548,8 @@ class DocView {
         if (!range.empty && (other = this.coordsAt(range.anchor, range.anchor > range.head ? -1 : 1)))
             rect = { left: Math.min(rect.left, other.left), top: Math.min(rect.top, other.top),
                 right: Math.max(rect.right, other.right), bottom: Math.max(rect.bottom, other.bottom) };
-        let margins = getScrollMargins(this.view);
-        let targetRect = {
-            left: rect.left - margins.left, top: rect.top - margins.top,
-            right: rect.right + margins.right, bottom: rect.bottom + margins.bottom
-        };
         let { offsetWidth, offsetHeight } = this.view.scrollDOM;
-        scrollRectIntoView(this.view.scrollDOM, targetRect, range.head < range.anchor ? -1 : 1, target.x, target.y, Math.max(Math.min(target.xMargin, offsetWidth), -offsetWidth), Math.max(Math.min(target.yMargin, offsetHeight), -offsetHeight), this.view.textDirection == Direction.LTR);
+        scrollRectIntoView(this.view.scrollDOM, rect, getCoveredMargins(this.view), range.head < range.anchor ? -1 : 1, target.x, target.y, Math.max(Math.min(target.xMargin, offsetWidth), -offsetWidth), Math.max(Math.min(target.yMargin, offsetHeight), -offsetHeight), this.view.textDirection == Direction.LTR);
         // On mobile browsers, the visual viewport may be smaller than the
         // actual reported viewport, causing scrollRectIntoView to fail to
         // scroll properly. Unfortunately, this visual viewport cannot be
@@ -4062,39 +4104,77 @@ const LineBreakPlaceholder = "\uffff";
 class DOMReader {
     constructor(points, view) {
         this.points = points;
-        this.view = view;
         this.text = "";
+        this.afterBreak = true;
         this.lineSeparator = view.state.facet(EditorState.lineSeparator);
     }
     append(text) {
         this.text += text;
+        if (text.length)
+            this.afterBreak = false;
     }
     lineBreak() {
         this.text += LineBreakPlaceholder;
+        this.afterBreak = true;
     }
-    readRange(start, end) {
-        if (!start)
-            return this;
-        let parent = start.parentNode;
-        for (let cur = start;;) {
-            this.findPointBefore(parent, cur);
-            let oldLen = this.text.length;
-            this.readNode(cur);
-            let tile = Tile.get(cur), next = cur.nextSibling;
-            if (next == end) {
-                if ((tile === null || tile === void 0 ? void 0 : tile.breakAfter) && !next && parent != this.view.contentDOM)
-                    this.lineBreak();
-                break;
+    readRange(start, after, end) {
+        for (let cur = start; cur;) {
+            if (after) {
+                let next = cur.nextSibling;
+                if (!next) {
+                    cur = cur.parentNode;
+                    let tile = Tile.get(cur);
+                    if (tile && !tile.parent)
+                        break;
+                    this.findPointAtEnd(cur);
+                    if (tile ? tile.breakAfter : isBlockElement(cur) && !isEmptyToEnd(cur, end)) {
+                        this.lineBreak();
+                    }
+                }
+                else if (next == end) {
+                    break;
+                }
+                else {
+                    cur = next;
+                    after = false;
+                }
             }
-            let nextTile = Tile.get(next);
-            if ((tile && nextTile ? tile.breakAfter :
-                (tile ? tile.breakAfter : isBlockElement(cur)) ||
-                    (isBlockElement(next) && (cur.nodeName != "BR" || (tile === null || tile === void 0 ? void 0 : tile.isWidget())) && this.text.length > oldLen)) &&
-                !isEmptyToEnd(next, end))
-                this.lineBreak();
-            cur = next;
+            else {
+                this.findPointBefore(cur);
+                let tile = Tile.get(cur), fromTile = tile && tile.overrideDOMText;
+                if (fromTile != null) {
+                    this.findPointInside(cur, fromTile.length);
+                    for (let i = fromTile.iter(); !i.next().done;) {
+                        if (i.lineBreak)
+                            this.lineBreak();
+                        else
+                            this.append(i.value);
+                    }
+                }
+                else if (isText(cur)) {
+                    this.readTextNode(cur);
+                }
+                else if (cur.nodeName == "BR") {
+                    if (cur.nextSibling)
+                        this.lineBreak();
+                }
+                else if (isElt(cur)) {
+                    if ((tile ? tile.isBlock() : isBlockElement(cur)) && !this.afterBreak)
+                        this.lineBreak();
+                    let child = cur.firstChild;
+                    if (child) {
+                        if (child == end)
+                            break;
+                        cur = child;
+                        continue;
+                    }
+                    else if (tile ? tile.breakAfter : isBlockElement(cur) && !isEmptyToEnd(cur, end)) {
+                        this.lineBreak();
+                    }
+                }
+                after = true;
+            }
         }
-        this.findPointBefore(parent, end);
         return this;
     }
     readTextNode(node) {
@@ -4123,32 +4203,15 @@ class DOMReader {
             off = nextBreak + breakSize;
         }
     }
-    readNode(node) {
-        let tile = Tile.get(node);
-        let fromView = tile && tile.overrideDOMText;
-        if (fromView != null) {
-            this.findPointInside(node, fromView.length);
-            for (let i = fromView.iter(); !i.next().done;) {
-                if (i.lineBreak)
-                    this.lineBreak();
-                else
-                    this.append(i.value);
-            }
-        }
-        else if (isText(node)) {
-            this.readTextNode(node);
-        }
-        else if (node.nodeName == "BR") {
-            if (node.nextSibling)
-                this.lineBreak();
-        }
-        else if (isElt(node)) {
-            this.readRange(node.firstChild, null);
-        }
-    }
-    findPointBefore(node, next) {
+    findPointBefore(node) {
+        let parent = node.parentNode;
         for (let point of this.points)
-            if (point.node == node && node.childNodes[point.offset] == next)
+            if (point.node == parent && parent.childNodes[point.offset] == node)
+                point.pos = this.text.length;
+    }
+    findPointAtEnd(node) {
+        for (let point of this.points)
+            if (point.node == node && point.offset == node.childNodes.length)
                 point.pos = this.text.length;
     }
     findPointInside(node, length) {
@@ -4169,14 +4232,12 @@ function isAtEnd(parent, node, offset) {
 }
 function isEmptyToEnd(node, end) {
     let widgets;
-    for (;; node = node.nextSibling) {
-        if (node == end || !node)
-            break;
-        let view = Tile.get(node);
-        if (!(view === null || view === void 0 ? void 0 : view.isWidget()))
+    for (let cur = node.nextSibling; cur && node != end; cur = cur.nextSibling) {
+        let tile = Tile.get(node);
+        if (!(tile === null || tile === void 0 ? void 0 : tile.isWidget()))
             return false;
-        if (view)
-            (widgets || (widgets = [])).push(view);
+        if (tile)
+            (widgets || (widgets = [])).push(tile);
     }
     if (widgets)
         for (let w of widgets) {
@@ -4205,10 +4266,13 @@ class DOMChange {
             // Ignore changes when the editor is read-only
             this.newSel = null;
         }
-        else if (start > -1 && (this.bounds = domBoundsAround(view.docView.tile, start, end, 0))) {
+        else if (start > -1 && (this.bounds = domBoundsFor(view.docView.tile, start, end))) {
             let selPoints = iHead || iAnchor ? [] : selectionPoints(view);
             let reader = new DOMReader(selPoints, view);
-            reader.readRange(this.bounds.startDOM, this.bounds.endDOM);
+            if (this.bounds.startDOM)
+                reader.readRange(this.bounds.startDOM, true, this.bounds.endDOM);
+            else if (view.contentDOM.firstChild)
+                reader.readRange(view.contentDOM.firstChild, false, this.bounds.endDOM);
             this.text = reader.text;
             this.newSel = selectionFromPoints(selPoints, this.bounds.from);
         }
@@ -4256,35 +4320,28 @@ class DOMChange {
         }
     }
 }
-function domBoundsAround(tile, from, to, offset) {
-    if (tile.isComposite()) {
-        let fromI = -1, fromStart = -1, toI = -1, toEnd = -1;
-        for (let i = 0, pos = offset, prevEnd = offset; i < tile.children.length; i++) {
-            let child = tile.children[i], end = pos + child.length;
-            if (pos < from && end > to)
-                return domBoundsAround(child, from, to, pos);
-            if (end >= from && fromI == -1) {
-                fromI = i;
-                fromStart = pos;
+// Find unaffected nodes, if any, around the given range.
+function domBoundsFor(docTile, from, to) {
+    let before = null, after = null;
+    let scan = (tile, off) => {
+        for (let i = 0; i < tile.children.length && !after; i++) {
+            let next = tile.children[i], end = off + next.length;
+            if (next.dom.parentNode == tile.dom) {
+                if (end < from)
+                    before = next;
+                else if (off > to)
+                    after = next;
+                else if (off < from || end > to)
+                    scan(next, off);
             }
-            if (pos > to && child.dom.parentNode == tile.dom) {
-                toI = i;
-                toEnd = prevEnd;
-                break;
-            }
-            prevEnd = end;
-            pos = end + child.breakAfter;
+            off = end + next.breakAfter;
         }
-        return { from: fromStart, to: toEnd < 0 ? offset + tile.length : toEnd,
-            startDOM: (fromI ? tile.children[fromI - 1].dom.nextSibling : null) || tile.dom.firstChild,
-            endDOM: toI < tile.children.length && toI >= 0 ? tile.children[toI].dom : null };
-    }
-    else if (tile.isText()) {
-        return { from: offset, to: offset + tile.length, startDOM: tile.dom, endDOM: tile.dom.nextSibling };
-    }
-    else {
-        return null;
-    }
+    };
+    scan(docTile, 0);
+    return { from: before ? before.posAtEnd + before.breakAfter : 0,
+        to: after ? after.posAtStart : docTile.length,
+        startDOM: before ? before.dom : null,
+        endDOM: after ? after.dom : null };
 }
 function applyDOMChange(view, domChange) {
     let change;
@@ -4593,6 +4650,11 @@ class InputState {
         // When a drag from the editor is active, this points at the range
         // being dragged.
         this.draggedContent = null;
+        // Used to try and guess when there is an active touch-drag
+        // selection on Chrome Android, in order to avoid interrupting this
+        // by resetting the selection.
+        this.androidSelection = -1;
+        this.androidSelectionNeedsFlush = false;
         this.handleEvent = this.handleEvent.bind(this);
         this.notifiedFocused = view.hasFocus;
         // On Safari adding an input event handler somehow prevents an
@@ -4649,6 +4711,8 @@ class InputState {
         // Must always run, even if a custom handler handled the event
         this.lastKeyCode = event.keyCode;
         this.lastKeyTime = Date.now();
+        if (this.composing >= 0 && event.isComposing === false)
+            compositionEnd(this.view);
         if (event.keyCode == 9 && this.tabFocusMode > -1 && (!this.tabFocusMode || Date.now() <= this.tabFocusMode))
             return true;
         if (this.tabFocusMode > 0 && event.keyCode != 27 && modifierCodes.indexOf(event.keyCode) < 0)
@@ -4730,6 +4794,27 @@ class InputState {
     destroy() {
         if (this.mouseSelection)
             this.mouseSelection.destroy();
+    }
+    selectionchange() {
+        if (this.androidSelection > -1)
+            this.scheduleAndroidSelectionEnd();
+    }
+    startAndroidSelection() {
+        this.scheduleAndroidSelectionEnd();
+    }
+    scheduleAndroidSelectionEnd() {
+        this.view.win.clearTimeout(this.androidSelection);
+        this.androidSelection = this.view.win.setTimeout(() => this.endAndroidSelection(), 1000);
+    }
+    endAndroidSelection() {
+        if (this.androidSelection > -1) {
+            this.view.win.clearTimeout(this.androidSelection);
+            this.androidSelection = -1;
+            if (this.androidSelectionNeedsFlush) {
+                this.androidSelectionNeedsFlush = false;
+                this.view.docView.updateSelection(true);
+            }
+        }
     }
 }
 function iosVirtualKeyboardOpen(win) {
@@ -4825,15 +4910,15 @@ class MouseSelection {
             ({ left, right } = this.scrollParents.x.getBoundingClientRect());
         if (this.scrollParents.y)
             ({ top, bottom } = this.scrollParents.y.getBoundingClientRect());
-        let margins = getScrollMargins(this.view);
-        if (event.clientX - margins.left <= left + dragScrollMargin)
-            sx = -dragScrollSpeed(left - event.clientX);
-        else if (event.clientX + margins.right >= right - dragScrollMargin)
-            sx = dragScrollSpeed(event.clientX - right);
-        if (event.clientY - margins.top <= top + dragScrollMargin)
-            sy = -dragScrollSpeed(top - event.clientY);
-        else if (event.clientY + margins.bottom >= bottom - dragScrollMargin)
-            sy = dragScrollSpeed(event.clientY - bottom);
+        let scrollRect = clipMargins({ left, right, top, bottom }, getCoveredMargins(this.view));
+        if (event.clientX <= scrollRect.left + dragScrollMargin)
+            sx = -dragScrollSpeed(scrollRect.left - event.clientX);
+        else if (event.clientX >= scrollRect.right - dragScrollMargin)
+            sx = dragScrollSpeed(event.clientX - scrollRect.right);
+        if (event.clientY <= scrollRect.top + dragScrollMargin)
+            sy = -dragScrollSpeed(scrollRect.top - event.clientY);
+        else if (event.clientY >= scrollRect.bottom - dragScrollMargin)
+            sy = dragScrollSpeed(event.clientY - scrollRect.bottom);
         this.setScrollSpeed(sx, sy);
     }
     up(event) {
@@ -5015,8 +5100,10 @@ observers.touchstart = (view, e) => {
 observers.touchmove = view => {
     view.inputState.setSelectionOrigin("select.pointer");
 };
-observers.touchend = (view, e) => {
+observers.touchend = observers.touchcancel = (view, e) => {
     view.inputState.touchActive = false;
+    if (browser.chrome && browser.android && e.type == "touchcancel")
+        view.inputState.startAndroidSelection();
 };
 handlers.mousedown = (view, event) => {
     view.observer.flush();
@@ -5324,7 +5411,7 @@ observers.compositionstart = observers.compositionupdate = (view, event) => {
         view.inputState.composing = 0;
     }
 };
-observers.compositionend = view => {
+const compositionEnd = observers.compositionend = view => {
     if (view.observer.editContext)
         return; // Composition handled by edit context
     view.inputState.composing = -1;
@@ -5351,10 +5438,13 @@ observers.compositionend = view => {
     }
 };
 observers.contextmenu = view => {
+    view.inputState.endAndroidSelection();
     view.inputState.lastContextMenu = Date.now();
 };
 handlers.beforeinput = (view, event) => {
     var _a, _b;
+    if (view.inputState.composing >= 0 && event.isComposing === false)
+        compositionEnd(view);
     if (event.inputType == "insertText" || event.inputType == "insertCompositionText") {
         view.inputState.insertingText = event.data;
         view.inputState.insertingTextAt = Date.now();
@@ -5488,12 +5578,20 @@ class HeightOracle {
 // arrive at the right nodes. The `heights` array is a sequence of
 // block heights, starting from position `from`.
 class MeasuredHeights {
-    constructor(from, heights) {
+    constructor(from, heights, gaps) {
         this.from = from;
         this.heights = heights;
+        this.gaps = gaps;
         this.index = 0;
     }
     get more() { return this.index < this.heights.length; }
+    hasGap(from, to) {
+        if (this.gaps)
+            for (let g of this.gaps)
+                if (g.from < to && g.to > from)
+                    return true;
+        return false;
+    }
 }
 /**
 Record used to represent information about a block-level element
@@ -5760,10 +5858,13 @@ class HeightMapText extends HeightMapBlock {
         }
     }
     updateHeight(oracle, offset = 0, force = false, measured) {
+        let estimate = force || this.outdated;
         if (measured && measured.from <= offset && measured.more) {
             this.setMeasuredHeight(measured);
+            if (measured.hasGap(offset, offset + this.length))
+                estimate = true;
         }
-        else if (force || this.outdated) {
+        if (estimate) {
             this.spaceAbove = 0;
             this.setHeight(Math.max(this.widgetHeight, oracle.heightForLine(this.length - this.collapsed)) +
                 this.breaks * oracle.lineHeight);
@@ -6311,7 +6412,7 @@ class ViewState {
         }
         this.updateViewportLines();
         this.lineGaps = this.ensureLineGaps([]);
-        this.lineGapDeco = Decoration.set(this.lineGaps.map(gap => gap.draw(this, false)));
+        this.lineGapDeco = Decoration.set(this.lineGaps.map(gap => gap.draw(this, guessWrapping)));
         this.scrollParent = view.scrollDOM;
         this.computeVisibleRanges();
     }
@@ -6437,8 +6538,8 @@ class ViewState {
         }
         if (!this.inView && !this.scrollTarget && !inWindow(view.dom))
             return 0;
-        let contentWidth = domRect.width;
-        if (this.contentDOMWidth != contentWidth || this.editorHeight != view.scrollDOM.clientHeight) {
+        let contentWidth = domRect.width, oldContentWidth = this.contentDOMWidth;
+        if (oldContentWidth != contentWidth || this.editorHeight != view.scrollDOM.clientHeight) {
             this.contentDOMWidth = domRect.width;
             this.editorHeight = view.scrollDOM.clientHeight;
             result |= 16 /* UpdateFlag.Geometry */;
@@ -6447,7 +6548,7 @@ class ViewState {
             let lineHeights = view.docView.measureVisibleLineHeights(this.viewport);
             if (oracle.mustRefreshForHeights(lineHeights))
                 refresh = true;
-            if (refresh || oracle.lineWrapping && Math.abs(contentWidth - this.contentDOMWidth) > oracle.charWidth) {
+            if (refresh || oracle.lineWrapping && Math.abs(contentWidth - oldContentWidth) > oracle.charWidth) {
                 let { lineHeight, charWidth, textHeight } = view.docView.measureTextSize();
                 refresh = lineHeight > 0 && oracle.refresh(whiteSpace, lineHeight, charWidth, textHeight, Math.max(5, contentWidth / charWidth), lineHeights);
                 if (refresh) {
@@ -6462,7 +6563,8 @@ class ViewState {
             clearHeightChangeFlag();
             for (let vp of this.viewports) {
                 let heights = vp.from == this.viewport.from ? lineHeights : view.docView.measureVisibleLineHeights(vp);
-                this.heightMap = (refresh ? HeightMap.empty().applyChanges(this.stateDeco, Text.empty, this.heightOracle, [new ChangedRange(0, 0, 0, view.state.doc.length)]) : this.heightMap).updateHeight(oracle, 0, refresh, new MeasuredHeights(vp.from, heights));
+                let wrapGaps = this.lineGaps.length && this.heightOracle.lineWrapping ? this.lineGaps : null;
+                this.heightMap = (refresh ? HeightMap.empty().applyChanges(this.stateDeco, Text.empty, this.heightOracle, [new ChangedRange(0, 0, 0, view.state.doc.length)]) : this.heightMap).updateHeight(oracle, 0, refresh, new MeasuredHeights(vp.from, heights, wrapGaps));
             }
             if (heightChangeFlag)
                 result |= 2 /* UpdateFlag.Height */;
@@ -6490,6 +6592,10 @@ class ViewState {
             view.docView.enforceCursorAssoc();
         }
         return result;
+    }
+    setMustMeasure() {
+        if (!this.mustMeasureContent)
+            this.mustMeasureContent = true;
     }
     get visibleTop() { return this.scaler.fromDOM(this.pixelViewport.top); }
     get visibleBottom() { return this.scaler.fromDOM(this.pixelViewport.bottom); }
@@ -7208,6 +7314,9 @@ class DOMObserver {
                 mutations.some(m => m.type == "childList" && m.removedNodes.length ||
                     m.type == "characterData" && m.oldValue.length > m.target.nodeValue.length))
                 this.flushSoon();
+            else if (browser.ios && mutations.some(m => m.type == "childList" &&
+                Array.prototype.some.call(m.addedNodes, isBlockElement)))
+                this.flushSoon();
             else
                 this.flush();
         });
@@ -7299,6 +7408,7 @@ class DOMObserver {
     }
     onSelectionChange(event) {
         let wasChanged = this.selectionChanged;
+        this.view.inputState.selectionchange();
         if (!this.readSelectionRange() || this.delayedAndroidKey)
             return;
         let { view } = this, sel = this.selectionRange;
@@ -7326,7 +7436,7 @@ class DOMObserver {
         let { view } = this;
         // The Selection object is broken in shadow roots in Safari. See
         // issue #414
-        let selection = getSelection(view.root);
+        let selection = view.dom.isConnected ? getSelection(view.root) : null;
         if (!selection)
             return false;
         let range = browser.safari && view.root.nodeType == 11 &&
@@ -7341,7 +7451,8 @@ class DOMObserver {
         if (local && !this.selectionChanged &&
             view.inputState.lastFocusTime > Date.now() - 200 &&
             view.inputState.lastTouchTime < Date.now() - 300 &&
-            atElementStart(this.dom, range)) {
+            atElementStart(this.dom, range) &&
+            this.view.updateState == 0 /* UpdateState.Idle */) {
             this.view.inputState.lastFocusTime = 0;
             view.docView.updateSelection();
             return false;
@@ -7466,11 +7577,14 @@ class DOMObserver {
         if (this.delayedFlush < 0)
             this.delayedFlush = this.view.win.requestAnimationFrame(() => { this.delayedFlush = -1; this.flush(); });
     }
-    forceFlush() {
+    clearDelayedFlush() {
         if (this.delayedFlush >= 0) {
             this.view.win.cancelAnimationFrame(this.delayedFlush);
             this.delayedFlush = -1;
         }
+    }
+    forceFlush() {
+        this.clearDelayedFlush();
         this.flush();
     }
     pendingRecords() {
@@ -7480,8 +7594,10 @@ class DOMObserver {
     }
     processRecords() {
         let records = this.pendingRecords();
-        if (records.length)
+        if (records.length) {
             this.queue = [];
+            this.view.viewState.setMustMeasure();
+        }
         let from = -1, to = -1, typeOver = false;
         for (let record of records) {
             let range = this.readMutation(record);
@@ -8047,14 +8163,18 @@ class EditorView {
         if (pendingKey) {
             this.observer.clearDelayedAndroidKey();
             domChange = this.observer.readChange();
-            // Only try to apply DOM changes if the transactions didn't
-            // change the doc or selection.
-            if (domChange && !this.state.doc.eq(state.doc) || !this.state.selection.eq(state.selection))
-                domChange = null;
+        }
+        else if (this.observer.delayedFlush > -1) {
+            this.observer.clearDelayedFlush();
+            domChange = this.observer.readChange();
         }
         else {
             this.observer.clear();
         }
+        // Only try to apply DOM changes if the transactions didn't
+        // change the doc or selection.
+        if (domChange && !this.state.doc.eq(state.doc) || !this.state.selection.eq(state.selection))
+            domChange = null;
         // When the phrases change, redraw the editor
         if (state.facet(EditorState.phrases) != this.state.facet(EditorState.phrases))
             return this.setState(state);
@@ -8092,7 +8212,7 @@ class EditorView {
             this.updateState = 0 /* UpdateState.Idle */;
         }
         if (update.startState.facet(theme) != update.state.facet(theme))
-            this.viewState.mustMeasureContent = true;
+            this.viewState.setMustMeasure();
         if (redrawn || attrsChanged || scrollTarget || this.viewState.mustEnforceCursorAssoc || this.viewState.mustMeasureContent)
             this.requestMeasure();
         if (redrawn)
@@ -9021,11 +9141,24 @@ EditorView.cursorScrollMargin = /*@__PURE__*/Facet.define({
     }
 });
 /**
-Facet that allows extensions to provide additional scroll
-margins (space around the sides of the scrolling element that
-should be considered invisible). This can be useful when the
-plugin introduces elements that cover part of that element (for
-example a horizontally fixed gutter). Not to be confused with
+Facet that allows extensions to inform the editor that they are
+covering a margin of the content at some side, to make it avoid
+displaying something that should be in view below that margin.
+
+The numbers provided should be screen coordinates positions up
+to which the content is covered at the given side. For example,
+a gutter at the left of the editor should provide the right side
+of its bounding rectangle in the `left` property.
+
+`elt` should hold the element doing the covering, or some other
+element in the same scrollable parent.
+*/
+EditorView.coveredMargins = coveredMargins;
+/**
+**Deprecated.** The old, flawed way to express
+[`coveredMargins`](https://codemirror.net/6/docs/ref/#view.EditorView^coveredMargins). Reserves
+space around the sides of the scrolling element that should be
+considered invisible. Not to be confused with
 [`cursorScrollMargin`](https://codemirror.net/6/docs/ref/#view.EditorView^cursorScrollMargin).
 */
 EditorView.scrollMargins = scrollMargins;
@@ -10531,8 +10664,10 @@ const tooltipPlugin = /*@__PURE__*/ViewPlugin.fromClass(class {
                 // Safari always sets offsetParent to null, even if a fixed
                 // element is positioned relative to a transformed parent. So
                 // we use this kludge to try and detect this.
-                let rect = dom.getBoundingClientRect();
-                makeAbsolute = Math.abs(rect.top + 10000) > 1 || Math.abs(rect.left) > 1;
+                if (dom.style.top == Outside && dom.style.left == "0px") {
+                    let rect = dom.getBoundingClientRect();
+                    makeAbsolute = Math.abs(rect.top + 10000) > 1 || Math.abs(rect.left) > 1;
+                }
             }
             else {
                 // More conforming browsers will set offsetParent to the
@@ -10556,12 +10691,8 @@ const tooltipPlugin = /*@__PURE__*/ViewPlugin.fromClass(class {
             // Fixed coordinates start after a left scrollbar gutter, not at the viewport's edge
             fixedLeft = fixedRange(this.view).left;
         }
-        let visible = this.view.scrollDOM.getBoundingClientRect(), margins = getScrollMargins(this.view);
         return {
-            visible: {
-                left: visible.left + margins.left, top: visible.top + margins.top,
-                right: visible.right - margins.right, bottom: visible.bottom - margins.bottom
-            },
+            visible: clipMargins(this.view.scrollDOM.getBoundingClientRect(), getCoveredMargins(this.view)),
             parent: this.parent ? this.container.getBoundingClientRect() : this.view.dom.getBoundingClientRect(),
             pos: this.manager.tooltips.map((t, i) => {
                 let tv = this.manager.tooltipViews[i];
@@ -10862,14 +10993,16 @@ class HoverPlugin {
             if (pos == null)
                 return;
             let posCoords = view.coordsAtPos(pos);
-            if (!posCoords ||
-                lastMove.y < posCoords.top || lastMove.y > posCoords.bottom ||
-                lastMove.x < posCoords.left - view.defaultCharacterWidth ||
-                lastMove.x > posCoords.right + view.defaultCharacterWidth)
+            if (!posCoords || lastMove.y < posCoords.top || lastMove.y > posCoords.bottom)
                 return;
             let bidi = view.bidiSpans(view.state.doc.lineAt(pos)).find(s => s.from <= pos && s.to >= pos);
             let rtl = bidi && bidi.dir == Direction.RTL ? -1 : 1;
             side = (lastMove.x < posCoords.left ? -rtl : rtl);
+            let charRect = side < 0 ? (pos ? view.coordsForChar(pos - 1) : null)
+                : (pos < view.state.doc.length ? view.coordsForChar(pos) : null);
+            let width = Math.max(charRect ? (charRect.right - charRect.left) : 0, view.defaultCharacterWidth);
+            if (lastMove.x < posCoords.left - width || lastMove.x > posCoords.right + width)
+                return;
         }
         this.activateHover(view, pos, side);
     }
@@ -11194,9 +11327,20 @@ const panelPlugin = /*@__PURE__*/ViewPlugin.fromClass(class {
         this.bottom.sync([]);
     }
 }, {
-    provide: plugin => EditorView.scrollMargins.of(view => {
+    provide: plugin => EditorView.coveredMargins.of(view => {
         let value = view.plugin(plugin);
-        return value && { top: value.top.scrollMargin(), bottom: value.bottom.scrollMargin() };
+        if (!value)
+            return null;
+        let top, bottom, elt;
+        if (value.top.dom && !value.top.container) {
+            top = value.top.dom.getBoundingClientRect().bottom;
+            elt = value.top.dom;
+        }
+        if (value.bottom.dom && !value.bottom.container) {
+            bottom = value.bottom.dom.getBoundingClientRect().top;
+            elt = value.bottom.dom;
+        }
+        return elt ? { top, bottom, elt } : null;
     })
 });
 class PanelGroup {
@@ -11243,12 +11387,6 @@ class PanelGroup {
         }
         while (curDOM)
             curDOM = rm(curDOM);
-    }
-    scrollMargin() {
-        return !this.dom || this.container ? 0
-            : Math.max(0, this.top ?
-                this.dom.getBoundingClientRect().bottom - Math.max(0, this.view.scrollDOM.getBoundingClientRect().top) :
-                Math.min(innerHeight, this.view.scrollDOM.getBoundingClientRect().bottom) - this.dom.getBoundingClientRect().top);
     }
     syncClasses() {
         if (!this.container || this.classes == this.view.themeClasses)
@@ -11634,14 +11772,16 @@ const gutterView = /*@__PURE__*/ViewPlugin.fromClass(class {
             this.domAfter.remove();
     }
 }, {
-    provide: plugin => EditorView.scrollMargins.of(view => {
+    provide: plugin => EditorView.coveredMargins.of(view => {
+        var _a;
         let value = view.plugin(plugin);
         if (!value || value.gutters.length == 0 || !value.fixed)
             return null;
-        let before = value.dom.offsetWidth * view.scaleX, after = value.domAfter ? value.domAfter.offsetWidth * view.scaleX : 0;
+        let before = value.dom.getBoundingClientRect();
+        let after = (_a = value.domAfter) === null || _a === void 0 ? void 0 : _a.getBoundingClientRect();
         return view.textDirection == Direction.LTR
-            ? { left: before, right: after }
-            : { right: before, left: after };
+            ? { left: before.right, right: after === null || after === void 0 ? void 0 : after.left, elt: value.dom }
+            : { right: before.left, left: after === null || after === void 0 ? void 0 : after.right, elt: value.dom };
     })
 });
 function asArray(val) { return (Array.isArray(val) ? val : [val]); }

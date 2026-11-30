@@ -58,12 +58,17 @@ function getMermaidTheme() {
    the 11.x values - the same ones CourseForge's preview sets - so a wiki does
    not redraw every diagram because a library moved, and the ESM build never
    fetches the ELK chunk unless a diagram asks for `layout: elk` itself.
-   Mermaid 11 understands the first two and ignores the rest. */
+   Mermaid 11 understands the first two and ignores the rest.
+   The global layout also beats a diagram type's own default, so mindmaps and
+   swimlanes are given theirs back - the same as the preview does. HTML labels
+   are switched on at the root, where Mermaid 12 reads them; the flowchart
+   key is kept for Mermaid 11. */
 const BASE_CONFIG = {
   startOnLoad: false,
   securityLevel: "strict",
   layout: "dagre",
   look: "classic",
+  htmlLabels: true,
   flowchart: {
     minNodeWidth: 0,
     wrappingWidth: 200,
@@ -71,7 +76,9 @@ const BASE_CONFIG = {
     htmlLabels: true,
     nodeSpacing: 30,
     rankSpacing: 50
-  }
+  },
+  mindmap: { layout: "cose-bilkent" },
+  swimlane: { layout: "swimlane" }
 };
 
 let currentTheme = getMermaidTheme();

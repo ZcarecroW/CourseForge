@@ -49,7 +49,13 @@ final class Http
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,                           // never downgrade on a redirect
             CURLOPT_POSTREDIR => 7,                                               // keep method + body on 301/302/303
             CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_ENCODING => '',                                               // accept gzip/deflate
+            // Named rather than '' - which means every decoder this libcurl was
+            // built with, brotli and zstd included. Some of these addresses are
+            // typed by a user, so the answer is attacker-shaped, and a
+            // decompressor is the part of the stack that has had the advisories
+            // (Brotli, CVE-2026-111497). gzip and deflate are what every
+            // provider and BookStack actually send.
+            CURLOPT_ENCODING => 'gzip, deflate',
             CURLOPT_NOSIGNAL => true,                                             // safe with long timeouts
             CURLOPT_TCP_KEEPALIVE => 1,                                           // keep idle AI connections alive
             CURLOPT_TCP_KEEPIDLE => 60,
@@ -59,10 +65,44 @@ final class Http
             curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
         }
 
+        // The answer's headers, for a caller that needs more than the status -
+        // a 429 or a 503 says in Retry-After how long to stay away. cURL hands
+        // every header line of every response to this callback in turn, the
+        // 301 of an http-to-https hop included, so collectHeader() starts
+        // afresh at each status line and only the last response's are kept.
+        $responseHeaders = [];
+        curl_setopt($ch, CURLOPT_HEADERFUNCTION, static function ($handle, string $line) use (&$responseHeaders): int {
+            self::collectHeader($responseHeaders, $line);
+            return strlen($line);
+        });
+
+        // Base URLs are typed by users, so every request is kept away from the
+        // cloud metadata service - by address, by what the name resolves to,
+        // and by where the connection actually lands. A refusal comes back as
+        // a transport failure, which is what it is to the caller: nothing was
+        // sent.
+        $refused = false;
+        $refusal = SafeUrl::protect($ch, $url, $refused);
+        if ($refusal !== '') {
+            unset($ch);
+            return new HttpResult(0, '', null, $refusal, CURLE_COULDNT_CONNECT);
+        }
+
         $response = curl_exec($ch);
         $error = curl_error($ch);
         $errno = curl_errno($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        if ($refused || SafeUrl::refusedAfter($ch)) {
+            // Before anything was sent where PHP has the connection hook;
+            // afterwards, with the answer thrown away unread, where it has not.
+            $error = 'The connection reached the cloud metadata service (' . (string)curl_getinfo($ch, CURLINFO_PRIMARY_IP)
+                . '), so ' . ($refused ? 'it was dropped before anything was sent' : 'its answer was discarded unread')
+                . '. CourseForge never calls it';
+            $errno = $refused ? $errno : CURLE_COULDNT_CONNECT;
+            $status = 0;
+            $response = '';
+            $responseHeaders = [];
+        }
         unset($ch); // PHP 8 frees the handle; curl_close() is deprecated in 8.5
 
         $raw = is_string($response) ? $response : '';
@@ -72,7 +112,48 @@ final class Http
             json_decode($raw, true),
             $error !== '' ? $error . ' (errno ' . $errno . ')' : '',
             $errno,
+            $responseHeaders,
         );
+    }
+
+    /**
+     * Folds one header line, exactly as cURL hands it to CURLOPT_HEADERFUNCTION,
+     * into the headers collected so far.
+     *
+     * A status line starts a new response and forgets the last one's headers.
+     * With redirects followed, the headers of each hop arrive before those of
+     * the answer, and a Retry-After or a Location left over from a 301 is a
+     * statement about a different response - as are the interim "100 Continue"
+     * a POST can draw and a proxy's "200 Connection established", which reach
+     * here the same way. Names are lower-cased, because HTTP header names are
+     * case-insensitive and HTTP/2 sends them lower-case anyway; a header that
+     * is repeated is joined with a comma, which is what HTTP says repeating
+     * one means.
+     *
+     * Public so that a test can hand it the lines of a redirect without a
+     * server that speaks TLS: the requests here only ever follow a redirect to
+     * https.
+     *
+     * @param array<string,string> $headers
+     */
+    public static function collectHeader(array &$headers, string $line): void
+    {
+        $line = rtrim($line, "\r\n");
+        if (preg_match('#^HTTP/\d#i', $line) === 1) {
+            $headers = [];
+            return;
+        }
+        // The blank line that ends a block has no colon. A line beginning with
+        // white space is the obsolete folded continuation of the previous
+        // header, which a server may not send in a response; it is dropped
+        // rather than being read as a header of its own.
+        $colon = strpos($line, ':');
+        if ($colon === false || $colon === 0 || $line[0] === ' ' || $line[0] === "\t") {
+            return;
+        }
+        $name = strtolower(trim(substr($line, 0, $colon)));
+        $value = trim(substr($line, $colon + 1));
+        $headers[$name] = isset($headers[$name]) ? $headers[$name] . ', ' . $value : $value;
     }
 
     /**

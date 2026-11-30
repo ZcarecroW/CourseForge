@@ -185,6 +185,20 @@ export const SettingsView = {
       for (const field of state.settings) draft[field.key] = toDraft(field);
     };
 
+    /**
+     * Re-reads only the named settings from the server's answer. A write that
+     * touched one key - a secret deleted, the cron token minted, a save - used
+     * to re-seed the whole form, and every other unsaved change on the screen
+     * went back to what is stored without a word, including what was typed
+     * while the request was on its way.
+     */
+    const reseed = (keys) => {
+      for (const key of keys) {
+        const field = state.settings.find((f) => f.key === key);
+        if (field) draft[key] = toDraft(field);
+      }
+    };
+
     const load = () => attempt(async () => {
       await loadSettings();
       seed();
@@ -356,7 +370,7 @@ export const SettingsView = {
         const values = {};
         for (const field of dirtyFields.value) values[field.key] = fromDraft(field, draft[field.key]);
         applySettings(await put('admin/settings', { values }));
-        seed();
+        reseed(Object.keys(values));
         toast.success(`${plural(Object.keys(values).length, 'setting')} saved.`);
       } finally {
         saving.value = false;
@@ -388,7 +402,7 @@ export const SettingsView = {
       busy.value = true;
       try {
         applySettings(await post('admin/settings/reset', { keys }));
-        seed();
+        reseed(keys);
         confirmResetAll.value = false;
         confirmSecret.value = null;
         toast.success(message
@@ -522,7 +536,7 @@ export const SettingsView = {
       try {
         const data = await post('admin/settings/cron-token');
         applySettings(data);
-        seed();
+        reseed([CRON_TOKEN]);
         freshToken.value = { token: data.token, url: data.scheduler?.url ?? '' };
         // The mint call answers with the real URL, so there is nothing to ask
         // for afterwards.

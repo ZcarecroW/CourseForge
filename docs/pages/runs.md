@@ -77,7 +77,7 @@ A batch answer that arrives for a page somebody has since written another way is
 |---|---|---|
 | Anthropic | 24 h after creation (unbilled) | 29 days |
 | OpenAI and file queues | 24 h (Groq also offers 7 days) | 30 days |
-| Gemini | **48 h, and then nothing is returned** | six weeks |
+| Gemini | **48 h, and then nothing is returned** | about six weeks (not currently documented by Google) |
 | OpenRouter | 24 h | 30 days |
 
 No provider is durable storage. CourseForge writes answers into its own database as they arrive and polls runs nearest their download deadline first - but only while the scheduler is running.

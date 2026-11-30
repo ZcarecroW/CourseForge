@@ -9,6 +9,7 @@ use CourseForge\Domain\Profiles;
 use CourseForge\Domain\Projects;
 use CourseForge\Domain\Runs;
 use CourseForge\Support\Config;
+use CourseForge\Support\Db;
 use CourseForge\Support\Lock;
 use Throwable;
 
@@ -46,7 +47,7 @@ final class LiveDriver
         $claimed = 0;
 
         $slots = max(1, min(8, Config::int('app.cron_workers', 2)));
-        $lease = max(60, Config::int('app.cron_seconds', 50) + 60);
+        $lease = self::slotLease();
 
         // Take the first free slot. All busy means another tick is already doing
         // this work, and the right thing is to leave immediately rather than
@@ -73,7 +74,12 @@ final class LiveDriver
                 }
                 $claimed++;
 
-                self::writeOne($item) ? $written++ : $failed++;
+                $outcome = self::writeOne($item);
+                if ($outcome === true) {
+                    $written++;
+                } elseif ($outcome === false) {
+                    $failed++;
+                }
 
                 // Hold the slot for as long as we are actually using it.
                 if (!Lock::renew($slot, $lease, $owner)) {
@@ -88,11 +94,36 @@ final class LiveDriver
     }
 
     /**
+     * How long a worker slot is held for between two renewals.
+     *
+     * The slot is renewed after every page, never during one, so the lease has
+     * to outlast the longest page rather than the tick. It used to be the tick
+     * plus a minute - under two minutes - while a page is allowed as long as
+     * `app.ai_timeout_seconds`, half an hour by default. A page that took longer
+     * than two minutes let its slot lapse while the worker was still inside the
+     * provider call, the next tick took the slot, and the installation ran more
+     * workers at once than `app.cron_workers` says it may - which is the one
+     * number a host with a rate limit or a small CPU allowance sets on purpose.
+     * A worker that dies still lets go: release() runs in a finally, and a
+     * process killed outright leaves a lease that expires on its own.
+     */
+    private static function slotLease(): int
+    {
+        return max(
+            Config::int('app.cron_seconds', 50),
+            Config::int('app.ai_timeout_seconds', 1800),
+            60,
+        ) + 60;
+    }
+
+    /**
      * Writes one claimed page.
      *
      * @param array<string,mixed> $item a row from Runs::claimNextItem()
+     * @return bool|null true written, false failed, null left alone because
+     *         the page had been written another way since it was queued
      */
-    private static function writeOne(array $item): bool
+    private static function writeOne(array $item): ?bool
     {
         $runId = (int)$item['job_id'];
         $pageId = (int)$item['page_id'];
@@ -104,6 +135,30 @@ final class LiveDriver
         $maxAttempts = max(1, Config::int('app.cron_max_attempts', 3));
 
         try {
+            // The page is only still this run's if nobody touched it since it
+            // was queued. One written by hand, or generated from the Content
+            // tab, has left 'queued' - and writing it again here would throw
+            // that text away and pay for the page a second time. The batch
+            // path has always settled such an answer as superseded; this is
+            // the same rule, asked before the money is spent rather than after.
+            //
+            // Asking and taking are one statement, so an edit landing in the
+            // moment between a read and the provider call cannot slip past. A
+            // page that no longer exists is left to the path below, which
+            // reports it as the failure it is.
+            if (Pages::find($projectId, $pageId) !== null && !self::takePage($projectId, $pageId)) {
+                Runs::settleItem(
+                    $runId,
+                    $customId,
+                    'superseded',
+                    'The page was written another way after it was queued, so it was left as it is.',
+                    Runs::ITEM_WORKING,
+                    $owner,
+                );
+                Runs::closeIfDone($runId);
+                return null;
+            }
+
             $project = Projects::require($username, $projectId);
             if ($project['profile_id'] === null) {
                 throw new \RuntimeException('This course no longer has a profile to generate with.');
@@ -290,6 +345,19 @@ final class LiveDriver
             Pages::update($pageId, ['status' => 'pending', 'error' => '']);
         }
         return true;
+    }
+
+    /**
+     * Moves a page from 'queued' to 'generating', and says whether it was
+     * still queued to move.
+     */
+    private static function takePage(int $projectId, int $pageId): bool
+    {
+        return Db::run(
+            "UPDATE pages SET status = 'generating', error = '', updated_at = ?
+              WHERE id = ? AND project_id = ? AND status = 'queued'",
+            [time(), $pageId, $projectId]
+        )->rowCount() > 0;
     }
 
     /** Puts a page back into the queue, whatever a half-finished attempt left it as. */

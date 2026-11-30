@@ -25,7 +25,9 @@ use CourseForge\Support\Text;
  *
  *   - **writing escapes.** toMarkdown() prefixes a backslash to any
  *     description line that starts like a list item or a heading, which is
- *     ordinary Markdown and is read back off again by clean().
+ *     ordinary Markdown and is read back off again by clean(). The other way
+ *     round, a title that would read as prose is written wrapped in bold,
+ *     which parse() takes as "this is a title" - see titleText().
  *   - **reading measures.** A list item longer than PAGE_TITLE_MAX is prose
  *     that happens to start with a marker, not a title, and is treated as
  *     description. That is the safety net for outlines that arrive from
@@ -141,15 +143,18 @@ final class Structure
             $indent = strlen($raw) - strlen(ltrim($raw, ' '));
             $ordered = preg_match('/^(\d+)[.)]\s+(.*)$/u', $trimmed, $om) === 1;
             $bullet = !$ordered && preg_match('/^[-*+]\s+(.*)$/u', $trimmed, $bm) === 1;
-            [$itemText, $itemTags] = self::extractTags(
-                self::clean($ordered ? $om[2] : ($bullet ? $bm[1] : ''))
-            );
+            $itemRaw = $ordered ? $om[2] : ($bullet ? $bm[1] : '');
+            [$itemText, $itemTags] = self::extractTags(self::clean($itemRaw));
 
             // A marker in front of a paragraph is not a title. Dropping the
             // item shapes here sends the line to the prose branch below with
             // its marker still on it, which is what it is: description text
             // that happens to start that way.
-            if (($ordered || $bullet) && self::isProse($itemText)) {
+            //
+            // An item wrapped whole in bold is the exception: that is how
+            // toMarkdown() writes a title that would otherwise read as prose,
+            // so it is a title however it is shaped. See titleText().
+            if (($ordered || $bullet) && !self::emphasised($itemRaw) && self::isProse($itemText)) {
                 $ordered = false;
                 $bullet = false;
             }
@@ -193,7 +198,7 @@ final class Structure
                 $deeperItem = ($ordered || $bullet) && $indent >= $pageIndent + 2;
                 $deeperProse = !$ordered && !$bullet && $indent > $pageIndent;
                 if ($deeperItem || $deeperProse) {
-                    [$text, $scopeTags] = $deeperItem ? [$itemText, $itemTags] : self::extractTags(self::clean($trimmed));
+                    [$text, $scopeTags] = $deeperItem ? [$itemText, $itemTags] : self::proseLine($trimmed);
                     $last = count($chapter['pages']) - 1;
                     $chapter['pages'][$last]['tags'] = Text::mergeUnique($chapter['pages'][$last]['tags'], $scopeTags);
                     $chapter['pages'][$last]['scope'] = self::addScope($chapter['pages'][$last]['scope'], $text, $deeperItem);
@@ -215,7 +220,7 @@ final class Structure
 
             // Plain prose: the book description before the first chapter,
             // the chapter description afterwards.
-            [$text, $proseTags] = self::extractTags(self::clean($trimmed));
+            [$text, $proseTags] = self::proseLine($trimmed);
             if ($proseTags !== []) {
                 self::attachTags($bookTags, $chapter, $target, $proseTags);
             }
@@ -254,7 +259,7 @@ final class Structure
         $out .= "\n" . self::describe($description, '') . "\n\n";
 
         foreach ($chapters as $ci => $chapter) {
-            $out .= ($ci + 1) . '. ' . $chapter['title'] . "\n";
+            $out .= ($ci + 1) . '. ' . self::titleText((string)$chapter['title']) . "\n";
             if (($chapter['tags'] ?? []) !== []) {
                 $out .= '   ' . $marker((array)$chapter['tags']) . "\n";
             }
@@ -265,9 +270,9 @@ final class Structure
                 $pageTitle = is_array($page) ? (string)$page['title'] : (string)$page;
                 $pageTags = is_array($page) ? (array)($page['tags'] ?? []) : [];
                 $scope = is_array($page) ? Text::tidy((string)($page['scope'] ?? '')) : '';
-                $out .= '   ' . ($pi + 1) . '. ' . $pageTitle . ($pageTags === [] ? '' : ' ' . $marker($pageTags)) . "\n";
+                $out .= '   ' . ($pi + 1) . '. ' . self::titleText($pageTitle, $pageTags === [] ? '' : $marker($pageTags)) . "\n";
                 if ($scope !== '') {
-                    $out .= '      ' . self::escapeMarker($scope) . "\n";
+                    $out .= '      ' . self::escapeBraces(self::escapeMarker($scope)) . "\n";
                 }
             }
             $out .= "\n";
@@ -361,9 +366,79 @@ final class Structure
         $lines = [];
         foreach (explode("\n", str_replace(["\r\n", "\r"], "\n", trim($text))) as $line) {
             $line = trim($line);
-            $lines[] = $line === '' ? '' : $indent . self::escapeMarker($line);
+            $lines[] = $line === '' ? '' : $indent . self::escapeBraces(self::escapeMarker($line));
         }
         return implode("\n", $lines);
+    }
+
+    /**
+     * A chapter or page title as it goes onto its list line, with its tag
+     * marker if it has one.
+     *
+     * Most titles go out exactly as they are. The exception is a title that
+     * parse() would take for a paragraph - more than ten words ending in a full
+     * stop or a question mark, or longer than a title can be - which nothing
+     * stops a person from giving a page: renaming one stores the canonical
+     * title, and canonicalTitle() deliberately keeps "Was ist der Unterschied
+     * zwischen computed und watch und wann nutzt man welches?" whole. Written
+     * out bare, that line came back from parse() as chapter description, the
+     * page vanished from the outline, and the next apply deleted it and its
+     * text; a chapter title of the same shape folded the whole chapter into the
+     * one above.
+     *
+     * Such a title is wrapped in bold, which clean() takes off again and which
+     * parse() reads as "this is a title" before it looks at the shape. Bold
+     * rather than any new syntax, so an outline written this way is still
+     * plain Markdown to every reader, and an outline written before it is read
+     * exactly as it always was. The tag marker goes inside the bold, because
+     * clean() only strips a wrapper that encloses the whole line.
+     */
+    private static function titleText(string $title, string $marker = ''): string
+    {
+        $line = $title . ($marker === '' ? '' : ' ' . $marker);
+        return self::isProse($title) ? '**' . $line . '**' : $line;
+    }
+
+    /**
+     * Whether a list item was written wrapped whole in bold - the way
+     * titleText() marks a title that would otherwise read as prose.
+     */
+    private static function emphasised(string $raw): bool
+    {
+        return preg_match('/^(\*\*|__).+\1$/su', trim($raw)) === 1;
+    }
+
+    /**
+     * One line of description or scope, read back: its text, and any tag
+     * marker behind it.
+     *
+     * A marker here is leniency rather than contract - the format puts tags
+     * behind a title or on a line of their own - and on these lines it has a
+     * rival: courses about Vue, Jinja, Angular or Handlebars put `{{ msg }}`
+     * into their scopes and descriptions as a matter of course, and a scope
+     * ending "Text interpolation with {{ msg }}" lost its last words and grew a
+     * tag called "msg". Two things keep the two apart. toMarkdown() escapes a
+     * trailing pair of braces on these lines, which extractTags() honours and
+     * this undoes, so the round trip is exact whatever the braces hold. And a
+     * marker padded with spaces inside its braces is read as template syntax,
+     * for the outlines nobody escaped - the way template languages write it,
+     * and not the way tag markers are written anywhere in this format.
+     *
+     * @return array{0:string,1:string[]}
+     */
+    private static function proseLine(string $trimmed): array
+    {
+        [$text, $tags] = self::extractTags(self::clean($trimmed), true);
+        return [preg_replace('/\\\\(\{\{[^{}]*\}\}\s*)$/u', '$1', $text) ?? $text, $tags];
+    }
+
+    /**
+     * Puts a backslash in front of a trailing `{{...}}` on a line of
+     * description or scope, so that parse() reads it as text. See proseLine().
+     */
+    private static function escapeBraces(string $line): string
+    {
+        return preg_replace('/(\{\{[^{}]*\}\}\s*)$/u', '\\\\$1', $line) ?? $line;
     }
 
     /**
@@ -402,10 +477,19 @@ final class Structure
         $bookTags = Text::mergeUnique($bookTags, $names);
     }
 
-    /** @return array{0:string,1:string[]} [text without the marker, tag names] */
-    private static function extractTags(string $text): array
+    /**
+     * A marker escaped with a backslash is text, never tags. With `$prose` -
+     * a line of description or scope - so is one padded with spaces inside
+     * its braces, which is template syntax: see proseLine().
+     *
+     * @return array{0:string,1:string[]} [text without the marker, tag names]
+     */
+    private static function extractTags(string $text, bool $prose = false): array
     {
-        if (preg_match('/\{\{([^{}]*)\}\}\s*$/u', $text, $m) !== 1) {
+        if (preg_match('/(?<!\\\\)\{\{([^{}]*)\}\}\s*$/u', $text, $m) !== 1) {
+            return [$text, []];
+        }
+        if ($prose && preg_match('/^\s.*\s$/su', $m[1]) === 1) {
             return [$text, []];
         }
         $tags = Text::splitList($m[1]);

@@ -1,6 +1,6 @@
 import { Annotation, Facet, combineConfig, StateField, Transaction, ChangeSet, ChangeDesc, EditorSelection, StateEffect, Text, findClusterBreak, countColumn, CharCategory } from '@codemirror/state';
 import { EditorView, Direction } from '@codemirror/view';
-import { IndentContext, getIndentation, indentString, matchBrackets, syntaxTree, getIndentUnit, indentUnit } from '@codemirror/language';
+import { IndentContext, getIndentation, indentString, syntaxTree, matchBrackets, getIndentUnit, indentUnit } from '@codemirror/language';
 import { NodeProp } from '@lezer/common';
 
 /**
@@ -337,7 +337,7 @@ function hasSelection(side) {
         if (!histState)
             return false;
         let branch = side == 0 /* BranchName.Done */ ? histState.done : histState.undone;
-        return branch.length > 0 && branch[0].selectionsAfter.length > 0;
+        return branch.length > 0 && branch[branch.length - 1].selectionsAfter.length > 0;
     };
 }
 /**
@@ -347,7 +347,7 @@ const canUndoSelection = /*@__PURE__*/hasSelection(0 /* BranchName.Done */);
 /**
 Test whether there is a redoable selection available.
 */
-const canRedoSelection = /*@__PURE__*/hasSelection(0 /* BranchName.Done */);
+const canRedoSelection = /*@__PURE__*/hasSelection(1 /* BranchName.Undone */);
 // History events store groups of changes or effects that need to be
 // undone/redone together.
 class HistEvent {

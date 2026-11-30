@@ -4,14 +4,16 @@
  * CourseForge serves one endpoint over streamable HTTP with a bearer token, and
  * that is the whole of what a client needs. What differs between clients is only
  * where the configuration lives and what the keys are called — and they disagree
- * about all of it: the top-level object is `mcpServers` in four of them and
- * `servers` in VS Code, the URL field is `url` everywhere except Gemini CLI,
- * where it is `httpUrl`, and Codex uses TOML rather than JSON.
+ * about all of it: the URL field is `url` everywhere except Gemini CLI, where
+ * the documented key is `httpUrl`; Codex uses TOML rather than JSON; and the
+ * Claude desktop app takes a remote server through a form, not a file.
  *
  * Every recipe below was read off that client's own current documentation
- * rather than remembered. A setup line that is 95% right is worse than none at
- * all: it fails with an error about the client's config format rather than
- * about CourseForge, so whoever is following it has no reason to look here.
+ * rather than remembered (last checked 2026-11-30; the sources are listed in
+ * .claude/skills/mcp-server/references/clients.md). A setup line that is 95%
+ * right is worse than none at all: it fails with an error about the client's
+ * config format rather than about CourseForge, so whoever is following it has
+ * no reason to look here.
  *
  * Two rules the endpoint imposes, and they are why the recipes look like this:
  *
@@ -30,8 +32,9 @@ const shq = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
  * Every client, in the order somebody is likely to want them.
  *
  * `build(url, token, name)` returns the text to paste. `note` is the sentence
- * under it, and `where` says which file it goes in — omitted for the two that
- * are commands and write the file themselves.
+ * under it, and `where` says which file (or, for the desktop app, which form)
+ * it goes in — omitted for the two that are commands and write the file
+ * themselves.
  */
 export const MCP_CLIENTS = [
   {
@@ -39,20 +42,34 @@ export const MCP_CLIENTS = [
     label: 'Claude Code',
     kind: 'shell',
     note: 'Run it in any directory. Add --scope user to make the connection available everywhere '
-      + 'rather than in that project alone.',
+      + 'rather than in that project alone. Claude Code drops an HTTP tool call that stays silent for '
+      + 'five minutes; if generate_page or generate_structure take longer than that on your provider, '
+      + 'raise CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT (milliseconds).',
     build: (url, token, name) =>
       `claude mcp add --transport http ${name} ${url} \\\n  --header "Authorization: Bearer ${token}"`,
   },
   {
+    // claude_desktop_config.json holds local (stdio) servers only. A remote
+    // server is a custom connector, added through a form and reached from
+    // Anthropic's cloud rather than from the user's machine.
     key: 'claude-desktop',
     label: 'Claude desktop app',
-    kind: 'json',
-    where: 'claude_desktop_config.json — Settings ▸ Developer ▸ Edit Config',
-    note: 'The desktop app runs on your machine but not in your terminal, so a CourseForge on '
-      + 'localhost is reachable and one behind a VPN is only reachable if the app is too.',
-    build: (url, token, name) => JSON.stringify({
-      mcpServers: { [name]: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } },
-    }, null, 2),
+    kind: 'text',
+    where: 'Customize ▸ Connectors ▸ Add ▸ Add custom connector (Team and Enterprise: an Owner, under '
+      + 'Organization settings ▸ Connectors ▸ Add ▸ Custom ▸ Web)',
+    note: 'Claude reaches a custom connector from Anthropic\'s cloud, not from your computer, so the '
+      + 'address must be public HTTPS on port 443 - a CourseForge on localhost, a LAN or a VPN needs a '
+      + 'tunnel. Request headers are a beta some organisations do not have yet; without them, paste the '
+      + 'address with the token in it from below as the URL. A chat tool call is cut off after 240 '
+      + 'seconds, so leave long writing to start_run. The desktop app\'s Code tab reads Claude Code\'s '
+      + 'configuration instead: use the Claude Code recipe there.',
+    build: (url, token) =>
+      'Name             CourseForge\n'
+      + `Remote MCP URL   ${url}\n`
+      + 'Authentication   No sign in\n'
+      + 'Request headers  (if your organisation has them)\n'
+      + '  Header name    authorization\n'
+      + `  Value          Bearer ${token}`,
   },
   {
     key: 'codex',
@@ -82,14 +99,20 @@ export const MCP_CLIENTS = [
     }, null, 2),
   },
   {
+    // The Copilot "portable" format VS Code now recommends for new setups. The
+    // editor-managed .vscode/mcp.json (top-level `servers`) belongs to the
+    // Local harness, which VS Code says will be removed in February 2027.
     key: 'vscode',
     label: 'VS Code (Copilot)',
     kind: 'json',
-    where: '.vscode/mcp.json',
-    note: 'VS Code calls the top-level object servers rather than mcpServers, which is the one '
-      + 'thing that catches people moving a working file between editors.',
+    where: '~/.copilot/mcp-config.json for yourself, or .mcp.json at the workspace root',
+    note: 'Write "Bearer ${COURSEFORGE_TOKEN}" in place of the token to read it from the environment - '
+      + 'do that before committing a workspace .mcp.json. An older VS Code reads .vscode/mcp.json '
+      + 'instead, with servers in place of mcpServers and without the tools line.',
     build: (url, token, name) => JSON.stringify({
-      servers: { [name]: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } },
+      mcpServers: {
+        [name]: { type: 'http', url, headers: { Authorization: `Bearer ${token}` }, tools: ['*'] },
+      },
     }, null, 2),
   },
   {
@@ -97,8 +120,9 @@ export const MCP_CLIENTS = [
     label: 'Gemini CLI',
     kind: 'json',
     where: '~/.gemini/settings.json, or .gemini/settings.json beside a project',
-    note: 'Gemini CLI names the address httpUrl rather than url. A url here would be read as an '
-      + 'SSE endpoint, which this is not.',
+    note: 'httpUrl is the streamable-HTTP key the Gemini CLI documentation gives, and every version '
+      + 'reads it. Newer versions also take url with "type": "http"; a bare url is read as SSE by '
+      + 'older ones. $COURSEFORGE_TOKEN in place of the token reads it from the environment.',
     build: (url, token, name) => JSON.stringify({
       mcpServers: { [name]: { httpUrl: url, headers: { Authorization: `Bearer ${token}` } } },
     }, null, 2),
@@ -111,12 +135,14 @@ export const MCP_CLIENTS = [
       + 'can drive this installation; there is nothing else to configure.',
     build: (url, token) =>
       `Transport   streamable HTTP (POST JSON-RPC)\n`
+      + `Revisions   2026-07-28, and 2025-11-25 back to 2024-11-05 through initialize\n`
       + `Endpoint    ${url}\n`
       + `Header      Authorization: Bearer ${token}\n\n`
       + `# a request you can paste into a terminal to check the token works:\n`
       + `curl -sS ${shq(url)} \\\n`
       + `  -H ${shq(`Authorization: Bearer ${token}`)} \\\n`
       + `  -H 'Content-Type: application/json' \\\n`
+      + `  -H 'Accept: application/json, text/event-stream' \\\n`
       + `  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`,
   },
 ];

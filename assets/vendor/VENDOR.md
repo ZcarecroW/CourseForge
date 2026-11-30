@@ -14,9 +14,9 @@ Only two things are required when updating one of these:
 
 | Specifier   | File                        | Version | Licence      | Source                                                    |
 |-------------|-----------------------------|---------|--------------|-----------------------------------------------------------|
-| `vue`       | `vue.esm-browser.prod.js`   | 3.5.45  | MIT          | https://unpkg.com/vue@3.5.45/dist/vue.esm-browser.prod.js |
-| `marked`    | `marked.esm.js`             | 18.2.0  | MIT          | https://unpkg.com/marked@18.2.0/lib/marked.esm.js         |
-| `dompurify` | `purify.es.mjs`             | 3.4.17  | MPL-2.0/Apache-2.0 | https://unpkg.com/dompurify@3.4.17/dist/purify.es.mjs |
+| `vue`       | `vue.esm-browser.prod.js`   | 3.5.46  | MIT          | https://unpkg.com/vue@3.5.46/dist/vue.esm-browser.prod.js |
+| `marked`    | `marked.esm.js`             | 18.3.0  | MIT          | https://unpkg.com/marked@18.3.0/lib/marked.esm.js         |
+| `dompurify` | `purify.es.mjs`             | 3.5.0   | MPL-2.0/Apache-2.0 | https://unpkg.com/dompurify@3.5.0/dist/purify.es.mjs  |
 | `fuse`      | `fuse.mjs`                  | 7.5.0   | Apache-2.0   | https://unpkg.com/fuse.js@7.5.0/dist/fuse.mjs             |
 
 ## The editor — CodeMirror 6
@@ -29,27 +29,27 @@ is exactly what an import map is for.
 | Specifier                     | File                    | Version |
 |-------------------------------|-------------------------|---------|
 | `@codemirror/state`           | `state.js`              | 6.7.6   |
-| `@codemirror/view`            | `view.js`               | 6.43.15 |
+| `@codemirror/view`            | `view.js`               | 6.44.2  |
 | `@codemirror/language`        | `language.js`           | 6.13.1  |
 | `@codemirror/streamparser`    | `streamparser.js`       | 6.0.0   |
-| `@codemirror/commands`        | `commands.js`           | 6.11.1  |
-| `@codemirror/search`          | `search.js`             | 6.7.2   |
+| `@codemirror/commands`        | `commands.js`           | 6.11.2  |
+| `@codemirror/search`          | `search.js`             | 6.7.3   |
 | `@codemirror/autocomplete`    | `autocomplete.js`       | 6.20.4  |
-| `@codemirror/lang-markdown`   | `lang-markdown.js`      | 6.5.2   |
+| `@codemirror/lang-markdown`   | `lang-markdown.js`      | 6.5.3   |
 | `@codemirror/lang-html`       | `lang-html.js`          | 6.4.12  |
 | `@codemirror/lang-css`        | `lang-css.js`           | 6.3.1   |
 | `@codemirror/lang-javascript` | `lang-javascript.js`    | 6.2.5   |
 | `@codemirror/lang-php`        | `lang-php.js`           | 6.0.2   |
-| `@lezer/common`               | `lezer-common.js`       | 1.5.5   |
+| `@lezer/common`               | `lezer-common.js`       | 1.5.7   |
 | `@lezer/highlight`            | `lezer-highlight.js`    | 1.2.5   |
-| `@lezer/lr`                   | `lezer-lr.js`           | 1.4.12  |
-| `@lezer/markdown`             | `lezer-markdown.js`     | 1.8.1   |
+| `@lezer/lr`                   | `lezer-lr.js`           | 1.4.13  |
+| `@lezer/markdown`             | `lezer-markdown.js`     | 1.8.2   |
 | `@lezer/html`                 | `lezer-html.js`         | 1.3.13  |
 | `@lezer/css`                  | `lezer-css.js`          | 1.3.9   |
-| `@lezer/javascript`           | `lezer-javascript.js`   | 1.5.6   |
+| `@lezer/javascript`           | `lezer-javascript.js`   | 1.5.7   |
 | `@lezer/php`                  | `lezer-php.js`          | 1.0.6   |
 | `@marijn/find-cluster-break`  | `find-cluster-break.js` | 1.0.4   |
-| `style-mod`                   | `style-mod.js`          | 4.1.4   |
+| `style-mod`                   | `style-mod.js`          | 4.1.5   |
 | `w3c-keyname`                 | `w3c-keyname.js`        | 2.2.8   |
 | `crelt`                       | `crelt.js`              | 1.0.7   |
 
@@ -92,15 +92,16 @@ block would try to reach npm. The explicit table in
 | `shiki/engine` → `shiki/engine-javascript.js` | 4.6.0 | MIT | https://esm.sh/@shikijs/engine-javascript@4.6.0/es2022/engine-javascript.bundle.mjs |
 | `shiki/langs/*.mjs` (360 files)     | 4.6.0    | MIT       | https://unpkg.com/@shikijs/langs@4.6.0/dist/<name>.mjs             |
 | `shiki/themes/*.mjs` (2 files)      | 4.6.0    | MIT       | https://unpkg.com/@shikijs/themes@4.6.0/dist/<name>.mjs            |
-| `mermaid/mermaid.esm.min.mjs` + `mermaid/chunks/mermaid.esm.min/*.mjs` (105 files) | 12.3.0 | MIT | https://unpkg.com/mermaid@12.3.0/dist/ (same paths) |
+| `mermaid/mermaid.esm.min.mjs` + `mermaid/chunks/mermaid.esm.min/*.mjs` (108 files) | 12.4.0 | MIT | https://unpkg.com/mermaid@12.4.0/dist/ (same paths) |
 | `mathjax/tex-mml-svg.js`            | 4.1.3    | Apache-2.0| https://unpkg.com/mathjax@4.1.3/tex-mml-svg.js                     |
 | `mathjax/newcm-4.1.3/svg/dynamic/*.js` (40 files) | 4.1.3 | Apache-2.0 | https://unpkg.com/@mathjax/mathjax-newcm-font@4.1.3/svg/dynamic/<name>.js |
+| `mathjax/tex-ext-4.1.3/*.js` (7 files: color, boldsymbol, cancel, braket, mathtools, enclose, verb) | 4.1.3 | Apache-2.0 | https://unpkg.com/mathjax@4.1.3/input/tex/extensions/<name>.js |
 
 ## Notes
 
 **Vue** is the full build, compiler included, because components carry their
 templates as strings. Swapping in the runtime-only build would require a
-compile step and buys about 40 KB — not a trade worth making here.
+compile step and buys about 62 KB (some 21 KB gzipped) — not a trade worth making here.
 
 **DOMPurify** is not optional. Everything an AI writes is untrusted text and the
 Markdown preview renders it with `v-html`; the sanitiser is what stands between
@@ -146,10 +147,10 @@ and `assets/js/core/diagrams.js` imports the entry on the first diagram. Up to
 a stub that pulls its chunks over the network; vendoring the chunks answers that,
 and Mermaid 12 made the single file the expensive choice. It now inlines the ELK
 layout engine, so it grew from 3.5 MB to 5.5 MB (1.0 to 1.6 MB gzipped) whatever
-the diagram. The ES build fetches a 707 KB core (183 KB gzipped) and then the
-chunks the diagram on screen needs: a flowchart adds 156 KB (55 KB gzipped), a
-sequence diagram 118 KB; ELK's 1.6 MB is fetched only by a diagram whose front
-matter asks for `layout: elk`. Measured with a walk of the import graph, not
+the diagram. The ES build fetches a 737 KB core (194 KB gzipped, measured on
+12.4) and then the chunks the diagram on screen needs: a flowchart adds 69 KB
+plus 90 KB for dagre; ELK's 1.6 MB (518 KB gzipped) is fetched only by a
+diagram whose front matter asks for `layout: elk`. Measured with a walk of the import graph, not
 guessed - the numbers move with every release.
 
 The chunk names carry a content hash (`flowDiagram-KMDKLPNL.mjs`), so the
@@ -172,6 +173,15 @@ The version is in the folder name because MathJax builds those file names itself
 and no `?v=` stamp can reach them; **change the path in `core/math.js` when you
 update this directory.**
 
+Seven TeX extensions the combined file does not carry are vendored in
+`mathjax/tex-ext-4.1.3/` and loaded up front by `core/math.js` (`loader.load`
+plus `tex.packages['[+]']`), because autoload stays off: without them `color`,
+`oldsymbol`, `cancel`, `raket`, `coloneqq` and `erb` were red macro names
+in the preview while BookStack renders them. Like the font folder, the version is
+in the folder name because MathJax builds these URLs itself - **change it in
+`core/math.js` on update**. Left out on purpose: `mhchem` (fetches a font
+extension from a CDN) and `bbox` (takes a raw CSS string).
+
 The accessibility extras are off in `core/math.js`, and it has to be done through
 `options.menuOptions.settings`: those settings overwrite the `enable*` options
 when the document is created, even with the menu disabled. Leave them on and
@@ -179,9 +189,15 @@ MathJax starts a speech worker from `sre/`, which is not vendored, and every
 formula waits on it forever.
 
 The trailing `//# sourceMappingURL=` comments were removed from `marked.esm.js`,
-`purify.es.mjs` and every file under `mermaid/`: the `.map` files are not
+`purify.es.mjs` and `shiki/engine-javascript.js`: the `.map` files are not
 vendored, and leaving the comments in produces a 404 on every page load with
-devtools open.
+devtools open. Mermaid 12's published files carry none, so there is nothing to
+strip there - but check after every update, because marked and DOMPurify still
+ship theirs.
+
+Mermaid's global `layout: 'dagre'` beats each diagram type's own default, so
+`core/diagrams.js` and BookStackDev give mindmaps (`cose-bilkent`) and swimlanes
+(`swimlane`) their own layout back.
 
 Icons are **not** a dependency — they are inline SVG paths in
 `assets/js/components/AppIcon.js`, so there is no icon font, no CDN stylesheet
@@ -189,7 +205,7 @@ and no flash of unstyled icons.
 
 ## Weight
 
-About 29 MB on disk, in 643 files — most of it the two grammar directories,
+About 30 MB on disk, in 653 files — most of it the two grammar directories,
 Mermaid's chunks and MathJax's glyph ranges.
 Almost none of it is on the critical path, because everything added for the
 editor and the preview is behind a lazy import, and both grammar sets are

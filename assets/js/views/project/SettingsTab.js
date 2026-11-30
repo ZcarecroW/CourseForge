@@ -68,7 +68,14 @@ export const SettingsTab = {
        can have several - a single box cannot say "two of these three wikis". */
     const destinations = computed(() => project.value?.targets ?? []);
 
-    const save = async () => { await saveSettings({ ...form }); sync(); };
+    /* The form is re-seeded from the server only after a save that worked. A
+       refused one resolves to nothing, and re-seeding then threw away the
+       name, prompt and tag pool that had just been typed - the Publish tab's
+       save already made the same distinction. */
+    const save = async () => {
+      const saved = await saveSettings({ ...form });
+      if (saved) sync();
+    };
 
     const remove = () => attempt(async () => {
       await del(`projects/${project.value.id}`);

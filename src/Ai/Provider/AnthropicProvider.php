@@ -80,6 +80,9 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
      * The search tool that filters before it reads: the model runs code over
      * the results and only what is relevant reaches the context window, which
      * is where a searching page spends most of its input.
+     *
+     * Dynamic filtering arrived with `web_search_20260209`; this later version
+     * adds `response_inclusion`, which is the only reason it is the one named.
      */
     private const FILTERED_SEARCH_TOOL = 'web_search_20260318';
 
@@ -155,6 +158,22 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
 
     /** @var array<string,true> fallbacks already logged this process */
     private static array $noticed = [];
+
+    /**
+     * Account and model pairs whose 400 has already refused an optional extra
+     * this process, so the next page is not sent to be refused again.
+     *
+     * A cron tick writes pages one after another in the same process, and
+     * without this every one of them would make the same free but pointless
+     * round trip first - on a model that takes no refusal fallback, or an
+     * account that has turned code execution off, that is a second request for
+     * every page of the course. It lasts one process and no longer: a setting
+     * changed in the Console is picked up by the next tick, which is the right
+     * lifetime for something that was only ever learned from an error.
+     *
+     * @var array<string,array<string,true>> extra ('fallback'|'filter') => key => true
+     */
+    private static array $refused = ['fallback' => [], 'filter' => []];
 
     public static function defaultBaseUrl(): string
     {
@@ -312,6 +331,7 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
             $res = $this->post($payload);
         }
 
+        $this->assertModelServed($res, $request->model);
         $this->assertOk($res, 'the completion', $this->url('/v1/messages'));
         $this->assertJson($res, 'the completion');
 
@@ -337,6 +357,13 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
      * was requested. By reference so that a resumed turn keeps the shape the
      * API accepted, as it has to.
      *
+     * Whatever is taken out is also remembered for the rest of the process
+     * (see $refused), so the pages after this one are asked in the accepted
+     * shape from the start. Both refusals are about the account and the model,
+     * never about the page - a model with no fallback routing, or an account
+     * where code execution is off or that has zero data retention, which the
+     * filtering search is not eligible for.
+     *
      * @param array<string,mixed> $payload
      */
     private function post(array &$payload): HttpResult
@@ -353,22 +380,58 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
         }
 
         $reason = strtolower($res->errorMessage(500));
+        $refusal = $this->refusalKey((string)($payload['model'] ?? ''));
         $changed = false;
 
         if (isset($payload['fallbacks']) && str_contains($reason, 'fallback')) {
             unset($payload['fallbacks']);
+            self::$refused['fallback'][$refusal] = true;
             $changed = true;
         }
 
+        // Only on the opening request. A resumed turn has to carry the tools
+        // its paused half ran with - the paused content can end on a search the
+        // filtering tool started - so a 400 there is reported, not reshaped.
         $tool = $payload['tools'][0] ?? null;
         if (is_array($tool) && ($tool['type'] ?? '') === self::FILTERED_SEARCH_TOOL
+            && count((array)($payload['messages'] ?? [])) === 1
             && (str_contains($reason, 'web_search') || str_contains($reason, 'code_execution')
                 || str_contains($reason, 'allowed_callers'))) {
             $payload['tools'][0] = self::basicSearchTool((int)($tool['max_uses'] ?? 0));
+            self::$refused['filter'][$refusal] = true;
             $changed = true;
         }
 
         return $changed ? $this->post($payload) : $res;
+    }
+
+    /** Which account and model a remembered refusal belongs to. */
+    private function refusalKey(string $model): string
+    {
+        return $this->catalogueKey() . '|' . strtolower(trim($model));
+    }
+
+    /**
+     * Says what a 404 naming the model means, which the API itself does not.
+     *
+     * A model that does not exist, one this workspace may not use and one that
+     * has been retired all come back the same way - `not_found_error` with a
+     * message that is just `model: <id>` - because the API will not say which
+     * models exist to a caller who cannot use them. Read raw, that is an error
+     * about a URL. The usual cause in a course that used to work is the third:
+     * models retire on a published schedule, and a profile written a year ago
+     * still names the one it was written for.
+     */
+    private function assertModelServed(HttpResult $res, string $model): void
+    {
+        if ($res->status !== 404 || !str_starts_with(strtolower($res->errorMessage(300)), 'model:')) {
+            return;
+        }
+        throw HttpException::badRequest(
+            $this->label() . ': this key cannot use the model "' . $model . '" (HTTP 404: '
+            . $res->errorMessage(200) . '). It may be misspelt, not enabled for this workspace, or retired - '
+            . 'Anthropic retires models on a published schedule. Pick a current model in the profile.'
+        );
     }
 
     private static function isPaused(HttpResult $res): bool
@@ -589,11 +652,13 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
         // `false` keeps the tool off: a model the listing has nothing to say
         // about is asked to search, and answers from what it knows if it cannot.
         $record = $this->record($request->model) ?? [];
+        $refusal = $this->refusalKey($request->model);
         if ($request->research && ($record['web_search'] ?? null) !== false) {
             // The filtering tool is live only. It is the cheaper one, but a
             // queued request that an account turns out not to allow is refused
             // a day later with nothing to retry; a live one is asked again.
             $payload['tools'] = [!$queued && ($record['filtered_search'] ?? null) === true
+                && !isset(self::$refused['filter'][$refusal])
                 ? self::filteredSearchTool($request->maxSearches)
                 : self::basicSearchTool($request->maxSearches)];
         }
@@ -601,8 +666,11 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
         // A model can decline a page for what it is about - a security course
         // is the usual case. This has the API retry on the model Anthropic
         // recommends for that kind of refusal, in place of failing the page.
-        // Never on a queued request, where the field errors the item.
-        if (!$queued) {
+        // Never on a queued request, where the field errors the item. A model
+        // with no fallback routing either refuses the field, which post()
+        // remembers, or - Claude Haiku 5.5 - accepts it and leaves a declined
+        // request declined, which costs nothing.
+        if (!$queued && !isset(self::$refused['fallback'][$refusal])) {
             $payload['fallbacks'] = 'default';
         }
 
@@ -680,8 +748,13 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
      *
      * A part shorter than CACHE_MIN_BYTES is sent without a breakpoint of its
      * own; the next breakpoint still covers it, because the cache is a prefix.
-     * Sending `output_config.effort` would quietly break all of this - its
-     * value is rendered into the prompt - and it is not sent.
+     *
+     * `output_config.effort` is not sent, so every model runs at its own
+     * default (medium on Claude Opus 5.5 and Haiku 5.5, high on Sonnet 5.5 and
+     * Fable 5.2, as of November 2026). If a profile ever sets it, it has to
+     * hold still across a run: the value is rendered into the prompt, so it is
+     * a change between requests that costs the cache, not the field itself -
+     * sending a model's default is the same as leaving it out.
      *
      * @return string|array<int,array<string,mixed>>
      */
@@ -848,7 +921,9 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
      *
      * Ids that are not listed verbatim are matched to the longest listed id
      * they extend, so a dated snapshot inherits the capabilities of the family
-     * it belongs to.
+     * it belongs to - and the other way round for the older models, whose
+     * listing carries only the dated snapshot (`claude-haiku-4-5-20251001`)
+     * while profiles mostly name the alias (`claude-haiku-4-5`).
      *
      * @return array<string,mixed>|null
      */
@@ -885,6 +960,26 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
             if (str_starts_with($model, $id . '-') && strlen($id) > $length) {
                 $best = $record;
                 $length = strlen($id);
+            }
+        }
+        if ($best !== null) {
+            return $best;
+        }
+
+        // An alias of a dated snapshot: the listed id is the alias plus an
+        // eight-digit date and nothing else. Only the date is allowed after
+        // the hyphen, so `claude-opus-4` can never be read as
+        // `claude-opus-4-5-20251101`. The newest date wins, which is what the
+        // alias itself points at. Without this every page on an alias missed
+        // the listing, went back to the network for a fresh copy on each new
+        // instance, and was sent with no output cap read from it.
+        $dated = '';
+        foreach ($catalogue as $id => $record) {
+            $id = (string)$id;
+            if (str_starts_with($id, $model . '-') && preg_match('/^\d{8}$/', substr($id, strlen($model) + 1)) === 1
+                && strcmp($id, $dated) > 0) {
+                $dated = $id;
+                $best = $record;
             }
         }
         return $best;
@@ -1134,7 +1229,17 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
      * A refusal, explained as far as the response explains it.
      *
      * `stop_details` is only populated for this stop reason, and carries the
-     * category the model refused under and sometimes a sentence about it.
+     * category the model refused under and sometimes a sentence about it. Both
+     * can be null on a perfectly ordinary refusal, so neither is relied on.
+     *
+     * Two categories get advice of their own, because the generic advice is
+     * wrong for them. `reasoning_extraction` is a prompt that asks the model to
+     * write its own reasoning into the answer - a "show your reasoning" line or
+     * a scratchpad section in an edited prompt library - and no fallback model
+     * is tried for it, so rewording the brief does nothing; the instruction has
+     * to go. And `recommended_model` is only ever set when the fallback could
+     * not run (its model was rate limited, say), which makes it the one case
+     * where trying the same page again later is the right answer.
      *
      * @param array<string,mixed> $message
      */
@@ -1143,11 +1248,25 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
         $details = is_array($message['stop_details'] ?? null) ? $message['stop_details'] : [];
         $category = trim((string)($details['category'] ?? ''));
         $why = trim((string)($details['explanation'] ?? ''));
+        $recommended = is_string($details['recommended_model'] ?? null) ? trim($details['recommended_model']) : '';
 
+        if ($category === 'reasoning_extraction') {
+            $advice = 'The prompt asks the model to write out its own reasoning (a "show your reasoning" instruction, '
+                . 'a scratchpad or <thinking> section, a reasoning field), which current Claude models decline. '
+                . 'Remove that instruction from the system prompt or the prompt library.';
+        } elseif ($recommended !== '') {
+            $advice = 'The fallback model could not take the request just then; Anthropic suggests retrying on '
+                . $recommended . '. Try the page again later, or pick that model for it.';
+        } else {
+            $advice = 'Rewording the page brief or the system prompt is the only way past it.';
+        }
+
+        // The explanation is a sentence with its own full stop, and the message
+        // adds one after it.
         return 'the model declined to answer this request (stop_reason=refusal'
             . ($category !== '' ? ', category ' . $category : '') . ')'
-            . ($why !== '' ? ' - ' . mb_substr($why, 0, 200) : '')
-            . '. Rewording the page brief or the system prompt is the only way past it.';
+            . ($why !== '' ? ' - ' . rtrim(mb_substr($why, 0, 200), '. ') : '')
+            . '. ' . $advice;
     }
 
     /** The stop reason as a parenthetical, for a message that already reads well without one. */

@@ -100,6 +100,25 @@ final class RunManager
             'model' => $model,
         ], $rows);
 
+        // A live run's pages are marked queued before the run is opened, not
+        // after. The worker writes only a page that is still queued - one that
+        // has left that state was written some other way and is not this run's
+        // to overwrite - and the moment Runs::start() returns, a worker in
+        // another process may already be asking for it. Marking afterwards let
+        // a fast worker find its page still 'pending' and set it aside as
+        // written elsewhere, or finish it and then have this loop stamp
+        // 'queued' back over the finished page. A batch has no such race - its
+        // answers arrive hours later - so it keeps the order below, where a
+        // submission that failed has nothing to undo.
+        $before = [];
+        if ($mode !== Runs::MODE_BATCH) {
+            foreach ($pageIds as $pageId) {
+                $page = Pages::require($projectId, $pageId);
+                $before[$pageId] = ['status' => (string)$page['status'], 'error' => (string)$page['error']];
+                Pages::update($pageId, ['status' => 'queued', 'error' => '']);
+            }
+        }
+
         try {
             if ($mode === Runs::MODE_BATCH) {
                 /** @var BatchCapable $provider */
@@ -111,11 +130,16 @@ final class RunManager
             }
         } catch (Throwable $e) {
             Runs::discard($runId);
+            foreach ($before as $pageId => $fields) {
+                Pages::update($pageId, $fields);
+            }
             throw $e;
         }
 
-        foreach ($pageIds as $pageId) {
-            Pages::update($pageId, ['status' => 'queued', 'error' => '']);
+        if ($mode === Runs::MODE_BATCH) {
+            foreach ($pageIds as $pageId) {
+                Pages::update($pageId, ['status' => 'queued', 'error' => '']);
+            }
         }
         Projects::touch($projectId);
 

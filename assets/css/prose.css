@@ -48,6 +48,31 @@
 .prose li::marker { color: var(--text-faint); }
 .prose ul ul, .prose ol ol, .prose ul ol, .prose ol ul { margin-block: 0.35em; }
 
+/* Task lists: core/markdown.js draws the box as a span, because the preview's
+   sanitiser forbids <input>. A task item carries no bullet, as in BookStack. */
+.prose li:has(> .cf-task), .prose li:has(> p:first-child > .cf-task) { list-style: none; }
+.prose .cf-task {
+  display: inline-block;
+  width: 0.95em;
+  height: 0.95em;
+  margin: 0 0.4em 0 -1.35em;
+  vertical-align: -0.13em;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.prose .cf-task.is-checked { background: var(--accent); border-color: var(--accent); }
+.prose .cf-task.is-checked::after {
+  content: '';
+  display: block;
+  width: 0.26em;
+  height: 0.5em;
+  margin: 0.08em auto 0;
+  border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
 .prose a { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--accent-line); }
 .prose a:hover { text-decoration-color: var(--accent); }
 

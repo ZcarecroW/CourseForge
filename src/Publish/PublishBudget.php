@@ -59,6 +59,44 @@ final class PublishBudget
         return false;
     }
 
+    /**
+     * Keeps the claim on the work alive in the middle of a step, without
+     * asking whether it is time to stop.
+     *
+     * exhausted() is only asked between items, and one item can be several
+     * requests to a wiki that is entitled to take minutes over each. A claim
+     * that was renewed only between items therefore had to be long enough for
+     * the slowest item there could be, which also made a worker that really
+     * had died wait that long to be noticed. The wiki client calls this before
+     * every request instead, so the claim only has to outlast one. It is
+     * throttled exactly like the liveness question, and a claim found gone is
+     * remembered for the next exhausted() rather than acted on here: the
+     * request in hand is finished, never abandoned half way.
+     */
+    public function keepAlive(): void
+    {
+        if ($this->lost || $this->alive === null) {
+            return;
+        }
+        $now = microtime(true);
+        if (($now - $this->lastAsked) < $this->askEvery) {
+            return;
+        }
+        $this->lastAsked = $now;
+        if (($this->alive)() !== true) {
+            $this->lost = true;
+        }
+    }
+
+    /**
+     * The moment to stop at, or null for none - for a wiki client that has to
+     * decide whether waiting out a rate limit still fits.
+     */
+    public function deadline(): ?float
+    {
+        return $this->deadline;
+    }
+
     /** Whether the work was taken away, as opposed to merely running out of time. */
     public function lost(): bool
     {

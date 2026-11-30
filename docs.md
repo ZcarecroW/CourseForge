@@ -1191,7 +1191,7 @@ them.
 | OpenAI | `POST /v1/chat/completions` | yes, upload-a-file | API key | yes |
 | Anthropic API | `POST /v1/messages` | yes, Message Batches | `sk-ant-` key | yes |
 | Google Gemini | `POST /v1beta/models/{model}:generateContent` | yes, paid tier only | Gemini API key | yes |
-| OpenRouter | `POST /api/v1/chat/completions` | yes, `/api/beta/batches` | OpenRouter key | yes |
+| OpenRouter | `POST /api/v1/chat/completions` | yes, `/api/v1/batches` | OpenRouter key | yes |
 | A preset, or a custom endpoint | `POST {base}/chat/completions` | if the endpoint has one, which is asked rather than assumed | API key, or none for a local server | yes |
 
 The first four have a class of their own. Everything else that speaks
@@ -1406,7 +1406,7 @@ is never batched either; it is a single call.
 | **Anthropic** | Requests inline in one JSON body. Nothing to upload, nothing to delete. Results are one JSONL body that may hold 100,000 lines. |
 | **OpenAI, Groq, and every probed preset** | Upload the prompts as one JSONL file, point a batch at it, come back for **two** result files. |
 | **Gemini** | Not a batch object at all but a long-running Operation, whose progress is under `.metadata` and whose answers appear under `.response` only once `.done` is true. |
-| **OpenRouter** | Requests inline to a beta endpoint; the answers come back inside the ordinary status response. Poll and fetch are the same GET made twice. |
+| **OpenRouter** | Requests inline to the Batch API (`/api/v1/batches`); the answers come back inside the status response, or page by page from `/results`. One GET serves poll and fetch, and the finished batch is deleted once its pages are stored. |
 
 Each of those has one detail that costs a course if it is taken at face value.
 
@@ -2175,12 +2175,20 @@ an update from than a browser tab.
 
 ### Requirements
 
-- **PHP 8.1 or newer.** 8.4 or 8.5 is faster and is what CourseForge is
-  developed on. The floor is a fact about the parser rather than a taste for new
-  things: readonly promoted constructor properties, the `never` return type and
-  first-class callable syntax all arrived in 8.1 and all three are read by the
-  parser, so an 8.0 interpreter does not reach the line that would refuse
-  politely — it rejects the whole file and serves a blank page.
+- **PHP 8.5.13 or newer** (any 8.6 qualifies). Since 5.5 the floor is a fact
+  about security rather than about the parser. On 21 October 2026 PHP fixed
+  CVE-2026-109618 and CVE-2026-109619 — unauthenticated remote code execution
+  through PHP-FPM, mod_php, php-cgi, FrankenPHP and LiteSpeed, reached while the
+  request is still being parsed, before any application code runs — and on 19
+  November 2026 it fixed further critical issues on top. The fixes are in
+  8.5.13, 8.4.28, 8.3.37, 8.2.36 and 8.6.0; 8.1 is end of life and received
+  none of the November fixes, and 8.2 follows on 31 December 2026. So the patch
+  release matters, not the branch: 8.5.0 to 8.5.12 are as exposed as 8.1.
+  Below the floor the installation check reports a failed check naming the
+  vulnerabilities; CourseForge keeps running there on purpose, because the
+  attack happens before CourseForge is reached and refusing to start would
+  protect nothing. Only upgrading PHP on the server closes it. From 5.5 the
+  updater refuses to install a release whose floor is above the PHP it runs on.
 - Extensions: **cURL**, **PDO SQLite**, **mbstring**, **json**, **session**.
 - A web server that can serve the directory and run PHP.
 - Outbound HTTPS to your AI provider and your BookStack instance.
@@ -2875,7 +2883,7 @@ Seven files, chosen because each covers something whose failure mode is silent:
 | `invite.test.php` | That a wrong code, a spent code, an expired invite and no invite at all are all refused, and refused the same way — and that revoking closes the row, deletes the file, sweeps no file it did not close, and is not mistaken afterwards for a redemption |
 | `typography.test.php` | That the mixed quotation pair a model actually writes comes out as a pair in German, French, Spanish and English; that code, links, addresses, formulas, tables and CourseForge's own markers are never touched; and that setting a page twice changes nothing the second time |
 | `jsonl-chunker.test.php` | That the 200 MB ceiling binds at about 25,000 course prompts rather than at the 50,000-row cap, and that an unsendable row is refused by name |
-| `openrouter-body.test.php` | That the create body serialises as `endpoint`, `model`, `requests`, in that order, because the beta endpoint stream-parses it |
+| `openrouter-body.test.php` | That the create body serialises as `endpoint`, `model`, `requests`, in that order, because the Batch API stream-parses it |
 | `review-fixes.test.php` | The 4.10 review, each finding held down: that stopping a batch keeps the run open until the provider hands over what it finished, that a book is created exactly once however the shelf behaves, that reading the settings never writes them, that a profile with a run under it cannot be deleted, and that a refused course update changes nothing |
 | `tasks.test.php` | Publishing as a task, against a wiki that fails on cue: that a push interrupted half way carries on from the page it stopped at and never creates a page twice, that a slice out of time keeps its place, that one wiki failing does not stop the other and only the failed one is tried again, that a stopped task is taken from its worker at the next renew, that a dead worker's task goes back to the queue, and that the browser can work a slice but never beside the scheduler |
 | `invite-many.test.php` | That several invites open at once each open their own door and only their own, that revoking or spending one leaves the others alone, and that only the first-run invite goes to a file |

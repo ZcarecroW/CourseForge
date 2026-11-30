@@ -117,6 +117,18 @@ Use `<requestFiltering><hiddenSegments>` for the five directories and `<fileExte
 
 The release ships `data/.htaccess`, which denies everything in that directory. Because there are ordinary ways to end up without it - PHP creating a missing directory empty, an update never writing into `data/`, a deploy tool that skips `data/` - CourseForge writes the file itself, from a constant in the code, on the way to opening the database. A file already there is left alone, including one you edited. A missing `data/.htaccess` is therefore reported as a **failure** by the installation check: it can only mean PHP was refused permission to write it.
 
+## The PHP floor
+
+CourseForge 5.5 needs **PHP 8.5.13 or newer**; every 8.6 qualifies. The floor is about security, not features:
+
+- **21 October 2026** - PHP fixed CVE-2026-109618 and CVE-2026-109619 (CVSS 9.2): unauthenticated remote code execution through PHP-FPM, Apache mod_php, php-cgi, FrankenPHP and LiteSpeed, reached while the request is still being parsed - before a line of CourseForge, or of any other application, runs. Fixed in 8.5.12, 8.4.27, 8.3.36 and 8.2.35.
+- **19 November 2026** - a further security release whose highest severity was critical (among the issues reported: CVE-2026-129289 in PHP-FPM and CVE-2026-115560 in sessions). Fixed in 8.5.13, 8.4.28, 8.3.37, 8.2.36 and 8.6.0.
+- **PHP 8.1** has been end of life since the end of 2025 and received none of the November fixes. **PHP 8.2** reaches end of life on 31 December 2026.
+
+So the patch release matters, not the branch: 8.5.0 to 8.5.12 are as exposed as 8.1. Below the floor, the installation check under **Administration › Settings** (and `php tools/diagnose.php`) reports a **failure** that names the vulnerabilities. CourseForge keeps running there on purpose: refusing to start would not protect the server - the attack happens before CourseForge is reached - and would lock you out of the screen that tells you what to do. Updating CourseForge does not close the hole; upgrading PHP on the server does. Ask your host, or choose the PHP version in its control panel. Until then, PHP's own advice for the October issues is `session.upload_progress.enabled = 0` in `php.ini` or the FPM pool (not `.user.ini`), see [php.net](https://www.php.net/archive/2026.php).
+
+From 5.5 the updater reads the floor of a release before it installs it and refuses one that needs a newer PHP than the server runs, so an update never lands on a server it does not support.
+
 ## Hardening applied regardless of the server
 
 - **Sessions:** the cookie is `HttpOnly`, `SameSite=Lax`, scoped to the install directory, and `Secure` whenever HTTPS is detected (including behind a proxy that sets `X-Forwarded-Proto`). Strict mode, so a made-up session id is never adopted; the id is renewed on sign-in and on a password change.

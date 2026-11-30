@@ -95,6 +95,12 @@ final class CourseContext
      * `##` and `###` only: a page's own structure, which is what another page
      * needs to see in order not to repeat it. Fenced code is skipped, because a
      * shell comment or a Markdown sample inside a fence starts with `#` too.
+     *
+     * A closing run of hashes only counts as one when a space stands before
+     * it, which is the CommonMark rule and the only thing that keeps "C#" and
+     * "F#" in a heading about them: the run used to be taken off wherever it
+     * stood, and a neighbour's "Generics in F#" reached the prompt as
+     * "Generics in F".
      */
     public static function digest(string $markdown): string
     {
@@ -109,7 +115,7 @@ final class CourseContext
                 }
                 continue;
             }
-            if ($fence !== null || preg_match('/^\s{0,3}#{2,3}\s+(.+?)\s*#*\s*$/u', $line, $m) !== 1) {
+            if ($fence !== null || preg_match('/^\s{0,3}#{2,3}\s+(.+?)(?:\s+#+)?\s*$/u', $line, $m) !== 1) {
                 continue;
             }
             $heading = Text::tidy(str_replace(['**', '__', '`'], '', $m[1]));

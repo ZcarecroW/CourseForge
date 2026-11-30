@@ -17,7 +17,7 @@ import { toast, attempt } from '@/core/toast.js';
 import { plural, relativeTime, formatDateTime } from '@/core/format.js';
 import { busy, saveTargets } from '@/views/project/actions.js';
 import {
-  tasks, openTasks, schedulerAbsent, loadTasks, stopTasksPolling, queueTask, cancelTask, retryTask, clearTasks,
+  tasks, openTasks, schedulerAbsent, loadTasks, stopTasksPolling, queueTask, queueing, cancelTask, retryTask, clearTasks,
   taskTone, taskStatusLabel, targetProgress, lastOutcomeFor,
 } from '@/views/project/tasks.js';
 
@@ -115,6 +115,18 @@ export const PublishTab = {
 
     /* ------------------------------------------------------- per wiki state */
 
+    /**
+     * Whether a task is about this wiki at all. A task names the wikis it was
+     * asked for, or none for "every enabled one" - the rule taskTargets() below
+     * uses. Without it, a push to one wiki showed every other one as
+     * "publishing": a wiki with no progress entry reads as pending, and the
+     * job writes entries only for the wikis it was given.
+     */
+    const covers = (task, row) => {
+      const wanted = task.params?.target_ids ?? [];
+      return wanted.length ? wanted.includes(row.id) : row.enabled !== false;
+    };
+
     /** One word for where a wiki stands, and the tone to draw it in. */
     const standing = (row) => {
       if (!row.id) return { key: 'new', label: 'not saved yet', tone: 'badge--outline', tile: '' };
@@ -122,8 +134,9 @@ export const PublishTab = {
       if (!row.known) return { key: 'orphan', label: 'instance missing', tone: 'badge--danger', tile: 'tile--danger' };
       const s = statsOf(row);
       const server = serverRow(row);
-      const inFlight = openTasks.value.some((task) => ['partial', 'pending'].includes(targetProgress(task, row.id).status)
-        && task.status !== 'queued' || (task.status === 'queued' && targetProgress(task, row.id).status !== 'done'));
+      const inFlight = openTasks.value.some((task) => covers(task, row)
+        && ((['partial', 'pending'].includes(targetProgress(task, row.id).status) && task.status !== 'queued')
+          || (task.status === 'queued' && targetProgress(task, row.id).status !== 'done')));
       if (inFlight) return { key: 'working', label: 'publishing', tone: 'badge--accent', tile: 'tile--accent' };
       const last = lastOutcomeFor(row.id);
       if (last && last.status === 'failed' && last.task && !last.task.terminal) {
@@ -144,13 +157,17 @@ export const PublishTab = {
     const outcomeOf = (row) => {
       if (!row.id) return null;
       const open = openTasks.value.find((task) => {
+        if (!covers(task, row)) return false;
         const p = targetProgress(task, row.id);
         return p.status === 'partial' || (task.status === 'running' && p.status === 'pending');
       });
       if (open) {
         const p = targetProgress(open, row.id);
         const total = stats.value.generated ?? 0;
-        return {
+        // Busy while a write of this tab is out, and while a push is being queued.
+    const anyBusy = computed(() => busy.value || queueing.value);
+
+    return {
           tone: 'c-accent', icon: 'spinner', spin: true,
           text: p.status === 'partial' && p.pages
             ? `Publishing: ${p.pages} of ${plural(total, 'page')} written so far`
@@ -365,7 +382,7 @@ export const PublishTab = {
 
     return {
       state, project, targets, shelvesFor, loadingShelves, force, removing, switching,
-      stats, links, ready, changed, live, busy, working, bookstackInstances,
+      stats, links, ready, changed, live, busy: anyBusy, working, bookstackInstances,
       tasks, openTasks, schedulerAbsent, cronLine,
       choicesFor, nameOf, targetName, statsOf, linksOf, bookOf, standing, outcomeOf,
       add, remove, save, loadShelves, pickInstance, pickShelf, confirmSwitch, cancelSwitch,

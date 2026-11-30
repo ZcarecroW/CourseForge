@@ -29,9 +29,10 @@ DirectoryIndex index.html
     # Never serve anything out of the private directories. config/ has its own
     # .htaccess as well, and tests/ is here because a release ships it and a
     # test file is a PHP file, which the FilesMatch above deliberately does not
-    # cover - the application is made of those. .git and .github are for an
-    # installation deployed by cloning rather than from a release archive.
-    RewriteRule ^(data|src|tools|config|tests|\.git|\.github)(/|$) - [F,L]
+    # cover - the application is made of those. .git, .github and .claude (the
+    # skills an AI coding assistant reads while working on CourseForge) are for
+    # an installation deployed by cloning rather than from a release archive.
+    RewriteRule ^(data|src|tools|config|tests|\.git|\.github|\.claude)(/|$) - [F,L]
 
     # The MCP endpoint is its own front door: bearer token instead of a cookie
     # session, JSON-RPC instead of REST. It has to be excluded before the

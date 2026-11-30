@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MathJax render check</title>
+</head>
+<body>
+<!--
+  Loads the vendored MathJax with exactly the configuration assets/js/core/math.js
+  sets, converts a fixed set of formulas with tex2svgPromise, and logs which files
+  were fetched. Serve with scripts/serve.mjs (vendor dir = assets/vendor) and open
+  http://127.0.0.1:8765/render-check.html?font=newcm-4.1.3
+  (font = the folder name under assets/vendor/mathjax/). Then read
+  document.getElementById('log').textContent. Every case must finish well under
+  the 8 s timeout; a timeout means MathJax is waiting for something it cannot
+  load (speech worker, a dynamic font file at a wrong path).
+-->
+<pre id="log"></pre>
+<div id="out"></div>
+<script>
+const folder = new URLSearchParams(location.search).get('font') || 'newcm-4.1.3';
+const FONT_URL = new URL('/vendor/mathjax/' + folder, location.href).href;
+// Keep in step with load() in assets/js/core/math.js.
+window.MathJax = {
+  tex: {
+    packages: { '[-]': ['require', 'autoload'] },
+    inlineMath: [['\\(', '\\)']],
+    displayMath: [['$$', '$$']],
+    processEscapes: false,
+  },
+  svg: { fontCache: 'local', displayAlign: 'left', displayIndent: '0', fontPath: FONT_URL },
+  options: {
+    enableMenu: false,
+    menuOptions: { settings: { enrich: false, speech: false, braille: false, collapsible: false } },
+  },
+  startup: { typeset: false },
+};
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
+const script = document.createElement('script');
+script.src = '/vendor/mathjax/tex-mml-svg.js';
+script.onerror = () => log('tex-mml-svg.js could not be loaded');
+script.onload = async () => {
+  const mj = window.MathJax;
+  await mj.startup.promise;
+  log(`MathJax ${mj.version}, fontPath ${FONT_URL}`);
+  document.head.append(mj.svgStylesheet());
+  const cases = [
+    ['basic display', 'x^2 + \\frac{a}{b} = \\sqrt{c}', true],
+    ['dynamic ranges', '\\mathcal{A} + \\mathfrak{B} + \\mathbb{R} + \\mathscr{C}', true],
+    ['cyrillic text', '\\text{Жизнь}', false],
+    ['ams environment', '\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}', true],
+    ['href (autoload off)', '\\href{javascript:alert(1)}{x}', false],
+    ['undefined macro', '\\foo{x}', false],
+    ['long inline (line breaks)', Array.from({ length: 30 }, (_, i) => String.fromCharCode(97 + (i % 26))).join('+'), false],
+  ];
+  for (const [name, tex, display] of cases) {
+    const t0 = performance.now();
+    const before = new Set(performance.getEntriesByType('resource').map((e) => e.name));
+    try {
+      const node = await Promise.race([
+        mj.tex2svgPromise(tex, { display }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout after 8 s')), 8000)),
+      ]);
+      document.getElementById('out').append(node);
+      const fetched = performance.getEntriesByType('resource').map((e) => e.name)
+        .filter((n) => !before.has(n)).map((n) => n.replace(location.origin, ''));
+      log(`${name}: ok ${Math.round(performance.now() - t0)} ms, svgs=${node.querySelectorAll('svg').length}, `
+        + `merror=${node.querySelectorAll('[data-mml-node="merror"]').length}, fetched=[${fetched.join(' ')}]`);
+    } catch (error) {
+      log(`${name}: ERROR ${error.message}`);
+    }
+  }
+  const o = mj.startup.document.options;
+  log('a11y: ' + Object.keys(o).filter((k) => /^enable/.test(k)).map((k) => `${k}=${o[k]}`).join(' '));
+  const external = performance.getEntriesByType('resource').map((e) => e.name).filter((n) => !n.startsWith(location.origin));
+  log(`requests to other hosts: ${external.length ? external.join(' ') : 'none'}`);
+  log('DONE');
+};
+document.head.append(script);
+</script>
+</body>
+</html>

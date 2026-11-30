@@ -131,6 +131,7 @@ final class TargetPublisher
     ): array {
         $budget ??= PublishBudget::unlimited();
         $state = array_replace(self::FRESH, $state);
+        $this->client->within($budget);
 
         // Whatever stops the walk - a wiki that went away, a host time limit
         // that surfaced as an exception - goes out with the place the walk had
@@ -221,7 +222,18 @@ final class TargetPublisher
                 }
 
                 $pages = Db::rows('SELECT * FROM pages WHERE chapter_id = ? ORDER BY idx, id', [$chapterId]);
-                $skipping = $resuming && $state['page_id'] !== null;
+                // Skip up to the page the last slice finished - but only while
+                // that page is still in this chapter. One removed from the
+                // outline between two slices is never met again, so the skip
+                // never ended and every page after it was passed over, with the
+                // push reporting itself complete. Without its page the cursor
+                // means nothing, and the chapter is walked again from the top:
+                // what was already written answers "up to date".
+                $skipping = $resuming && $state['page_id'] !== null && in_array(
+                    (int)$state['page_id'],
+                    array_map(static fn(array $p): int => (int)$p['id'], $pages),
+                    true
+                );
                 foreach ($pages as $page) {
                     $pageId = (int)$page['id'];
                     if ($skipping) {
@@ -270,6 +282,7 @@ final class TargetPublisher
         $budget ??= PublishBudget::unlimited();
         $state = array_replace(self::FRESH, $state, ['phase' => 'links']);
         $projectId = (int)$this->project['id'];
+        $this->client->within($budget);
 
         try {
             $this->linkPass(Tags::resolved($projectId)['effective'], $force, $state, $budget);
@@ -523,18 +536,29 @@ final class TargetPublisher
         } elseif ($force || (string)($stored['pushed_hash'] ?? '') !== $hash) {
             $result = $this->client->updateChapter($bsId, $title, $this->describe($description, 'chapter "' . $title . '"'), $priority, $payloadTags);
             $this->say('Updated chapter "' . $title . '".');
+        } elseif (self::stale($existing, 'priority', $priority)) {
+            // The text is as it was, but the chapter has moved in the outline.
+            // The fingerprint covers what a chapter says, not where it stands,
+            // so a reorder alone used to be "already up to date" and never
+            // reached the wiki. The answer to the read above says where it is.
+            $result = $this->client->updateChapter($bsId, $title, $this->describe($description, 'chapter "' . $title . '"'), $priority, $payloadTags);
+            $this->say('Moved chapter "' . $title . '" to its place in the outline.');
         } else {
             $result = $existing ?? [];
             $this->say('Chapter "' . $title . '" is already up to date.');
         }
 
+        // With its place in the outline, so that a reorder after this shows as
+        // out of sync before the next push rather than only during it. Every
+        // branch above either sent this priority or found nothing in the
+        // wiki's answer to say it was not there already.
         $slug = (string)($result['slug'] ?? ($stored['bs_slug'] ?? ''));
         Targets::saveItem($this->targetId(), 'chapter', $chapterId, [
             'bs_id' => $bsId,
             'bs_slug' => $slug,
             'bs_url' => $this->client->chapterUrl((string)$this->target['book_slug'], $slug),
             'pushed_hash' => $hash,
-        ]);
+        ] + Targets::placement('chapter', $chapter));
 
         return $bsId;
     }
@@ -568,27 +592,90 @@ final class TargetPublisher
             $bsId = null;
         }
 
+        // Where the page stands in the wiki, from the read above. The
+        // fingerprint covers what a page says and not where it is, so a page
+        // moved to another chapter in the outline - or a chapter renamed there,
+        // which gives the pages a new chapter to live in - and a page merely
+        // reordered were all "already up to date" and stayed where they were
+        // in BookStack. The page is sent with its chapter only when that is
+        // what changed: BookStack treats a chapter in the update as a move,
+        // and asks for the right to delete the page before it makes one.
+        $moved = self::stale($existing, 'chapter_id', $chapterBsId);
+        $reordered = self::stale($existing, 'priority', $priority);
+
         if ($bsId === null) {
             $result = $this->client->createPage($chapterBsId, $title, $content, $priority, $payloadTags);
             $bsId = (int)$result['id'];
             $this->say('Created page "' . $title . '".', 'new');
         } elseif ($force || (string)($stored['pushed_hash'] ?? '') !== $hash) {
-            $result = $this->client->updatePage($bsId, $title, $content, $priority, $payloadTags);
-            $this->say('Updated page "' . $title . '".');
+            $result = $this->client->updatePage($bsId, $title, $content, $priority, $payloadTags, $moved ? $chapterBsId : null);
+            $this->say('Updated page "' . $title . '"' . ($moved ? ' and moved it to its chapter.' : '.'));
+        } elseif ($moved || $reordered) {
+            $result = $this->client->updatePage($bsId, $title, $content, $priority, $payloadTags, $moved ? $chapterBsId : null);
+            $this->say($moved
+                ? 'Moved page "' . $title . '" to its chapter.'
+                : 'Moved page "' . $title . '" to its place in the chapter.');
         } else {
+            // Nothing to send - but the record can still be behind the wiki,
+            // and is put right without writing anything to BookStack.
+            //
+            // The address can have changed under it. A renamed book has a new
+            // slug, so every page in it has a new URL, and a page that was
+            // otherwise up to date kept the old one: the links and the "open in
+            // BookStack" buttons pointed at a book that is no longer called
+            // that. The read above has the page's own slug.
+            //
+            // And where it stands may not be on record yet - a page last pushed
+            // before 5.5 recorded places has nothing there. The read above has
+            // just found it in its chapter and at its place, or found nothing
+            // to say otherwise, which is what stale() goes by too. Only what
+            // differs is written, so a second push with nothing changed writes
+            // nothing at all, here or in the wiki.
+            $fields = [];
+            $slug = (string)($existing['slug'] ?? ($stored['bs_slug'] ?? ''));
+            $url = $this->client->pageUrl((string)$this->target['book_slug'], $slug);
+            if ($slug !== '' && ($url !== (string)($stored['bs_url'] ?? '') || $slug !== (string)($stored['bs_slug'] ?? ''))) {
+                $fields = ['bs_slug' => $slug, 'bs_url' => $url];
+            }
+            foreach (Targets::placement('page', $page) as $column => $value) {
+                if (($stored[$column] ?? null) === null || (int)$stored[$column] !== $value) {
+                    $fields[$column] = $value;
+                }
+            }
+            if ($fields !== []) {
+                Targets::saveItem($this->targetId(), 'page', $pageId, $fields);
+            }
             $this->say('Page "' . $title . '" is already up to date.');
             return false;
         }
 
+        // With the chapter it was sent to and its place in it, which every
+        // branch above has just made true in the wiki. See Targets::displaced().
         $slug = (string)($result['slug'] ?? ($stored['bs_slug'] ?? ''));
         Targets::saveItem($this->targetId(), 'page', $pageId, [
             'bs_id' => $bsId,
             'bs_slug' => $slug,
             'bs_url' => $this->client->pageUrl((string)$this->target['book_slug'], $slug),
             'pushed_hash' => $hash,
-        ]);
+        ] + Targets::placement('page', $page));
 
         return true;
+    }
+
+    /**
+     * Whether what BookStack reports for one field differs from what the
+     * outline asks for. A field the answer does not carry is not called stale:
+     * an older BookStack, or a proxy that trims the body, must not turn every
+     * push into a write of every page.
+     *
+     * @param array<string,mixed>|null $existing the item as BookStack returned it
+     */
+    private static function stale(?array $existing, string $field, int $wanted): bool
+    {
+        if ($existing === null || !isset($existing[$field]) || !is_numeric($existing[$field])) {
+            return false;
+        }
+        return (int)$existing[$field] !== $wanted;
     }
 
     /**
@@ -672,11 +759,15 @@ final class TargetPublisher
                     (int)$page['idx'] + 1,
                     Tags::apiPayload($tags)
                 );
+                // The priority went with the text and is recorded with it. The
+                // chapter did not - this pass never moves a page - so what the
+                // item pass recorded about that stays as it is.
                 $slug = (string)($result['slug'] ?? $stored['bs_slug']);
                 Targets::saveItem($this->targetId(), 'page', $pageId, [
                     'bs_slug' => $slug,
                     'bs_url' => $this->client->pageUrl((string)$this->target['book_slug'], $slug),
                     'pushed_hash' => $hash,
+                    'pushed_priority' => Targets::placement('page', $page)['pushed_priority'],
                 ]);
                 $state['links']['updated']++;
             }

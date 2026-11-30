@@ -734,7 +734,16 @@ final class DetailTools
                 continue;
             }
 
-            if (!is_numeric($value)) {
+            // Judged as a float, and cast only once it is known to fit. A JSON
+            // number arrives as whatever json_decode made of it - 1e20 is a
+            // float - and (int) on a float outside the integer range warns on
+            // PHP 8.5 and later and yields a number that means nothing, which
+            // the range check below would then have compared and reported.
+            // A fraction is refused for the same reason the range is: (int)
+            // would have truncated 2.5 to 2 without saying so. The same rule
+            // as Args::isWhole().
+            $float = is_numeric($value) ? (float)$value : NAN;
+            if (!is_finite($float) || $float !== floor($float)) {
                 throw HttpException::unprocessable(
                     'values.' . $key . ' must be a whole number between ' . (int)$spec['min'] . ' and '
                     . (int)$spec['max'] . ', or null to inherit from the level above.'
@@ -744,14 +753,14 @@ final class DetailTools
             // A patch would clamp this silently, and a client that asked for
             // forty diagrams is better told it cannot have them than shown
             // twenty and left to work out why.
-            $number = (int)$value;
-            if ($number < (int)$spec['min'] || $number > (int)$spec['max']) {
+            if ($float < (float)$spec['min'] || $float > (float)$spec['max']) {
                 throw HttpException::unprocessable(
-                    'values.' . $key . ' is ' . $number . ', which is outside the permitted range '
-                    . (int)$spec['min'] . ' to ' . (int)$spec['max'] . '.'
+                    'values.' . $key . ' is ' . (is_string($value) ? trim($value) : (string)$value)
+                    . ', which is outside the permitted range ' . (int)$spec['min'] . ' to '
+                    . (int)$spec['max'] . '.'
                 );
             }
-            $out[$key] = $number;
+            $out[$key] = (int)$float;
         }
 
         return $out;

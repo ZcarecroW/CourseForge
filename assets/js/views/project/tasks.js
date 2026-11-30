@@ -13,7 +13,7 @@
  * request, under the same lease a tick would take - so a publish still happens.
  * It is slower and it needs the tab open, and the tab says so.
  */
-import { reactive, computed } from 'vue';
+import { reactive, computed, ref } from 'vue';
 import { openCourse, applyProject } from '@/core/store.js';
 import { get, post, del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
@@ -222,7 +222,20 @@ async function pump() {
  *
  * @param {object} body  kind, scope, target_id, target_ids, force
  */
-export const queueTask = (body, label = 'Publish') => attempt(async () => {
+export const queueing = ref(false);
+
+/* One request at a time: a double click queued the same push twice - a
+   redundant task at best, a second full re-push when it was forced. */
+export const queueTask = (body, label = 'Publish') => (queueing.value ? Promise.resolve(undefined) : attempt(async () => {
+  queueing.value = true;
+  try {
+    return await queueNow(body, label);
+  } finally {
+    queueing.value = false;
+  }
+}, label));
+
+const queueNow = async (body, label) => {
   const id = projectId();
   const payload = await post(`projects/${id}/tasks`, body);
   if (projectId() !== id) return payload;
@@ -234,7 +247,7 @@ export const queueTask = (body, label = 'Publish') => attempt(async () => {
   syncTimer();
   pump();
   return payload;
-}, label);
+};
 
 export const cancelTask = (taskId) => attempt(async () => {
   const id = projectId();

@@ -185,7 +185,10 @@ export const PromptsView = {
         <button v-if="dirtyCount" class="btn btn--ghost btn--sm" @click="discard">
           <app-icon name="undo" :size="12"/> Discard
         </button>
-        <button class="btn btn--ghost btn--icon hide-sm" title="Reload from the server"
+        <!-- Not over unsaved edits: reloading re-seeds every slot and would throw
+             them away without a word. Discard is the button that says so. -->
+        <button class="btn btn--ghost btn--icon hide-sm" :disabled="dirtyCount > 0"
+                :title="dirtyCount ? 'Save or discard your edits before reloading' : 'Reload from the server'"
                 aria-label="Reload the prompts from the server" @click="load">
           <app-icon name="refresh" :size="15"/>
         </button>

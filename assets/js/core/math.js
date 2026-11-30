@@ -31,6 +31,20 @@ const SCRIPT_URL = stamped(new URL('../../vendor/mathjax/tex-mml-svg.js', import
 // MathJax builds the file names under this itself, so no stamp can reach them.
 // The version in the folder name does the stamp's job on this immutable path.
 const FONT_URL = new URL('../../vendor/mathjax/newcm-4.1.3', import.meta.url).href;
+// The same for the TeX extensions below: MathJax builds their file names too.
+const TEX_EXT_URL = new URL('../../vendor/mathjax/tex-ext-4.1.3', import.meta.url).href;
+
+/**
+ * TeX packages the combined component does not carry, loaded up front.
+ *
+ * Autoload stays off (it could fetch from anywhere and brings href), so
+ * without these color, 	extcolor, oldsymbol, cancel, raket, coloneqq
+ * and erb were drawn as red macro names in the preview - while BookStack,
+ * which autoloads, renders them. The files are vendored beside the font, under
+ * a folder that names the version. Not mhchem: ce fetches a font extension of
+ * its own from a CDN. Not bbox: it takes a raw CSS string.
+ */
+const TEX_EXTENSIONS = ['color', 'boldsymbol', 'cancel', 'braket', 'mathtools', 'enclose', 'verb'];
 const CACHE_LIMIT = 400;
 
 const cache = new Map();     // 'b' or 'i' plus the LaTeX → rendered HTML
@@ -39,8 +53,9 @@ let loading = null;
 function load() {
   loading ??= new Promise((resolve, reject) => {
     globalThis.MathJax = {
+      loader: { paths: { tex: TEX_EXT_URL }, load: TEX_EXTENSIONS.map((name) => `[tex]/${name}`) },
       tex: {
-        packages: { '[-]': ['require', 'autoload'] },
+        packages: { '[+]': TEX_EXTENSIONS, '[-]': ['require', 'autoload'] },
         inlineMath: [['\\(', '\\)']],
         displayMath: [['$$', '$$']],
         processEscapes: false,

@@ -683,10 +683,12 @@ final class Projects
                     $appliedHere = $hasMarkers
                         ? AutoLinker::apply($content, $targetIndex[$targetId], $pageId)
                         : $applied;
+                    $stored = $targetItems[$targetId]['page'][$pageId] ?? null;
                     $state = self::itemState(
-                        $targetItems[$targetId]['page'][$pageId] ?? null,
+                        $stored,
                         Pages::pushHash((string)$page['title'], $appliedHere['content'], $effectiveTags),
                         $summary['has_content'],
+                        Targets::displaced($stored, 'page', $page),
                     );
                     $perPage[] = ['target_id' => $targetId, 'enabled' => (int)$target['enabled'] === 1] + $state;
                     $targetStats[$targetId]['pages'] += $state['pushed'] ? 1 : 0;
@@ -727,7 +729,10 @@ final class Projects
                 'bs_id' => $bsId,
                 'bs_url' => (string)$chapter['bs_url'],
                 'pushed' => $bsId !== null,
-                'dirty' => $bsId !== null && (string)$chapter['pushed_hash'] !== $chapterHash,
+                // The row's own columns mirror the first destination, where it
+                // was left included - so a reorder shows here too.
+                'dirty' => $bsId !== null && ((string)$chapter['pushed_hash'] !== $chapterHash
+                    || Targets::displaced($chapter, 'chapter', $chapter)),
                 'tags' => $tags['own']['chapter'][$chapterId] ?? [],
                 'effective_tags' => $effectiveTags,
                 'details' => Details::describe($chapterSettings[$chapterId], $profileSettings, $projectSettings),
@@ -738,7 +743,8 @@ final class Projects
                 $perChapter = [];
                 foreach ($targetRows as $target) {
                     $targetId = (int)$target['id'];
-                    $state = self::itemState($targetItems[$targetId]['chapter'][$chapterId] ?? null, $chapterHash, true);
+                    $stored = $targetItems[$targetId]['chapter'][$chapterId] ?? null;
+                    $state = self::itemState($stored, $chapterHash, true, Targets::displaced($stored, 'chapter', $chapter));
                     $perChapter[] = ['target_id' => $targetId, 'enabled' => (int)$target['enabled'] === 1] + $state;
                     $targetStats[$targetId]['chapters'] += $state['pushed'] ? 1 : 0;
                     $targetStats[$targetId]['chapters_dirty'] += $state['dirty'] ? 1 : 0;
@@ -844,13 +850,23 @@ final class Projects
      * finished course lights up. A page with nothing written on it is the
      * exception: the publisher skips it, so its absence is not work.
      *
+     * Changed covers where an item stands as well as what it says: a page
+     * moved to another chapter, or anything reordered, is pushed by the next
+     * publish and is out of sync until then (`$displaced`, from
+     * Targets::displaced()).
+     *
      * @param array<string,mixed>|null $stored the publish_items row, if any
      * @return array{bs_id:int|null,bs_url:string,pushed:bool,dirty:bool,outstanding:bool}
      */
-    private static function itemState(?array $stored, string $hash, bool $pushable): array
+    private static function itemState(?array $stored, string $hash, bool $pushable, bool $displaced = false): array
     {
         $bsId = ($stored['bs_id'] ?? null) !== null ? (int)$stored['bs_id'] : null;
-        $dirty = $bsId !== null && (string)($stored['pushed_hash'] ?? '') !== $hash;
+        // Unpushable is never dirty either: a published page whose text was
+        // emptied differs from its fingerprint, but no push will ever send it,
+        // so calling it out of sync promised work that could never be done.
+        // The same goes for an empty page that was moved - it is not sent
+        // anywhere, so it is not moved in the wiki either.
+        $dirty = $pushable && $bsId !== null && ((string)($stored['pushed_hash'] ?? '') !== $hash || $displaced);
 
         return [
             'bs_id' => $bsId,

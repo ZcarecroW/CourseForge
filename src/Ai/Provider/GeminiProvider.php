@@ -40,18 +40,26 @@ use RuntimeException;
  * through a sentence, is a far worse outcome than a run that stopped and said
  * why, and a caller cannot tell the two apart from an empty string.
  *
- * A note on keys, last checked 2026-11-10. Google rejects unrestricted standard
- * keys, while standard keys with explicit restrictions keep working, and every
- * key AI Studio has created since 2026-05-28 is a service-account-bound "auth
- * key" with an `AQ.` prefix, sent the same way in `x-goog-api-key`. Developers
+ * A note on keys, last checked 2026-11-30. Google rejects unrestricted standard
+ * keys (and since 2026-05-07 blocks unrestricted ones left dormant), while
+ * standard keys with explicit restrictions keep working, and every key AI
+ * Studio has created since 2026-05-28 is a service-account-bound "auth key"
+ * with an `AQ.` prefix, sent the same way in `x-goog-api-key`. Developers
  * still report those keys answering 401 ACCESS_TOKEN_TYPE_UNSUPPORTED on
- * `generateContent`. Because of that, this class never collapses a Gemini 4xx
- * into "authentication failed": describeFailure() hands the operator Google's
- * own error envelope verbatim - status, numeric code, every `reason` in
- * `details[]` and the raw body - because that envelope is the only thing that
- * distinguishes a wrong key from a key type the endpoint will not take.
+ * `generateContent`, and a key Google does not recognise at all is a 400
+ * INVALID_ARGUMENT with the reason API_KEY_INVALID rather than a 401. Because
+ * of that, this class never collapses a Gemini 4xx into "authentication
+ * failed": describeFailure() hands the operator Google's own error envelope
+ * verbatim - status, numeric code, every `reason` in `details[]` - because
+ * that envelope is the only thing that distinguishes a wrong key from a key
+ * type the endpoint will not take.
  *
  * It is offered in the account picker as beta for the same reason.
+ *
+ * Google's documentation now calls `generateContent` the legacy surface and
+ * points new work at the Interactions API. It is still fully supported, and
+ * it stays the surface here for one decisive reason: the Batch API, which is
+ * half the point of this adapter, exists only on `generateContent`.
  */
 final class GeminiProvider extends HttpProvider implements BatchCapable, SearchCapable
 {
@@ -72,6 +80,8 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
      * a listed family still counts.
      */
     private const BATCH_MODELS = [
+        'gemini-4-neon',
+        'gemini-4-hydrogen',
         'gemini-4-carbon',
         'gemini-4-argon',
         'gemini-3.8-flash',
@@ -82,9 +92,23 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
         'gemini-3.5-flash',
         'gemini-3.6-flash',
         'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
         'gemini-3.1-pro-preview',
+        // Deprecated on 2026-11-02 and routed to gemini-3.8-flash, at 3.8 Flash
+        // prices, from 2026-12-01. Kept for the same reason as the two above.
         'gemini-2.5-pro',
     ];
+
+    /**
+     * Variants of a batch-capable family that cannot write a course page.
+     *
+     * The allowlist matches by prefix so that a dated or "-latest" id still
+     * counts, and a prefix match alone would also admit gemini-3.8-flash-tts
+     * or gemini-3.8-flash-lite-tts - speech models that list generateContent
+     * among their methods and would answer a page brief with audio or not at
+     * all. A queued run discovers that a day later, so they are kept out here.
+     */
+    private const NOT_TEXT = '/-(?:tts|image|live|native-audio|transcribe|embedding|robotics|computer-use)(?:-|$)/';
 
     /**
      * The inline submission ceiling. The alternative 2 GB file lane is not
@@ -107,12 +131,24 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
 
     /**
      * The per-model "batch enqueued tokens" quota, summed across every active
-     * batch job on the project. Tier 1 gives the flash models 3,000,000 and is
-     * more generous for the pro and lite models; the lowest of them is used
-     * here because batchLimits() is not told which model is about to be sent
-     * and a quota quoted too high is one nobody plans around.
+     * batch job on the project. On Tier 1 (checked 2026-11-30) it is 3,000,000
+     * for Gemini 4 Hydrogen, 3.8 Flash and 3.6 Flash, 5,000,000 for Carbon,
+     * Argon, Neon and 3.1 Pro, and 10,000,000 for 3.5 Flash-Lite; the lowest is
+     * used here because batchLimits() is not told which model is about to be
+     * sent and a quota quoted too high is one nobody plans around.
      */
     private const BATCH_ENQUEUED_TOKENS = 3000000;
+
+    /**
+     * How many long-decode hops one live page may take before it is given up.
+     *
+     * A hop is at most 32,768 tokens (Gemini 4 Carbon and Argon over plain
+     * REST) and the whole generation at most the 1,048,576-token window, so 32
+     * hops is the most a legitimate generation can need. The margin is for a
+     * hop that returns less than its cap; the bound itself exists so that a
+     * continuation token which never stops coming cannot bill without end.
+     */
+    private const MAX_HOPS = 40;
 
     /** @var string[] the batch-capable subset, filled as a side effect of models() */
     private array $batchModels = [];
@@ -159,17 +195,19 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
             'hint' => 'The native Gemini Developer API with an AI Studio key. Marked beta because Google refuses '
                 . 'unrestricted standard keys and the auth keys AI Studio issues now are still being reported as '
                 . 'refused on this endpoint - if a call fails, read the reply CourseForge shows you word for word '
-                . 'before changing anything. The batch queue halves the price but is paid-tier only, and a batch '
-                . 'that has not finished within 48 hours expires with no results at all.',
+                . 'before changing anything. The batch queue halves the price but needs the paid tier on almost '
+                . 'every model, and a batch that has not finished within 48 hours expires with no results at all.',
         ];
     }
 
     public function supportsBatch(): bool
     {
         // True for the endpoint, which is all this can answer. The queue itself
-        // is paid-tier only: a free-tier key is refused at submit, and that
-        // refusal reaches the operator with Google's own wording rather than a
-        // guess made here.
+        // is paid-tier only on almost every model (the 3.1 and 3.5 Flash-Lite
+        // models are the exceptions the pricing page lists on 2026-11-30): a
+        // free-tier key
+        // is refused at submit, and that refusal reaches the operator with
+        // Google's own wording rather than a guess made here.
         return true;
     }
 
@@ -179,7 +217,8 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
      *
      * The window is the one number here that is a promise rather than a limit,
      * and Gemini's is softer than everyone else's: 24 hours is a stated target,
-     * while the hard fact is the 48 hour expiry that returns nothing.
+     * while the hard fact is the 48 hour expiry that returns nothing. The six
+     * weeks is the least certain figure of the five - see RETENTION_DAYS.
      */
     public function batchLimits(): BatchLimits
     {
@@ -196,9 +235,12 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
      * Every path is anchored on a version segment, so the base URL is
      * normalised to end in exactly one `/v1beta` however it was typed.
      *
-     * `v1beta` and not `v1`: the Batch API and explicit caching exist only
-     * there, and a base URL pointing at `/v1` would answer 404 for half of what
-     * this adapter does.
+     * `v1beta` and not `v1`, even though Google's SDKs switched their default
+     * to `v1` in November 2026: every REST example in the guides - batch,
+     * long decode, grounding - is written against `v1beta`, explicit caching
+     * exists only there, and it is the version this adapter's request and
+     * response shapes were checked against. An SDK default is not a reason to
+     * move a raw integration.
      */
     protected function normaliseBaseUrl(string $url): string
     {
@@ -339,34 +381,82 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
 
     /* ----------------------------------------------------------------- chat */
 
+    /**
+     * One page, in as many requests as Google asks for.
+     *
+     * Usually one. The Gemini 4 models cap a single request - 32,768 tokens
+     * on Carbon and Argon over plain non-streaming REST, 65,536 on Neon and
+     * Hydrogen - and when "Max tokens" is set above that cap, a request that
+     * reaches it with budget left ends with finishReason CONTINUATION and a
+     * `continuationToken`. Google calls this long decode. The next request is
+     * the same body again with the token beside it - the same contents, the
+     * same system instruction, the same generationConfig, and never the
+     * partial text appended - and the answer is the text of every hop joined.
+     * A hop spent entirely on thinking returns no text at all, which is
+     * progress and not failure. Google's own SDKs run this loop by default;
+     * over raw REST nothing does unless it is written here, and without it a
+     * long page would be thrown away as an unrecognised stop.
+     */
     public function chat(AiRequest $request): string
     {
         $this->assertConfigured();
 
         $model = self::modelSegment($request->model);
         $path = '/models/' . $model . ':generateContent';
+        $payload = $this->payload($request);
 
-        $res = $this->send('POST', $path, $this->payload($request), $this->chatTimeout());
-        $this->assertOk($res, 'the completion', $this->url($path));
-        $this->assertJson($res, 'the completion');
+        $text = '';
+        $data = [];
+        for ($hop = 1; ; $hop++) {
+            $res = $this->send('POST', $path, $payload, $this->chatTimeout());
+            $what = $hop === 1 ? 'the completion' : 'part ' . $hop . ' of the completion';
+            $this->assertOk($res, $what, $this->url($path));
+            $this->assertJson($res, $what);
 
-        $data = is_array($res->data) ? $res->data : [];
+            $data = is_array($res->data) ? $res->data : [];
 
-        // Free deprecation telemetry: every response may carry the model's own
-        // lifecycle stage and retirement date. Reading it here is cheaper and
-        // far more timely than watching a documentation page.
-        self::noteModelStatus($data, $model);
+            // Free deprecation telemetry: every response may carry the model's
+            // own lifecycle stage and retirement date. Reading it here is
+            // cheaper and far more timely than watching a documentation page.
+            if ($hop === 1) {
+                self::noteModelStatus($data, $model);
+            }
+
+            $token = self::continuationOf($data);
+            if ($token === '') {
+                break;
+            }
+
+            // Kept untrimmed: a hop can stop between two words, and trimming
+            // each piece before joining them is how "the" and "cat" become
+            // "thecat" in the middle of a page.
+            $text .= self::rawText($data);
+
+            if ($hop >= self::MAX_HOPS) {
+                throw HttpException::badRequest(
+                    self::LABEL . ': the answer was still asking to be continued after ' . self::MAX_HOPS
+                    . ' requests, which is more than a whole 1M-token generation needs, so it was stopped and '
+                    . 'nothing was stored. Lower "Max tokens" for this slot and run the page again.'
+                );
+            }
+
+            // The latest token only: each one carries all the progress before
+            // it, which is why the body is otherwise sent exactly as it was.
+            $payload['continuationToken'] = $token;
+        }
 
         // The whole point of this adapter. Gemini answers HTTP 200 to a blocked
         // prompt, to an answer cut off at the output cap and to one stopped for
         // reciting training data, and each of those would otherwise be stored
-        // as a blank or half-written page with nothing to explain it.
-        $why = self::rejection($data);
+        // as a blank or half-written page with nothing to explain it. Only the
+        // last hop can say how the generation ended; the earlier ones all said
+        // CONTINUATION, which is why they reach this point at all.
+        $why = self::rejection($data, $text);
         if ($why !== '') {
             throw HttpException::badRequest(self::LABEL . ': ' . $why);
         }
 
-        return self::readText($data);
+        return trim($text . self::rawText($data));
     }
 
     /* ---------------------------------------------------------------- batch */
@@ -484,10 +574,19 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
         return [];
     }
 
+    /**
+     * The bill, and the one thing about privacy that `store: false` cannot
+     * change: Google keeps the prompt and answer of every grounded request for
+     * 30 days to build the search results, and there is no setting that turns
+     * that off (the "zero data retention" page, checked 2026-11-30). Someone
+     * who chose Gemini because pages are not logged deserves to read that next
+     * to the switch rather than discover it.
+     */
     public function searchNote(): string
     {
         return 'From Gemini 3 on, grounding with Google Search is billed per search query, at $14 per 1,000 '
-            . 'after 5,000 free a month, up to 1,500 a day. It is not available on the free tier.';
+            . 'after 5,000 free a month, up to 1,500 a day. It is not available on the free tier, and Google '
+            . 'keeps the prompt and answer of every searched page for 30 days whatever the logging setting says.';
     }
 
     /* ------------------------------------------------- the wire body, shared */
@@ -508,9 +607,14 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
             'contents' => [
                 ['role' => 'user', 'parts' => [['text' => $request->user]]],
             ],
-            // New paid projects have kept every request in AI Studio's logs
-            // since 2026-10-26 unless told otherwise. Nothing here reads those
-            // logs, so a course is not left on Google's side for 55 days.
+            // Paid projects created on or after 2026-10-26 keep every
+            // generateContent and batchGenerateContent request in AI Studio's
+            // logs unless told otherwise, and the request-level field outranks
+            // the project setting. Nothing here reads those logs, so a course
+            // is not left on Google's side for up to 55 days. It is top-level
+            // in the REST body - the SDKs show it inside their config object,
+            // which is not where the wire puts it. It does not reach the
+            // 30-day copy Google keeps of grounded requests; see searchNote().
             'store' => false,
         ];
 
@@ -529,9 +633,15 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
 
         $config = [];
         if ($request->maxTokens > 0) {
-            // Optional here, unlike Anthropic: omitting it means the model's own
-            // output limit, which is 65,536 tokens across the Gemini 3 family
-            // and more room than a course page needs.
+            // Optional here, unlike Anthropic: omitting it means the model's
+            // own default, which is 65,536 tokens on the Gemini 3 family and on
+            // Gemini 4 Neon and Hydrogen, but 32,768 on Gemini 4 Carbon and
+            // Argon over plain non-streaming REST - either is more room than a
+            // course page needs. Thinking is spent from the same budget. A
+            // value above the per-request cap turns on long decode, which
+            // chat() follows hop by hop; Google's long-decode guide also says a
+            // value between 32,768 and 65,536 on Carbon or Argon is refused
+            // with a 400, so that refusal arrives in Google's own words.
             $config['maxOutputTokens'] = $request->maxTokens;
         }
         if ($config !== []) {
@@ -547,14 +657,19 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
         }
 
         // Four things are deliberately absent. `temperature` and the other
-        // sampling parameters were deprecated on 2026-07-21: ignored today and
-        // to become a 400, so the slider does not apply to Gemini.
-        // `candidateCount` is unsupported on every Gemini 3 model.
-        // `safetySettings` are off by default on 2.5 and 3, so sending them can
-        // only make the filters stricter than they already are.
-        // `thinkingConfig` is spelled thinkingLevel on 3 and thinkingBudget on
-        // 2.5, each an error on the other generation, and the per-model default
-        // is the right setting for prose.
+        // sampling parameters were deprecated on 2026-07-21: Gemini 3.6 and
+        // newer and every Gemini 4 model ignore them with a deprecation
+        // warning header, Google says they become a 400 in a future release,
+        // and an out-of-range value is a 400 on Gemini 4 already - so the
+        // slider does not apply to Gemini. `candidateCount` is unsupported on
+        // Gemini 3 and 4. `safetySettings` default to off on 2.5 and later, so
+        // sending them can only make the filters stricter than they already
+        // are. `thinkingConfig` differs per generation in ways that are each
+        // an error somewhere: `thinkingLevel` is rejected by 2.5, `minimal`
+        // is rejected by Gemini 4 and 3.8 Flash, and `thinkingBudget` beside
+        // a level is a 400 on Gemini 4. The per-model default - medium on
+        // Carbon, Argon and 3.8 Flash, high on Neon and Hydrogen - is the
+        // right setting for prose and the one setting that is never refused.
 
         return $payload;
     }
@@ -590,6 +705,9 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
     private static function batchAccepts(string $model): bool
     {
         $model = strtolower(trim($model));
+        if (preg_match(self::NOT_TEXT, $model) === 1) {
+            return false;
+        }
         foreach (self::BATCH_MODELS as $allowed) {
             if ($model === $allowed || str_starts_with($model, $allowed . '-')) {
                 return true;
@@ -624,11 +742,21 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
      * rather than rejected, because the union grows with each release.
      *
      * Only the first candidate is read, which is not a guess: `candidateCount`
-     * is unsupported on every Gemini 3 model, so there is exactly one.
+     * is unsupported on Gemini 3 and 4, so there is exactly one.
      *
      * @param array<string,mixed> $response
      */
     public static function readText(array $response): string
+    {
+        return trim(self::rawText($response));
+    }
+
+    /**
+     * The same text, untrimmed, for joining long-decode hops.
+     *
+     * @param array<string,mixed> $response
+     */
+    private static function rawText(array $response): string
     {
         $parts = $response['candidates'][0]['content']['parts'] ?? null;
         if (!is_array($parts)) {
@@ -642,7 +770,31 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
             }
             $out[] = $part['text'];
         }
-        return trim(implode('', $out));
+        return implode('', $out);
+    }
+
+    /**
+     * The token to continue with, or '' when this response is the last.
+     *
+     * Both halves are required. MAX_TOKENS carries a token too - it is how a
+     * caller would resume with a higher limit - but that is a decision about
+     * money for the person who set the limit, not something to do silently,
+     * so only CONTINUATION is followed. A CONTINUATION that arrives without a
+     * token cannot be followed either, and falls through to rejection().
+     *
+     * @param array<string,mixed> $response
+     */
+    private static function continuationOf(array $response): string
+    {
+        $candidate = $response['candidates'][0] ?? null;
+        if (!is_array($candidate)) {
+            return '';
+        }
+        if (strtoupper(trim((string)($candidate['finishReason'] ?? ''))) !== 'CONTINUATION') {
+            return '';
+        }
+        $token = $candidate['continuationToken'] ?? '';
+        return is_string($token) ? trim($token) : '';
     }
 
     /**
@@ -663,9 +815,13 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
      * discarded on purpose; half a page stored as though it were whole is the
      * failure this adapter exists to prevent.
      *
+     * `$prior` is the text earlier long-decode hops already delivered. It only
+     * matters to the "no text at all" check: the last hop of a long generation
+     * can legitimately finish with little or nothing of its own.
+     *
      * @param array<string,mixed> $response
      */
-    public static function rejection(array $response): string
+    public static function rejection(array $response, string $prior = ''): string
     {
         $candidates = $response['candidates'] ?? null;
 
@@ -684,25 +840,41 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
 
         $candidate = is_array($candidates[0] ?? null) ? $candidates[0] : [];
         $finish = strtoupper(trim((string)($candidate['finishReason'] ?? '')));
-        $text = self::readText($response);
+        $text = trim($prior . self::rawText($response));
+
+        // Google's own sentence about why it stopped. Populated only alongside
+        // a finishReason, and the most specific thing available for the rarer
+        // reasons, so it is carried into every message below.
+        $said = trim((string)($candidate['finishMessage'] ?? ''));
+        $said = $said !== '' ? ' Google said: "' . mb_substr($said, 0, 300) . '".' : '';
 
         if ($finish !== '' && $finish !== 'STOP' && $finish !== 'STOP_SEQUENCE') {
             return match ($finish) {
                 'MAX_TOKENS' => 'the answer ran into the output limit (finishReason=MAX_TOKENS), so the page '
                     . 'would have been stored cut off mid-sentence. Raise "Max tokens" for this slot, or set it '
-                    . 'to 0 to use the model\'s own ceiling of 65,536 tokens. Thinking tokens are spent from the '
-                    . 'same budget, which is how a low limit produces no text whatsoever.',
+                    . 'to 0 to use the model\'s own default (65,536 tokens on most models, 32,768 on Gemini 4 '
+                    . 'Carbon and Argon). Thinking tokens are spent from the same budget, which is how a low limit '
+                    . 'produces no text whatsoever; Google advises at least 32,768 on Gemini 4.' . $said,
+                'CONTINUATION' => 'the model reached the single-request output cap with budget left and asked to '
+                    . 'be continued (finishReason=CONTINUATION), but this answer could not be continued - a queued '
+                    . 'request has no way to send the continuation back, and a live one needs the token that came '
+                    . 'with it. Nothing was stored. For queued pages, keep "Max tokens" at or below the model\'s '
+                    . 'per-request cap (32,768 on Gemini 4 Carbon and Argon, 65,536 otherwise), or write the page '
+                    . 'live.' . $said,
                 'RECITATION' => 'the model stopped because the answer was reproducing its training data too '
                     . 'closely (finishReason=RECITATION). This is a common outcome for long-form educational '
                     . 'writing rather than a sign of anything wrong: reword the page brief so it asks for the '
-                    . 'material in your own framing, or split the page into smaller sections and run it again.',
+                    . 'material in your own framing, or split the page into smaller sections and run it again.'
+                    . $said,
                 'SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'IMAGE_SAFETY', 'SPII' =>
                     'the answer was withheld by the safety filters (finishReason=' . $finish . '). Blocked '
                     . 'content is never returned, so there is nothing to salvage from this response; the '
-                    . 'per-category ratings are in candidates[0].safetyRatings.',
+                    . 'per-category ratings are in candidates[0].safetyRatings.' . $said,
+                'LANGUAGE' => 'the model stopped because the request is in a language it does not support '
+                    . '(finishReason=LANGUAGE). Check the course language in the profile.' . $said,
                 default => 'the model stopped for a reason CourseForge does not recognise (finishReason='
                     . $finish . '). Anything other than STOP means the page is incomplete, so it was not '
-                    . 'stored. Raw reply: ' . self::snippetOf($response),
+                    . 'stored.' . $said . ' Raw reply: ' . self::snippetOf($response),
             };
         }
 
@@ -718,9 +890,17 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
      * Google's own words about a failed call, kept whole.
      *
      * Static, and shared with the batch driver, so that the two never describe
-     * the same 401 differently. The summary line ahead of the raw body is a
-     * convenience; the raw body is the evidence, and it is what the migration
+     * the same 401 differently. The summary line ahead of the envelope is a
+     * convenience; the envelope is the evidence, and it is what the migration
      * warning at the top of this file asks the operator to read.
+     *
+     * The envelope, and not the body it came in. The base URL is typed by a
+     * person, and quoting whatever answered at that address back to them -
+     * an intranet page, a cloud metadata service - would make the account form
+     * a way of reading things this server can reach and they cannot. That is
+     * the rule HttpResult::errorMessage() keeps for every other provider. So
+     * Google's `error` object is re-encoded whole, every code, status, reason
+     * and detail in it, and anything that is not one is described, not shown.
      *
      * The key is passed in only to be removed: the legacy `?key=` form of this
      * API still routes, so a URL echoed back inside an error body is a real
@@ -757,11 +937,17 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
             . ($reasons !== '' ? ', reason ' . $reasons : '')
             . ')' . $where . '.';
 
+        $evidence = $error !== []
+            ? ' Google\'s reply, word for word: ' . self::redact(Text::snippet(
+                (string)(json_encode(['error' => $error], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: ''),
+                700
+            ), $apiKey)
+            : ' ' . self::redact($res->errorMessage(300), $apiKey);
+
         return $head
             . ($message !== '' ? ' ' . self::redact(mb_substr($message, 0, 400), $apiKey) : '')
             . self::migrationNote($res->status, $apiKey)
-            . ' Google\'s reply, word for word: '
-            . self::redact(Text::snippet($res->raw !== '' ? $res->raw : $res->error, 700), $apiKey);
+            . $evidence;
     }
 
     /* ------------------------------------------------------------ internals */

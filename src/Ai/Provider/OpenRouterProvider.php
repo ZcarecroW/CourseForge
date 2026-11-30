@@ -37,19 +37,23 @@ use Throwable;
  * queued page fails in exactly the same shapes as a live one.
  *
  * The second: the catalogue contains real model slugs ending in `:batch` -
- * sixty-one of them - which collides head-on with CourseForge's own convention
- * that a `:batch` suffix means "send this through the queue". The two readings
- * happen to agree, because the discount comes from using the Batch API and not
- * from the suffix, so this adapter removes the ambiguity rather than resolving
- * it case by case: routing variants never enter the model picker, a slug is
- * split on its last colon, and what goes upstream is always the plain one. The
- * `:batch` twins are kept for one purpose, which is reading what the queue
- * actually costs rather than assuming it is half.
+ * ninety-six of them on 2026-11-30 - which collides head-on with CourseForge's
+ * own convention that a `:batch` suffix means "send this through the queue".
+ * The two readings happen to agree: `:batch` is a documented catalogue variant
+ * that describes the queue's price, and the Batch API takes the plain slug and
+ * resolves the `:batch` entry itself. So this adapter removes the ambiguity
+ * rather than resolving it case by case: variants never enter the model
+ * picker, a slug is split on its last colon, and what goes upstream is always
+ * the plain one. The `:batch` twins are kept for two purposes - reading what
+ * the queue actually costs rather than assuming it is half, and knowing which
+ * models the queue takes at all, since one without a twin is answered 400.
  *
- * The third: the batch queue is not OpenAI's. It lives under /api/beta, takes
- * its requests inline, hands the results back inside the status response and
- * has no documented way to be cancelled. All of that is in
- * OpenRouterInlineBatch, and the inherited file-upload lane is replaced whole.
+ * The third: the batch queue is not OpenAI's. It has lived at /api/v1/batches
+ * in the published API since 2026-09-25 (it began as an undocumented beta under
+ * /api/beta), takes its requests inline, hands the results back inside the
+ * status response, cannot search the web and has no way to be cancelled - only
+ * deleted once it has finished. All of that is in OpenRouterInlineBatch, and
+ * the inherited file-upload lane is replaced whole.
  */
 final class OpenRouterProvider extends OpenAiCompatibleProvider implements SearchCapable
 {
@@ -62,8 +66,13 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
         'label' => 'OpenRouter',
         'batch' => true,
         'window' => '24h',
-        'models_quirk' => 'Public (no auth), ~416 models, pricing as strings in USD per single token, '
-            . 'and eight routing-variant suffixes that are not separate models.',
+        // `max_tokens` is marked deprecated in the chat schema in favour of
+        // this one; both still set the same budget, and the queue's cost
+        // estimate reads either.
+        'max_tokens_field' => 'max_completion_tokens',
+        'models_quirk' => 'Public (no auth), about 475 text-output models by default, pricing as strings in USD '
+            . 'per single token (-1 on the routers), :free and :batch catalogue variants listed as entries of '
+            . 'their own, and routing suffixes that are not listed at all.',
         'docs' => 'https://openrouter.ai/docs',
         'hint' => 'One key for every vendor OpenRouter fronts. Model ids carry the vendor prefix, '
             . 'as in anthropic/claude-opus-5.',
@@ -71,35 +80,48 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
     ];
 
     /**
-     * Suffixes that mean "route this differently" rather than naming a model.
+     * Suffixes that are not a model of their own.
      *
-     * Seven are documented - :free, :extended, :exacto, :thinking, :online,
-     * :nitro, :floor - and `:batch` is not, which is the reason it is read as a
-     * pricing representation rather than as a routing modifier. None of them
-     * belongs in a picker: each is a variant of an entry that is already in the
-     * list, and a dropdown offering eight spellings of one model is worse than
-     * one offering the model. They stay reachable by typing one into the model
-     * box, which is the only way to ask for :free deliberately.
+     * OpenRouter documents two kinds. Catalogue variants are entries in the
+     * model list with their own price and endpoints: `:free`, `:batch`, and the
+     * deprecated `:thinking` and `:extended`. Routing variants are accepted on
+     * any model and listed nowhere: `:nitro`, `:floor`, `:exacto`, and the
+     * deprecated `:online`. None of them belongs in a picker: each is a variant
+     * of an entry that is already in the list, and a dropdown offering eight
+     * spellings of one model is worse than one offering the model. They stay
+     * reachable by typing one into the model box, which is the only way to ask
+     * for :free deliberately.
      */
     private const ROUTING_VARIANTS = [
         'batch', 'free', 'nitro', 'floor', 'online', 'thinking', 'extended', 'exacto',
     ];
 
+    /** What a model's `endpoints` list says when it can be asked live. */
+    private const CHAT_ENDPOINT = '/api/v1/chat/completions';
+
     /**
-     * Neither bound is published for the beta queue, and the only evidence that
-     * a ceiling exists at all is a typed `payload_too_large` error. So these are
-     * a deliberate guess rather than a limit: the research recommends chunking
-     * at five to ten thousand requests, and the byte figure is about this
-     * process rather than about OpenRouter - the whole submission is built as
-     * one PHP array and encoded in a single pass, so a body measured in
-     * hundreds of megabytes would exhaust the memory limit long before it
-     * reached the wire. A chunk refused anyway is halved once and resent.
+     * The queue publishes one bound - 200 MB of request body - and says the
+     * request cap follows the upstream providers, differs between accounts and
+     * is only ever stated in the 413 that enforces it. So these are a
+     * deliberate guess rather than a limit, and both sit well inside what is
+     * documented: the byte figure is about this process rather than about
+     * OpenRouter - the whole submission is built as one PHP array and encoded
+     * in a single pass, so a body near the 200 MB ceiling would exhaust the
+     * memory limit long before it reached the wire. A chunk refused anyway is
+     * halved once and resent.
      */
     private const BATCH_REQUESTS = 10000;
     private const BATCH_BYTES = 64 * BatchLimits::MEGABYTE;
 
-    /** Results are held as JSONL in cloud storage and deleted 30 days after creation. */
+    /**
+     * Stored requests and results are deleted 30 days after each is written,
+     * or sooner when the batch is deleted - which releaseBatch() now does once
+     * the answers are home.
+     */
     private const RETENTION_DAYS = 30;
+
+    /** The one queue object, so a poll that reads a finished batch can hand it to the fetch that follows. */
+    private ?OpenRouterInlineBatch $queue = null;
 
     /** @var array<string,array<string,mixed>>|null the annotated catalogue, built as a side effect of models() */
     private ?array $catalogue = null;
@@ -148,10 +170,12 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
      * The capability probe is answered without asking anybody.
      *
      * Probe looks for an OpenAI-shaped queue at {base}/batches and an upload
-     * lane at {base}/files, and OpenRouter has neither: its queue is at
-     * /api/beta and it accepts no files at all, by design. Running the generic
-     * probe would store "no queue" against an account whose queue works, and a
-     * badge that is wrong is worse than a badge that was never earned.
+     * lane for it at {base}/files, and OpenRouter's is neither: its queue takes
+     * the requests inline and has no use for an uploaded file, and its /files
+     * route is a workspace store for documents, not a batch input lane. Running
+     * the generic probe would judge an account against a shape it was never
+     * going to have, and a badge that is wrong is worse than a badge that was
+     * never earned.
      *
      * @return array{at:int,result:string,codes:array<string,int>,window:string,probe_ver:int,reason:string}
      */
@@ -163,7 +187,7 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
             'codes' => ['models' => 0, 'batches' => 0, 'files' => 0, 'create' => 0],
             'window' => '24h',
             'probe_ver' => Probe::VERSION,
-            'reason' => 'OpenRouter has its own inline batch queue at /api/beta/batches, which needs no probing '
+            'reason' => 'OpenRouter has its own inline batch queue at /api/v1/batches, which needs no probing '
                 . 'and has no file upload lane to look for.',
         ];
     }
@@ -227,14 +251,20 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
     }
 
     /**
-     * The picker: plain slugs only.
+     * The picker: plain slugs that can be asked live.
      *
-     * Every routing variant is left out, `:batch` included. That one matters
-     * beyond tidiness - `anthropic/claude-opus-5:batch` is simultaneously a
-     * real OpenRouter slug and CourseForge's own way of writing "queue this
-     * model", and a picker that offers it invites the user to store a string
-     * whose meaning depends on who reads it. The queue is turned on by the
-     * toggle beside the field, and the plain slug is what goes up either way.
+     * Every variant is left out, `:batch` included. That one matters beyond
+     * tidiness - `anthropic/claude-opus-5:batch` is simultaneously a real
+     * OpenRouter slug and CourseForge's own way of writing "queue this model",
+     * and a picker that offers it invites the user to store a string whose
+     * meaning depends on who reads it. The queue is turned on by the toggle
+     * beside the field, and the plain slug is what goes up either way.
+     *
+     * An entry whose `endpoints` list leaves out chat completions is left out
+     * too. Today that is exactly the `:batch` entries, which list only
+     * /api/v1/batches - but it is the field that says so, and a model that is
+     * only ever served through some other route would otherwise be offered for
+     * a page it cannot write.
      *
      * @param array<int,mixed> $rows
      * @return string[]
@@ -245,7 +275,7 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
 
         $picker = [];
         foreach ($this->catalogue as $id => $info) {
-            if ($info['variant'] === '') {
+            if ($info['variant'] === '' && $info['chat'] === true) {
                 $picker[] = $id;
             }
         }
@@ -259,13 +289,13 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
     }
 
     /**
-     * The models the catalogue itself shows batch-tier pricing for.
+     * The models the queue takes: the ones with a `:batch` twin.
      *
-     * There is no capability field to ask, and the batch endpoint is not
-     * documented to refuse anything, so this is evidence rather than a rule: a
-     * model with a `:batch` twin is certainly priced for the queue, and one
-     * without may still be accepted by it. The interface treats a missing entry
-     * as a warning rather than a block, which is the right weight for it.
+     * The twin is the documented test - "a model with no batch variant returns
+     * 400" - so this is no longer only evidence about pricing. The interface
+     * still treats a missing entry as a warning rather than a block, and
+     * submitBatch() refuses such a model before the queue does, with a sentence
+     * that says why.
      *
      * @return string[]
      */
@@ -289,9 +319,11 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
      * prices as floats in USD per single token, the context window, the output
      * cap, and - on a plain slug whose `:batch` twin exists - what the same
      * work costs through the queue. That last pair is read rather than
-     * calculated, on purpose. The discount is usually exactly half, and
-     * `minimax/minimax-m3:batch` is priced at the full rate with the context
-     * window halved, so a hardcoded 0.5 would quietly misprice a course.
+     * calculated, on purpose. The discount is usually exactly half, but on
+     * 2026-11-30 a fifth of the twins were priced otherwise - from a seventh of
+     * the live rate to slightly above it - and a twin can carry a different
+     * context window as well, so a hardcoded 0.5 would quietly misprice a
+     * course.
      *
      * `expires` is the other reason this is worth keeping: a non-null
      * expiration_date means the model is scheduled for removal, which is free
@@ -400,12 +432,14 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
     /**
      * One error envelope as a single line, for a person to read.
      *
-     * `metadata.error_type` goes in front of the message because it is the
-     * stable half: OpenRouter's typed vocabulary - context_length_exceeded,
+     * `error_type` goes in front of the message because it is the stable
+     * half: OpenRouter's typed vocabulary - context_length_exceeded,
      * provider_overloaded, payload_too_large - survives across the three API
      * skins it serves, while the status code and the upstream's own wording do
-     * not. `provider_code` names the vendor behind the failure where there is
-     * one, and is omitted on a 500, where the message is masked anyway.
+     * not. Chat Completions carries it in `metadata`; a batch result row
+     * carries it beside the message. `provider_code` names the vendor behind
+     * the failure where there is one, and is omitted on a 500, where the
+     * message is masked anyway.
      */
     public static function failureText(mixed $envelope): string
     {
@@ -418,7 +452,7 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
 
         $message = trim((string)($envelope['message'] ?? ''));
         $type = trim((string)(
-            $envelope['metadata']['error_type'] ?? $envelope['type'] ?? $envelope['code'] ?? ''
+            $envelope['metadata']['error_type'] ?? $envelope['error_type'] ?? $envelope['type'] ?? $envelope['code'] ?? ''
         ));
         $provider = trim((string)($envelope['metadata']['provider_code'] ?? ''));
 
@@ -485,13 +519,12 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
     /**
      * There is no cancel route to offer.
      *
-     * A POST to /api/beta/batches/{id}/cancel answers 401 where a path that
-     * genuinely does not exist answers with an HTML 404, so something is
-     * probably there - but its verb, its body and its semantics are unpublished
-     * and untested, and a button that might do nothing is worse than no button.
-     * CourseForge is built on the assumption that an OpenRouter batch runs to
-     * completion or to its 24 hour expiry, and the run panel hides the control
-     * because of this answer.
+     * The documentation says so in as many words - "there is no cancel
+     * endpoint yet" - and lists cancelling under what the queue does not
+     * support, with "wait for the batch to finish, then delete it" as the
+     * alternative. CourseForge is built on the assumption that an OpenRouter
+     * batch runs to completion or to its provider's expiry, and the run panel
+     * hides the control because of this answer.
      */
     public function canCancel(): bool
     {
@@ -505,51 +538,52 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
     }
 
     /**
-     * Nothing to release. The requests went up inside the create body and the
-     * answers come back inside the status response, so OpenRouter is holding no
-     * file of ours to delete - and the JSONL it keeps on its own side goes on
-     * its own schedule, thirty days after creation, with no route offered to do
-     * it sooner.
+     * Deletes the finished batches behind a run, once their answers are home.
+     *
+     * The requests went up inside the create body and the answers came back
+     * inside the status response, so no file of ours was ever uploaded - but
+     * OpenRouter keeps both on its side for thirty days, and a course is the
+     * kind of text an operator may not want held anywhere for a month. The
+     * batch driver only calls this after every answer has been written and
+     * every unanswered page settled, which is the one moment a delete loses
+     * nothing. Billing and usage records survive it; the batch itself does not.
      */
     public function releaseBatch(BatchHandle $handle): void
     {
+        $this->assertConfigured();
+        $this->queue()->release($handle);
     }
 
     /* ------------------------------------------- what the batch driver needs */
 
     /*
-     * The queue is at /api/beta rather than under the account's /api/v1 base
-     * URL, so the driver cannot reach it through batchUrl() and batchRequest()
-     * the way the file lane does. These three are its whole view of this
-     * provider, alongside batchBody(), batchText(), batchLimits() and label(),
-     * which it inherits unchanged.
+     * The queue lives under the account's own /api/v1 base URL, but it is not
+     * the file lane's shape and it needs a longer timeout than batchRequest()
+     * gives, because one GET can carry a whole course. These two are its whole
+     * view of this provider, alongside batchBody(), batchText(), batchLimits()
+     * and label().
      */
 
-    /**
-     * The batch queue sits beside /v1 rather than inside it: an account's base
-     * URL ends at /api/v1 and the batches live at /api/beta. A base URL saved
-     * without the version segment still lands in the right place.
-     */
-    public function betaUrl(string $path): string
+    /** An address on the batch queue, which sits directly under the base URL: {base}/batches. */
+    public function queueUrl(string $path): string
     {
-        $root = (string)preg_replace('#/v1/?$#i', '', $this->baseUrl);
-
-        return $root . '/beta/' . ltrim($path, '/');
+        return $this->url($path);
     }
 
     /**
-     * One call against the beta queue, with the result handed back untouched.
+     * One call against the queue, with the result handed back untouched.
      *
      * Which statuses matter is a question about that endpoint - a 413 is a
-     * chunk to halve rather than an error to raise, and a body that is not JSON
-     * means the route moved - and the driver is what knows the answers. The
-     * timeout is chosen here rather than passed in: `$long` is the two calls
-     * that carry a whole course, submit and fetch, against a poll that carries
-     * a dozen fields.
+     * chunk to halve rather than an error to raise, a 409 on the results route
+     * means "not yet" - and the driver is what knows the answers. The timeout
+     * is chosen here rather than passed in: `$long` is every call that can
+     * carry a whole course, which is the submission and any read of a batch
+     * that may have finished, since a finished batch answers with every result
+     * inline.
      *
      * @param array<string,mixed>|null $payload
      */
-    public function betaRequest(string $method, string $url, ?array $payload = null, bool $long = false): HttpResult
+    public function queueRequest(string $method, string $url, ?array $payload = null, bool $long = false): HttpResult
     {
         $this->assertConfigured();
 
@@ -585,10 +619,22 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
         // OpenRouter knows, because `anthropic/claude-opus-5:batch` means
         // something to CourseForge and nothing to the endpoint. A plugin is a
         // field, which cannot collide with any of that.
+        //
+        // Both are deprecated in favour of the `openrouter:web_search` server
+        // tool, which lets the model decide how often to search. The plugin is
+        // kept for now on purpose: it runs in front of any model, while a tool
+        // only helps a model that can call tools, and the server tools are
+        // still marked beta. The move is a change of this one block.
+        //
+        // The page's cap is `max_uses` - how many searches - and never
+        // `max_results`, which is how many results one search returns. The
+        // plugin searches once on its own engine, where the cap has nothing to
+        // limit, and hands the cap to the models that search natively, which is
+        // where an uncapped page could otherwise search as often as it liked.
         if ($request->research) {
             $plugin = ['id' => 'web'];
             if ($request->maxSearches > 0) {
-                $plugin['max_results'] = $request->maxSearches;
+                $plugin['max_uses'] = $request->maxSearches;
             }
             $payload['plugins'] = [$plugin];
         }
@@ -614,6 +660,44 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
         return $payload;
     }
 
+    /**
+     * One queued line: the live body, minus what the queue refuses.
+     *
+     * Two differences, both documented and both about the queue rather than
+     * the model. OpenRouter's own web search - the plugin, the `:online`
+     * suffix, `web_search_options` - is listed among what a batch does not
+     * support, and a line that asks for it fails the whole batch rather than
+     * that one page. So a queued page is written from what the model knows,
+     * which is what searchNote() tells the person before they switch research
+     * on. And Claude's cache markers ask for the one-hour lifetime, because the
+     * lines of a batch are answered concurrently over an hour or more and
+     * OpenRouter's own advice for a shared prefix in a batch is exactly that;
+     * the five-minute default would be cold for most of the run. Only Claude
+     * takes the field - Gemini's and Qwen's caches keep their own lifetimes.
+     *
+     * @return array<string,mixed>
+     */
+    public function batchBody(AiRequest $request): array
+    {
+        $body = parent::batchBody($request);
+        unset($body['plugins'], $body['web_search_options']);
+
+        if (self::vendorOf((string)($body['model'] ?? '')) === 'anthropic') {
+            foreach ($body['messages'] ?? [] as $i => $message) {
+                if (!is_array($message['content'] ?? null)) {
+                    continue;
+                }
+                foreach ($message['content'] as $j => $part) {
+                    if (is_array($part) && isset($part['cache_control'])) {
+                        $body['messages'][$i]['content'][$j]['cache_control']['ttl'] = '1h';
+                    }
+                }
+            }
+        }
+
+        return $body;
+    }
+
     /* ------------------------------------------------------- SearchCapable */
 
     public function supportsSearch(): bool
@@ -634,8 +718,10 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
 
     public function searchNote(): string
     {
-        return 'OpenRouter bills its web plugin per result returned, on top of the model\'s own '
-            . 'tokens, and the charge appears in the usage a queued run already reports.';
+        return 'OpenRouter bills each search on top of the model\'s tokens: $0.007 per search on its own '
+            . 'engine (up to 10 results), or the upstream\'s own price where the model searches natively. '
+            . 'Its batch queue cannot search, so pages generated through the queue are written from what '
+            . 'the model knows - generate them live to have them researched.';
     }
 
     /**
@@ -659,6 +745,24 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
         }
     }
 
+    /** Whether this upstream caches only, or best, behind an explicit `cache_control` marker. */
+    private static function wantsCacheMarkers(string $slug): bool
+    {
+        return in_array(self::vendorOf($slug), ['anthropic', 'google', 'qwen'], true);
+    }
+
+    /**
+     * The vendor half of a slug, lower-cased.
+     *
+     * A rolling alias such as `~anthropic/claude-sonnet-latest` carries a
+     * tilde in front of the vendor, and it routes to the same upstream as the
+     * pinned slug it points at, so it needs the same cache markers.
+     */
+    private static function vendorOf(string $slug): string
+    {
+        return strtolower(ltrim((string)strstr(trim($slug), '/', true), '~'));
+    }
+
     /**
      * The slug OpenRouter is actually asked for.
      *
@@ -668,15 +772,9 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
      * `:nitro` sorts by throughput and can bill at a priority rate, so
      * stripping one would silently change what the user asked for. `:batch` is
      * the ambiguous one, and both of its readings end in the same place - the
-     * plain slug, submitted to the Batch API.
+     * plain slug, submitted to the Batch API, which resolves the `:batch`
+     * entry itself.
      */
-    /** Whether this upstream caches only, or best, behind an explicit `cache_control` marker. */
-    private static function wantsCacheMarkers(string $slug): bool
-    {
-        $vendor = strtolower((string)strstr($slug, '/', true));
-        return in_array($vendor, ['anthropic', 'google', 'qwen'], true);
-    }
-
     private static function plainSlug(string $model): string
     {
         $model = trim($model);
@@ -721,10 +819,14 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
             }
 
             $variant = self::variantOf($id);
+            // A row with no `endpoints` list is read as live-capable, which is
+            // what every row was before the field existed.
+            $routes = $row['endpoints'] ?? null;
             $entries[$id] = [
                 'id' => $id,
                 'base' => $variant !== '' ? substr($id, 0, -(strlen($variant) + 1)) : $id,
                 'variant' => $variant,
+                'chat' => !is_array($routes) || in_array(self::CHAT_ENDPOINT, $routes, true),
                 'name' => trim((string)($row['name'] ?? $id)),
                 'context' => (int)($row['context_length'] ?? 0),
                 'max_output' => (int)($row['top_provider']['max_completion_tokens'] ?? 0),
@@ -821,14 +923,21 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
     }
 
     /**
-     * Refuses a slug the catalogue has never heard of, before it costs a day.
+     * Refuses a model the queue would refuse, with a sentence that says why.
      *
-     * `model` is optional in the batch schema, which means a mistyped id is not
-     * an error at all: the account default answers instead, and the first sign
-     * of it is a course written by the wrong model twenty-four hours later.
-     * Checking is free - the catalogue needs no key and no credit - so it is
-     * done on every submission. Only the queue is guarded this way; a live
-     * request comes back in seconds and shows the same mistake immediately.
+     * The queue answers 400 to a model it does not know and to one it knows
+     * but has no batch variant of, and it says so only after the whole course
+     * has been planned and encoded. The catalogue answers both questions for
+     * nothing - it needs no key and no credit - so it is asked first, on every
+     * submission. A model counts as queueable when its `:batch` twin is listed,
+     * whether or not the plain slug is: three twins on 2026-11-30 stood alone,
+     * with their live model already gone from the list.
+     *
+     * Only a catalogue that lists some twins at all is trusted to refuse for a
+     * missing one: a list that comes back without any would mean the shape had
+     * changed, not that the queue had closed. Only the queue is guarded this
+     * way; a live request comes back in seconds and shows the same mistake
+     * immediately.
      */
     private function assertQueueModel(string $model): void
     {
@@ -841,21 +950,37 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
             return;
         }
 
-        foreach (array_keys($catalogue) as $id) {
+        $known = false;
+        $anyTwin = false;
+        foreach ($catalogue as $id => $info) {
+            if (($info['variant'] ?? '') === 'batch') {
+                $anyTwin = true;
+                if (strcasecmp((string)($info['base'] ?? ''), $model) === 0) {
+                    return;
+                }
+            }
             if (strcasecmp((string)$id, $model) === 0) {
-                return;
+                $known = true;
             }
         }
 
-        throw HttpException::unprocessable(
-            'OpenRouter has no model called "' . $model . '". The batch API treats the model as optional, so a '
-            . 'mistyped id is not refused - it is answered by the account default a day later. Fetch the model '
-            . 'list and pick the id from it.'
-        );
+        if (!$known) {
+            throw HttpException::unprocessable(
+                'OpenRouter has no model called "' . $model . '", so its batch queue would refuse the run. Fetch '
+                . 'the model list and pick the id from it.'
+            );
+        }
+        if ($anyTwin) {
+            throw HttpException::unprocessable(
+                'OpenRouter cannot queue "' . $model . '": only models with a batch variant go through its batch '
+                . 'queue, and this one has none. Pick a model from openrouter.ai/models?variant=batch, or generate '
+                . 'these pages live.'
+            );
+        }
     }
 
     private function queue(): OpenRouterInlineBatch
     {
-        return new OpenRouterInlineBatch($this);
+        return $this->queue ??= new OpenRouterInlineBatch($this);
     }
 }

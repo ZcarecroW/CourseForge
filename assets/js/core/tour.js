@@ -12,7 +12,8 @@
  * middle of the window instead, so nothing ever blocks the tour.
  */
 import { reactive, computed } from 'vue';
-import { state, isAdmin } from '@/core/store.js';
+import { state, isAdmin, unsavedWork } from '@/core/store.js';
+import { toast } from '@/core/toast.js';
 
 export const tour = reactive({
   active: false,
@@ -23,6 +24,55 @@ export const tour = reactive({
 
 export const currentStep = computed(() => tour.steps[tour.index] ?? null);
 export const stepCount = computed(() => tour.steps.length);
+
+/* ---------------------------------------------------------------- chapters */
+
+/**
+ * The chapters the steps fall into, in the order they are met. The card
+ * shows the chapter a step belongs to and draws the progress as one segment
+ * per chapter, which reads better than "step 23 of 37" alone - and a segment
+ * is a place to jump to.
+ */
+const CHAPTERS = [
+  { key: 'welcome', label: 'Welcome', icon: 'compass', ids: ['welcome'] },
+  { key: 'workspace', label: 'Workspace', icon: 'layers', ids: ['nav', 'courses'] },
+  { key: 'course', label: 'A course', icon: 'graduation-cap', prefix: 'course-' },
+  { key: 'profiles', label: 'Tags and profiles', icon: 'sliders', ids: ['tags', 'profiles'], prefix: 'profile-' },
+  { key: 'wikis', label: 'Wikis and AI clients', icon: 'plug', ids: ['bookstackdev', 'connect'] },
+  { key: 'you', label: 'You', icon: 'user-circle', ids: ['theme', 'account', 'tour-button'] },
+  { key: 'accounts', label: 'Accounts', icon: 'users', ids: ['admin-nav'], prefix: 'users-' },
+  { key: 'settings', label: 'Settings', icon: 'cog', prefix: 'settings' },
+  { key: 'prompts', label: 'Prompts and updates', icon: 'sparkles', ids: ['prompts', 'updates'] },
+  { key: 'security', label: 'Security', icon: 'shield', prefix: 'security' },
+  { key: 'finish', label: 'Done', icon: 'flag', ids: ['finish'] },
+];
+
+function chapterOf(id) {
+  return CHAPTERS.find((c) => c.ids?.includes(id) || (c.prefix && id.startsWith(c.prefix)))
+    ?? CHAPTERS[1];
+}
+
+/**
+ * The chapters of the tour as it was built for this account, each with the
+ * index of its first step and how many steps it has. Only chapters that have a
+ * step survive, so a user never sees the administrator's.
+ */
+export const tourChapters = computed(() => {
+  const list = [];
+  tour.steps.forEach((step, index) => {
+    const chapter = chapterOf(step.id);
+    const last = list[list.length - 1];
+    if (last && last.key === chapter.key) last.count += 1;
+    else list.push({ key: chapter.key, label: chapter.label, icon: chapter.icon, start: index, count: 1 });
+  });
+  return list;
+});
+
+/** The chapter the current step belongs to. */
+export const currentChapter = computed(() => {
+  const i = tour.index;
+  return tourChapters.value.find((c) => i >= c.start && i < c.start + c.count) ?? null;
+});
 
 /* ------------------------------------------------------------ the shared part */
 
@@ -39,7 +89,7 @@ const WELCOME = (admin) => ({
 
 const WORKSPACE = [
   {
-    id: 'nav', view: 'projects', target: '[data-tour="nav-workspace"]',
+    id: 'nav', sidebar: true, view: 'projects', target: '[data-tour="nav-workspace"]',
     title: 'The workspace',
     body: [
       'Five screens hold everything you write: Courses, Tags, Profiles, BookStackDev and Connect. The counts beside them are live.',
@@ -191,17 +241,17 @@ const WORKSPACE = [
     ],
   },
   {
-    id: 'theme', view: null, target: '[data-tour="theme"]',
+    id: 'theme', sidebar: true, view: null, target: '[data-tour="theme"]',
     title: 'Light, dark, or the system',
     body: ['The theme follows your system unless you choose one. It is remembered in this browser.'],
   },
   {
-    id: 'account', view: null, target: '[data-tour="account"]',
+    id: 'account', sidebar: true, view: null, target: '[data-tour="account"]',
     title: 'Your account',
     body: ['Your display name and your password. An account handed a password by an administrator is asked to choose its own the first time it signs in.'],
   },
   {
-    id: 'tour-button', view: null, target: '[data-tour="tour-button"]',
+    id: 'tour-button', sidebar: true, view: null, target: '[data-tour="tour-button"]',
     title: 'This tour',
     body: ['Open it again from here whenever you like - after an update, or to look up a screen you have not used for a while.'],
   },
@@ -211,7 +261,7 @@ const WORKSPACE = [
 
 const ADMIN = [
   {
-    id: 'admin-nav', view: 'users', target: '[data-tour="nav-admin"]',
+    id: 'admin-nav', sidebar: true, view: 'users', target: '[data-tour="nav-admin"]',
     title: 'Administration',
     body: [
       'The second group is the installation itself: who may sign in, what the installation does by default, the words it sends to the model, whether it is current, and whether the server keeps its secrets.',
@@ -379,13 +429,38 @@ function build(kind) {
   return all.filter((step) => !step.when || step.when());
 }
 
-/** Starts the tour for the signed-in account's role. */
-export function startTour(kind = null) {
+/**
+ * Starts the tour for the signed-in account's role.
+ *
+ * Not over unsaved work or a generation in progress. The tour walks from
+ * screen to screen, and the store answers a move away from either with a
+ * question or a refusal: the "Leave without saving?" dialog used to open
+ * underneath the tour's overlay, where nothing in it could be clicked, while
+ * the tour went on describing a screen it had never reached. The tour is the
+ * one thing here that can wait, so it does. An automatic start just stays due
+ * and comes back at the next sign-in.
+ *
+ * @param {string|null} [kind]  'admin' or 'user'; the account's own role when null
+ * @param {object} [options]
+ * @param {boolean} [options.auto=false]  started by itself rather than by a click
+ * @returns {boolean} whether the tour started
+ */
+export function startTour(kind = null, { auto = false } = {}) {
+  const unsaved = unsavedWork();
+  if (unsaved || state.generating) {
+    if (!auto) {
+      toast.info(unsaved
+        ? `The tour moves between screens - save or discard ${unsaved} first.`
+        : 'The tour moves between screens - start it once the generation has finished.');
+    }
+    return false;
+  }
   tour.kind = kind ?? (isAdmin.value ? 'admin' : 'user');
   tour.steps = build(tour.kind);
   tour.index = 0;
   tour.active = true;
   state.sidebarOpen = false;
+  return true;
 }
 
 export function stopTour() {

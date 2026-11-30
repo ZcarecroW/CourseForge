@@ -473,9 +473,9 @@ export const ConnectView = {
           </p>
           <p class="hint">
             It answers both generations of the protocol, so you do not have to know which one your client
-            speaks. Older clients - which is every client installed on a machine today - get the
-            <code>initialize</code> handshake they expect; clients on the stateless
-            <code>2026-07-28</code> revision get that instead. The tools are identical either way.
+            speaks. Clients on the older revisions - still most of them - get the <code>initialize</code>
+            handshake they expect; clients on the stateless <code>2026-07-28</code> revision, such as a
+            current Claude Code, get that instead. The tools are identical either way.
           </p>
         </section>
 
@@ -540,9 +540,10 @@ export const ConnectView = {
             </label>
             <pre class="log" style="white-space:pre-wrap;word-break:break-all">{{ urlWithToken }}</pre>
             <p class="hint">
-              This form carries the secret in the address, which means it is written into browser history
-              and into the log of every server and proxy the request passes through. Use the header form
-              above wherever the client allows it.
+              For a Claude custom connector when your organisation has no request headers, and any other
+              client that takes nothing but an address. This form carries the secret in the address, which
+              means it is written into browser history and into the log of every server and proxy the
+              request passes through. Use the header form above wherever the client allows it.
             </p>
           </div>
 

@@ -112,6 +112,27 @@ final class Updater
      */
     private const PROTECTED = ['data', 'INVITE-CODE.txt', '.git', '.github'];
 
+    /**
+     * Shipped files that are also the administrator's to edit, and so are
+     * installed only when that does not overwrite an edit.
+     *
+     * `.user.ini` is installed when it is missing and never replaced. Its two
+     * shipped values are enforced from code by Support\Php, which also keeps
+     * its own managed block in the file - so the file on disk always differs
+     * from the shipped one, and an administrator's own lines live there too.
+     * Replacing it took both away until the next admin page load.
+     *
+     * The root `.htaccess` is where a host's own lines go - most importantly
+     * `SetEnv COURSEFORGE_DATA_DIR`, and overwriting that one does not break
+     * the installation, it silently points it at an empty database. So a copy
+     * that has been changed locally is kept, the release's version is written
+     * beside it as `.htaccess.new`, and the log says so in capitals. "Changed
+     * locally" is decided against the hash of what the previous update
+     * installed, recorded in installed.json from this release on; without
+     * that record, a copy is kept when it holds a line the new one does not.
+     */
+    private const KEEP_IF_EDITED = ['.user.ini', '.htaccess'];
+
     /** What a staged tree must contain before it is believed to be CourseForge. */
     private const SIGNATURE = ['src/bootstrap.php', 'config/defaults.json', 'api/index.php'];
 
@@ -439,6 +460,10 @@ final class Updater
         $from = CF_VERSION;
         $historyId = self::begin($from, $release->version, $channel, $trigger, $actor);
         $backupFile = '';
+        // Known outside the try so the finally below can clear them away
+        // whatever happened in between.
+        $archive = '';
+        $extracted = '';
 
         try {
             $log('CourseForge ' . $from . ' to ' . $release->version . ' (' . $release->tag . ', '
@@ -453,8 +478,10 @@ final class Updater
 
             Archive::verify($archive, $release, $token, $log);
 
-            $stagedRoot = Archive::extract($archive, $staging . '/' . $release->slug(), $log);
+            $extracted = $staging . '/' . $release->slug();
+            $stagedRoot = Archive::extract($archive, $extracted, $log);
             self::assertLooksLikeCourseForge($stagedRoot);
+            self::assertRunsOnThisPhp($stagedRoot, $log);
 
             $shipped = self::shippedFiles($stagedRoot, $log);
             if ($shipped === []) {
@@ -488,12 +515,8 @@ final class Updater
                 return ['history' => $row, 'log' => (string)$row['log'], 'ok' => false];
             }
 
-            self::writeManifest($shipped, $release);
+            self::writeManifest($shipped, $release, $stagedRoot);
             self::prune($log);
-
-            // The staged copy has served its purpose and is several megabytes.
-            Archive::remove($stagedRoot);
-            @unlink($archive);
 
             $log('Update complete. CourseForge is now ' . $release->version . '.');
             $row = self::finish($historyId, 'installed', $lines, '', $backupFile);
@@ -533,6 +556,19 @@ final class Updater
             Audit::record($actor, 'update.failed', $release->tag, $e->getMessage(), self::source($trigger));
 
             return ['history' => $row, 'log' => (string)$row['log'], 'ok' => false];
+        } finally {
+            // The staged copy and the download go whatever the outcome, not
+            // only after a success. A refused, failed or rolled-back update
+            // used to leave the whole unpacked release under data/updates/ -
+            // a complete, runnable tree of PHP, perhaps the very code that was
+            // just refused, behind nothing but an .htaccess some servers do not
+            // read. installed.json lives beside them and is not touched.
+            if ($extracted !== '') {
+                Archive::remove($extracted);
+            }
+            if ($archive !== '' && is_file($archive)) {
+                @unlink($archive);
+            }
         }
     }
 
@@ -808,11 +844,29 @@ final class Updater
         $added = [];
         $deleted = [];
 
+        // Where each shipped file goes: onto itself, except a file the
+        // administrator has edited, which keeps their copy and gets the
+        // release's beside it (see KEEP_IF_EDITED).
+        $targets = [];
+        $kept = [];
         foreach ($shipped as $relative) {
-            if (is_file(CF_ROOT . '/' . $relative)) {
-                $replaced[] = $relative;
+            $target = $relative;
+            if (self::keepsLocalCopy($relative, $stagedRoot . '/' . $relative)) {
+                if ($relative === '.user.ini') {
+                    $kept[] = $relative;
+                    continue;
+                }
+                $target = $relative . '.new';
+                $kept[] = $relative;
+            }
+            $targets[$relative] = $target;
+        }
+
+        foreach ($targets as $target) {
+            if (is_file(CF_ROOT . '/' . $target)) {
+                $replaced[] = $target;
             } else {
-                $added[] = $relative;
+                $added[] = $target;
             }
         }
 
@@ -847,10 +901,19 @@ final class Updater
         $log('Backed up ' . (count($replaced) + count($deleted)) . ' file(s) into '
             . basename($backupFile) . ' (' . Archive::size((int)@filesize($backupFile)) . ').');
 
-        foreach ($shipped as $relative) {
-            Archive::copyFile($stagedRoot . '/' . $relative, CF_ROOT . '/' . $relative);
+        foreach ($targets as $relative => $target) {
+            Archive::copyFile($stagedRoot . '/' . $relative, CF_ROOT . '/' . $target);
         }
         $log(count($replaced) . ' file(s) replaced, ' . count($added) . ' added.');
+        foreach ($kept as $relative) {
+            $log($relative === '.user.ini'
+                ? 'The existing .user.ini was kept. The PHP settings CourseForge needs in it are maintained by '
+                    . 'Settings › Set up PHP, so nothing it ships is lost.'
+                : 'WARNING: ' . $relative . ' has been changed on this server, so it was KEPT, and the version this '
+                    . 'release ships was written beside it as ' . $relative . '.new. Compare the two and carry over '
+                    . 'what the new one adds - lines such as SetEnv COURSEFORGE_DATA_DIR are exactly what an '
+                    . 'overwrite would have lost.');
+        }
 
         foreach ($deleted as $relative) {
             @unlink(CF_ROOT . '/' . $relative);
@@ -1108,7 +1171,7 @@ final class Updater
         $script = '';
         try {
             $script = self::spool(self::childScript());
-            $result = self::spawn($binary, $script, 120);
+            $result = self::spawn([$binary, '-d', 'display_errors=stderr', '-d', 'error_reporting=E_ALL', $script], 120);
         } catch (Throwable $e) {
             $log('Deep check: SKIPPED - the check script could not be run (' . $e->getMessage() . ').' . $untested);
             return [];
@@ -1262,20 +1325,26 @@ final class Updater
      * stops, and a straight fread() of stdout would then wait for a process that
      * is itself waiting for us.
      *
+     * The child is handed this process's environment with the data directory
+     * spelled out in it. Under FastCGI, COURSEFORGE_DATA_DIR usually arrives
+     * as a request parameter (nginx's fastcgi_param, Apache's SetEnv) rather
+     * than in the worker's real environment, so a child that merely inherited
+     * the environment booted with the default data directory - an empty
+     * database, migrated with nothing to say about the real one.
+     *
+     * @param array<int,string> $command the program and its arguments
      * @return array{status:int,stdout:string,stderr:string}
      */
-    private static function spawn(string $binary, string $script, int $timeout): array
+    private static function spawn(array $command, int $timeout): array
     {
         $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
 
-        $process = @proc_open(
-            [$binary, '-d', 'display_errors=stderr', '-d', 'error_reporting=E_ALL', $script],
-            $descriptors,
-            $pipes,
-            CF_ROOT
-        );
+        $environment = getenv();
+        $environment = ['COURSEFORGE_DATA_DIR' => CF_DATA] + (is_array($environment) ? $environment : []);
+
+        $process = @proc_open($command, $descriptors, $pipes, CF_ROOT, $environment);
         if (!is_resource($process)) {
-            return ['status' => -1, 'stdout' => '', 'stderr' => 'Could not start ' . $binary . '.'];
+            return ['status' => -1, 'stdout' => '', 'stderr' => 'Could not start ' . $command[0] . '.'];
         }
 
         fclose($pipes[0]);
@@ -1344,22 +1413,73 @@ final class Updater
      *
      * Under mod_php, PHP_BINARY is the web server executable. Running the web
      * server with a script argument would be an unusually memorable way to break
-     * an update, so anything that is not recognisably a `php` binary is refused
-     * and the deep check is skipped instead.
+     * an update, so anything that is not recognisably a `php` binary is refused.
+     *
+     * Under PHP-FPM, CGI and LiteSpeed - which is to say for nearly every
+     * update started from the browser - PHP_BINARY is php-fpm, php-cgi or
+     * lsphp, none of which runs a script from the command line, so the deep
+     * check never ran from the one place it is most often started. The CLI
+     * binary of the same installation usually sits in PHP_BINDIR or beside the
+     * running one, so it is looked for there, by its versioned name first
+     * (Debian's php8.5) and then plainly. A candidate is only accepted after
+     * it has said which PHP it is: a `php` that turns out to be another
+     * branch would fail the new code for reasons that have nothing to do with
+     * it, and roll back an update that works.
      */
     private static function phpBinary(): string
     {
         $binary = (string)PHP_BINARY;
-        if ($binary === '' || !is_file($binary)) {
+        if ($binary !== '' && is_file($binary) && self::looksLikeCli($binary)) {
+            return $binary;
+        }
+        if (!self::canSpawn()) {
             return '';
         }
-        $name = strtolower(basename($binary));
 
-        return preg_match('/^php(\d+(\.\d+)?)?(\.exe)?$/', $name) === 1 ? $binary : '';
+        $suffix = PHP_OS_FAMILY === 'Windows' ? '.exe' : '';
+        $names = ['php' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . $suffix, 'php' . PHP_MAJOR_VERSION . PHP_MINOR_VERSION . $suffix, 'php' . $suffix];
+        $directories = array_unique(array_filter([
+            $binary !== '' ? dirname($binary) : '',
+            (string)PHP_BINDIR,
+        ], static fn(string $d): bool => $d !== '' && $d !== '.'));
+
+        // What the candidate has to report back: the same branch, and every
+        // extension CourseForge needs that this process has. A CLI configured
+        // apart from the web server - a php.ini of its own, without
+        // pdo_sqlite - would otherwise fail a good release.
+        $needed = array_values(array_filter(['curl', 'pdo_sqlite', 'mbstring', 'json'], 'extension_loaded'));
+        $expected = PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . ' ' . implode(',', $needed);
+        $question = 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION, " ", implode(",", array_filter('
+            . var_export($needed, true) . ', "extension_loaded"));';
+
+        foreach ($directories as $directory) {
+            foreach ($names as $name) {
+                $candidate = rtrim($directory, '/\\') . DIRECTORY_SEPARATOR . $name;
+                if ($candidate === $binary || !is_file($candidate) || !is_executable($candidate)) {
+                    continue;
+                }
+                $probe = self::spawn([$candidate, '-r', $question], 10);
+                if ($probe['status'] === 0 && trim($probe['stdout']) === $expected) {
+                    return $candidate;
+                }
+            }
+        }
+        return '';
     }
 
-    /** CF_VERSION as it stands in the installed bootstrap, read as text. */
-    private static function installedVersion(): string
+    /** Whether a binary's name says it is the command-line PHP. */
+    public static function looksLikeCli(string $binary): bool
+    {
+        return preg_match('/^php(\d+(\.\d+)?)?(\.exe)?$/', strtolower(basename($binary))) === 1;
+    }
+
+    /**
+     * CF_VERSION as it stands in the installed bootstrap, read as text.
+     *
+     * Public for long-running processes - tools/cron.php --loop - which use it
+     * to notice that the files under them are no longer the ones they loaded.
+     */
+    public static function installedVersion(): string
     {
         $source = @file_get_contents(CF_ROOT . '/src/bootstrap.php');
         if ($source === false) {
@@ -1395,15 +1515,83 @@ final class Updater
         return array_values(array_map('strval', $data['files']));
     }
 
-    /** @param array<int,string> $files */
-    private static function writeManifest(array $files, Release $release): void
+    /**
+     * `hashes` records what the release shipped for the files in
+     * KEEP_IF_EDITED, so the next update can tell a copy nobody touched from
+     * one somebody edited - see keepsLocalCopy().
+     *
+     * @param array<int,string> $files
+     */
+    private static function writeManifest(array $files, Release $release, string $stagedRoot = ''): void
     {
+        $hashes = [];
+        foreach (self::KEEP_IF_EDITED as $relative) {
+            $shippedFile = $stagedRoot . '/' . $relative;
+            if ($stagedRoot !== '' && in_array($relative, $files, true) && is_file($shippedFile)) {
+                $hashes[$relative] = (string)hash_file('sha256', $shippedFile);
+            }
+        }
         Json::write(self::manifestFile(), [
             'version' => $release->version,
             'tag' => $release->tag,
             'installed_at' => time(),
             'files' => array_values($files),
+            'hashes' => $hashes,
         ]);
+    }
+
+    /**
+     * Whether an update must leave this installation's copy of a file alone.
+     *
+     * Only ever true for KEEP_IF_EDITED, and only when a copy is there to keep
+     * and differs from the one being shipped. Then:
+     *
+     *   - `.user.ini` is always kept (see KEEP_IF_EDITED for why);
+     *   - `.htaccess` is kept unless it is provably the one the previous update
+     *     installed - its hash is in installed.json - or, where no hash was
+     *     recorded yet, unless every directive in it also appears in the new
+     *     one. That second test cannot see a line the administrator deleted,
+     *     only lines they added; it is the fallback for the one update that
+     *     runs before a hash exists, and it errs towards replacing exactly as
+     *     every update did before it.
+     *
+     * Public so the decision can be tested without staging a release.
+     */
+    public static function keepsLocalCopy(string $relative, string $shippedFile, ?string $localFile = null, ?array $manifest = null): bool
+    {
+        if (!in_array($relative, self::KEEP_IF_EDITED, true)) {
+            return false;
+        }
+        $localFile ??= CF_ROOT . '/' . $relative;
+        if (!is_file($localFile)) {
+            return false;
+        }
+        $local = (string)@file_get_contents($localFile);
+        $shipped = (string)@file_get_contents($shippedFile);
+        if (str_replace("\r\n", "\n", $local) === str_replace("\r\n", "\n", $shipped)) {
+            return false;
+        }
+        if ($relative === '.user.ini') {
+            return true;
+        }
+
+        if ($manifest === null) {
+            try {
+                $manifest = Json::read(self::manifestFile());
+            } catch (Throwable) {
+                $manifest = null;
+            }
+        }
+        $recorded = is_array($manifest) && is_array($manifest['hashes'] ?? null) ? ($manifest['hashes'][$relative] ?? null) : null;
+        if (is_string($recorded) && $recorded !== '') {
+            return !hash_equals($recorded, hash('sha256', $local));
+        }
+
+        $directives = static fn(string $text): array => array_values(array_filter(
+            array_map('trim', preg_split('/\R/', $text) ?: []),
+            static fn(string $line): bool => $line !== '' && $line[0] !== '#'
+        ));
+        return array_diff($directives($local), $directives($shipped)) !== [];
     }
 
     private static function manifestFile(): string
@@ -1448,6 +1636,18 @@ final class Updater
         // but switched off, so calling it is also the test for it.
         if (function_exists('opcache_reset') && @opcache_reset()) {
             $log('The opcode cache was reset.');
+        }
+        // From the command line - tools/update.php, or the scheduler run by
+        // tools/cron.php - that reset reaches only this process's own cache.
+        // The web server's PHP keeps its compiled copies in memory of its own,
+        // and notices the new files only if it checks timestamps
+        // (opcache.validate_timestamps, on by default). A server tuned with it
+        // off keeps serving the old compiled code until PHP-FPM or the web
+        // server is restarted, so the log says so rather than leaving it to be
+        // discovered. Nothing here can do it for them.
+        if (PHP_SAPI === 'cli') {
+            $log('Note: this ran on the command line, so the web server\'s opcode cache was not reset. Where '
+                . 'opcache.validate_timestamps is off for the web server, restart PHP-FPM or the web server now.');
         }
         Config::flush();
     }
@@ -1572,6 +1772,48 @@ final class Updater
                 );
             }
         }
+    }
+
+    /**
+     * Refuses a release that needs a newer PHP than this server runs.
+     *
+     * Every release states its floor as Diagnostics::PHP_FLOOR. It is read out
+     * of the staged copy as text - never included, because that file belongs to
+     * a release that is not installed and may not even parse here - and compared
+     * before a single file is swapped, so a refusal changes nothing. Without
+     * this, the release that raised the floor to 8.5.13 could only say so after
+     * it had been installed, which is the wrong moment to learn it.
+     *
+     * A release whose Diagnostics.php holds no readable PHP_FLOOR states no
+     * floor this check understands, and is let through as releases always were;
+     * the smoke check after the swap is still there behind it.
+     *
+     * @param callable(string):void $log
+     */
+    private static function assertRunsOnThisPhp(string $root, callable $log): void
+    {
+        $floor = self::stagedPhpFloor($root);
+        if ($floor === null) {
+            return;
+        }
+        $label = intdiv($floor, 10000) . '.' . intdiv($floor % 10000, 100) . '.' . ($floor % 100);
+        if (PHP_VERSION_ID < $floor) {
+            throw new RuntimeException(
+                'This release needs PHP ' . $label . ' or newer, and this server runs PHP ' . PHP_VERSION
+                . '. Nothing has been changed. Upgrade PHP on the server first, then install the update.'
+            );
+        }
+        $log('The release needs PHP ' . $label . ' or newer; this server runs ' . PHP_VERSION . '.');
+    }
+
+    /** The PHP_FLOOR a staged release declares, or null when it declares none that can be read. */
+    public static function stagedPhpFloor(string $root): ?int
+    {
+        $source = @file_get_contents($root . '/src/Support/Diagnostics.php');
+        if (!is_string($source) || preg_match('/const\s+PHP_FLOOR\s*=\s*(\d{5,6})\s*;/', $source, $m) !== 1) {
+            return null;
+        }
+        return (int)$m[1];
     }
 
     /**

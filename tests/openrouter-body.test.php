@@ -10,10 +10,11 @@ if (PHP_SAPI !== 'cli') {
  * The OpenRouter create body serialises as endpoint, model, requests.
  *
  * The design brief asks for this test by name, and the reason is not tidiness.
- * The beta endpoint stream-parses the body as it arrives, so `endpoint` and
- * `model` have to have been read by the time it reaches `requests`; send them
- * the other way round and a body that validates perfectly by eye comes back as
- * a 400 with nothing in it that points at the order. PHP preserves insertion
+ * The queue at /api/v1/batches stream-parses the body as it arrives, so
+ * `endpoint` and `model` have to have been read by the time it reaches
+ * `requests` - its documentation says the same, and that a body in the other
+ * order "returns 400" - so a body that validates perfectly by eye comes back
+ * with nothing in it that points at the order. PHP preserves insertion
  * order through json_encode, which is what makes the driver's single array
  * literal correct - and also what makes a later array_merge(), array_filter()
  * or `+` able to move `requests` to the front without anything failing until a

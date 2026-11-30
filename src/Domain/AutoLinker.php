@@ -29,8 +29,18 @@ use CourseForge\Support\Markdown;
  */
 final class AutoLinker
 {
-    /** The marker as the prompt contract defines it: ( 🔗 Title ). */
-    private const MARKER = '/\(\s*\x{1F517}\x{FE0F}?\s*([^()\r\n]{1,200}?)\s*\)/u';
+    /**
+     * The marker as the prompt contract defines it: ( 🔗 Title ).
+     *
+     * The title may hold one level of balanced parentheses of its own. The
+     * prompt asks for the title character for character, and "Arrays (Teil 1)"
+     * is a perfectly ordinary one - but a title that could hold no parenthesis
+     * at all meant its marker never matched, so it was neither resolved nor
+     * reported and went out to the wiki as a raw "(🔗 Arrays (Teil 1))". A
+     * title can still not hold a lone one, which keeps "(🔗 Foo) and (bar)" two
+     * separate things.
+     */
+    private const MARKER = '/\(\s*\x{1F517}\x{FE0F}?\s*((?:[^()\r\n]|\([^()\r\n]*\)){1,200}?)\s*\)/u';
 
     /** Markers that will actually be rewritten – anything inside code is ignored. */
     public static function countMarkers(string $markdown): int

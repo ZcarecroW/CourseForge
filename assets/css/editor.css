@@ -352,6 +352,21 @@
 :root[data-theme="light"] .prose .shiki code,
 :root[data-theme="light"] .prose .shiki span { color: var(--shiki-light); }
 
+/* With `defaultColor: false` Shiki 4 writes bold, italic and underline only
+   into the same per-theme variables, never as plain declarations - so without
+   these rules Markdown emphasis and the themes' bold scopes came out plain in
+   the preview, while the documentation site and BookStack drew them. */
+.prose .shiki span {
+  font-style: var(--shiki-dark-font-style, inherit);
+  font-weight: var(--shiki-dark-font-weight, inherit);
+  text-decoration: var(--shiki-dark-text-decoration, inherit);
+}
+:root[data-theme="light"] .prose .shiki span {
+  font-style: var(--shiki-light-font-style, inherit);
+  font-weight: var(--shiki-light-font-weight, inherit);
+  text-decoration: var(--shiki-light-text-decoration, inherit);
+}
+
 /* -- reading a block: wrapping and line numbers ----------------------------- */
 
 .cf-reader.is-wrap .prose .cf-block pre,

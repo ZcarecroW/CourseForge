@@ -164,6 +164,7 @@ final class Php
             $access = (int)($entry['access'] ?? 0);
             $mine = $ours[$name] ?? null;
 
+            $spec['ceiling'] = self::ceiling($name);
             $target = self::target($effective, $mine, $spec);
 
             $rows[] = [
@@ -422,13 +423,25 @@ final class Php
 
         $floor = (string)$spec['floor'];
 
+        // A host's hard ceiling wins over our floor. PHP 8.5's max_memory_limit
+        // refuses any memory_limit above it - with a startup warning on every
+        // request - so asking for 256M under a 192M ceiling made things worse
+        // and left the row unsatisfied for ever. The most the host allows is
+        // the most worth asking for.
+        $ceiling = isset($spec['ceiling']) && is_string($spec['ceiling']) ? $spec['ceiling'] : null;
+        if ($ceiling !== null && self::bytes($floor) > self::bytes($ceiling)) {
+            $floor = $ceiling;
+        }
+
         // Already ours: keep the largest of what we set, the floor, and what is
         // actually in effect. The third is not usually different - our own line
         // is what is in effect - but it is when the host has fixed the directive
         // at system level and ignored us. Writing our smaller number then would
         // be a reduction waiting to happen the day the host stops fixing it.
+        // The one reduction allowed is down to the ceiling, for the reason above.
         if ($ours !== null) {
-            return self::largest($ours, $floor, $effective);
+            $keep = self::largest($ours, $floor, $effective);
+            return $ceiling !== null && self::bytes($keep) > self::bytes($ceiling) ? $ceiling : $keep;
         }
 
         if (in_array(trim($effective), (array)($spec['unlimited'] ?? []), true)) {
@@ -436,6 +449,24 @@ final class Php
         }
 
         return self::bytes($effective) >= self::bytes($floor) ? null : $floor;
+    }
+
+    /**
+     * The most this host lets a directive be raised to, or null for no limit.
+     *
+     * Only memory_limit has one: max_memory_limit, PHP_INI_SYSTEM, new in PHP
+     * 8.5. Before 8.5 ini_get() answers false for it, and -1 means unlimited.
+     */
+    private static function ceiling(string $name): ?string
+    {
+        if ($name !== 'memory_limit') {
+            return null;
+        }
+        $max = ini_get('max_memory_limit');
+        if (!is_string($max) || trim($max) === '' || trim($max) === '-1' || trim($max) === '0') {
+            return null;
+        }
+        return trim($max);
     }
 
     /**

@@ -550,9 +550,20 @@ final class Settings
         if (!is_finite((float)$value)) {
             throw HttpException::unprocessable($label . ' must be a number, and that one is too large to be one.');
         }
-        $n = (int)$value;
+        // Compared as a float BEFORE the cast, not after. A finite number can
+        // still be too big for an int - 1e20 from a JSON body - and casting it
+        // is a warning on PHP 8.5 and later (a 500 here) and, worse, wraps: it
+        // came out as 7766279631452241920, a number that could even pass a
+        // range check it had no business passing.
         $min = (int)($field['min'] ?? PHP_INT_MIN);
         $max = (int)($field['max'] ?? PHP_INT_MAX);
+        $asFloat = (float)$value;
+        // (float)PHP_INT_MAX rounds up to 2^63, itself one past the largest
+        // int - hence >= for that bound, for a field that declares no max.
+        if ($asFloat < (float)$min || $asFloat > (float)$max || $asFloat >= (float)PHP_INT_MAX) {
+            throw HttpException::unprocessable($label . ' must be between ' . $min . ' and ' . $max . '.');
+        }
+        $n = (int)$value;
         if ($n < $min || $n > $max) {
             throw HttpException::unprocessable($label . ' must be between ' . $min . ' and ' . $max . '.');
         }

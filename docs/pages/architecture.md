@@ -95,7 +95,7 @@ The `Provider` interface promises that `chat()` throws on any failure, including
 
 ## Data
 
-Everything lives in `data/app.sqlite` (WAL mode, foreign keys on): users, invites, profiles, projects, chapters, pages, tags and tag links, publish targets and items, runs (`batch_jobs`, `batch_items`), tasks and their log, leases, MCP clients, the audit log, update history, and a `meta` table for the schema version and installation facts. Content details are a JSON column per level, which is why the catalogue grows without migrations. The schema migrates itself on first open (schema version 11 in 5.3).
+Everything lives in `data/app.sqlite` (WAL mode, foreign keys on): users, invites, profiles, projects, chapters, pages, tags and tag links, publish targets and items, runs (`batch_jobs`, `batch_items`), tasks and their log, leases, MCP clients, the audit log, update history, and a `meta` table for the schema version and installation facts. Content details are a JSON column per level, which is why the catalogue grows without migrations. The schema migrates itself on first open (schema version 12 in 5.5).
 
 Secrets: passwords as `password_hash()` digests, invite codes and connection tokens as SHA-256 (connection tokens are 32 random bytes and must be looked up by value, which a salted hash cannot do). Provider keys are stored so they can be sent, which is why profiles are redacted on the way out.
 

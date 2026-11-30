@@ -1289,7 +1289,6 @@ function buildTree(data) {
     let contextHash = 0, lookAhead = 0;
     function takeNode(parentStart, minPos, children, positions, inRepeat, depth) {
         let { id, start, end, size } = cursor;
-        let lookAheadAtStart = lookAhead, contextAtStart = contextHash;
         if (size < 0) {
             cursor.next();
             if (size == -1 /* SpecialRecord.Reuse */) {
@@ -1322,6 +1321,7 @@ function buildTree(data) {
             startPos = buffer.start - parentStart;
         }
         else { // Make it a node
+            let lookAheadAtStart = lookAhead, contextAtStart = contextHash;
             let endPos = cursor.pos - size;
             cursor.next();
             let localChildren = [], localPositions = [];
@@ -1330,7 +1330,7 @@ function buildTree(data) {
             while (cursor.pos > endPos) {
                 if (localInRepeat >= 0 && cursor.id == localInRepeat && cursor.size >= 0) {
                     if (cursor.end <= lastEnd - maxBufferLength) {
-                        makeRepeatLeaf(localChildren, localPositions, start, lastGroup, cursor.end, lastEnd, localInRepeat, groupLookAhead, contextAtStart);
+                        makeRepeatLeaf(localChildren, localPositions, start, lastGroup, cursor.end, lastEnd, localInRepeat, groupLookAhead, contextHash);
                         lastGroup = localChildren.length;
                         lastEnd = cursor.end;
                         // The buffer is read backwards, so the current look-ahead is
@@ -1348,7 +1348,7 @@ function buildTree(data) {
                     if (localInRepeat >= 0 && cursor.size == -1 /* SpecialRecord.Reuse */ &&
                         reused[cursor.id].type == nodeSet.types[localInRepeat]) {
                         if (lastGroup < localChildren.length)
-                            makeRepeatLeaf(localChildren, localPositions, start, lastGroup, cursor.end, lastEnd, localInRepeat, groupLookAhead, contextAtStart);
+                            makeRepeatLeaf(localChildren, localPositions, start, lastGroup, cursor.end, lastEnd, localInRepeat, groupLookAhead, contextHash);
                         lastGroup = localChildren.length + 1;
                         lastEnd = cursor.start;
                         groupLookAhead = lookAhead;
@@ -1357,11 +1357,11 @@ function buildTree(data) {
                 }
             }
             if (localInRepeat >= 0 && lastGroup > 0 && lastGroup < localChildren.length)
-                makeRepeatLeaf(localChildren, localPositions, start, lastGroup, start, lastEnd, localInRepeat, groupLookAhead, contextAtStart);
+                makeRepeatLeaf(localChildren, localPositions, start, lastGroup, start, lastEnd, localInRepeat, groupLookAhead, contextHash);
             localChildren.reverse();
             localPositions.reverse();
             if (localInRepeat > -1 && lastGroup > 0) {
-                let make = makeBalanced(type, contextAtStart);
+                let make = makeBalanced(type);
                 node = balanceRange(type, localChildren, localPositions, 0, localChildren.length, 0, end - start, make, make);
             }
             else {
@@ -1403,8 +1403,9 @@ function buildTree(data) {
             positions.push(start - parentStart);
         }
     }
-    function makeBalanced(type, contextHash) {
+    function makeBalanced(type) {
         return (children, positions, length) => {
+            var _a;
             let lookAhead = 0, lastI = children.length - 1, last, lookAheadProp;
             if (lastI >= 0 && (last = children[lastI]) instanceof Tree) {
                 if (!lastI && last.type == type && last.length == length)
@@ -1412,6 +1413,12 @@ function buildTree(data) {
                 if (lookAheadProp = last.prop(NodeProp.lookAhead))
                     lookAhead = positions[lastI] + last.length + lookAheadProp - length;
             }
+            let contextHash = 0;
+            for (let i = 0; i < children.length; i++)
+                if (children[i] instanceof Tree) {
+                    contextHash = (_a = children[i].prop(NodeProp.contextHash)) !== null && _a !== void 0 ? _a : 0;
+                    break;
+                }
             return makeTree(type, children, positions, length, lookAhead, contextHash);
         };
     }
@@ -1725,7 +1732,7 @@ class TreeFragment {
                     let cut = nextF;
                     if (pos >= cut.from || nextPos <= cut.to || off) {
                         let fFrom = Math.max(cut.from, pos) - off, fTo = Math.min(cut.to, nextPos) - off;
-                        cut = fFrom >= fTo ? null : new TreeFragment(fFrom, fTo, cut.tree, cut.offset + off, cI > 0, !!nextC);
+                        cut = fFrom >= fTo ? null : new TreeFragment(fFrom, fTo, cut.tree, cut.offset + off, cut.openStart || cI > 0, cut.openEnd || !!nextC);
                     }
                     if (cut)
                         result.push(cut);
@@ -1822,6 +1829,16 @@ class ActiveOverlay {
     }
 }
 const stoppedInner = new NodeProp({ perNode: true });
+// The state of the walk that finds nested regions, kept between
+// advance() calls.
+class InnerScan {
+    constructor(fragments, cursor) {
+        this.cursor = cursor;
+        this.overlay = null;
+        this.covered = null;
+        this.fragmentCursor = new FragmentCursor(fragments);
+    }
+}
 class MixedParse {
     constructor(base, nest, input, fragments, ranges) {
         this.nest = nest;
@@ -1831,6 +1848,7 @@ class MixedParse {
         this.inner = [];
         this.innerDone = 0;
         this.baseTree = null;
+        this.scan = null;
         this.stoppedAt = null;
         this.baseParse = base;
     }
@@ -1841,7 +1859,12 @@ class MixedParse {
                 return null;
             this.baseParse = null;
             this.baseTree = done;
-            this.startInner();
+            this.scan = new InnerScan(this.fragments, new TreeCursor(new TreeNode(done, this.ranges[0].from, 0, null), IterMode.IncludeAnonymous | IterMode.IgnoreMounts));
+        }
+        if (this.scan) {
+            if (!this.scanInner())
+                return null;
+            this.scan = null;
             if (this.stoppedAt != null)
                 for (let inner of this.inner)
                     inner.parse.stopAt(this.stoppedAt);
@@ -1869,6 +1892,13 @@ class MixedParse {
         if (this.baseParse)
             return 0;
         let pos = this.input.length;
+        if (this.scan) {
+            // Everything before the walk's position has been looked at, except
+            // what open overlays still collect ranges for.
+            pos = this.scan.cursor.from;
+            for (let o = this.scan.overlay; o; o = o.prev)
+                pos = Math.min(pos, o.start);
+        }
         for (let i = this.innerDone; i < this.inner.length; i++) {
             if (this.inner[i].from < pos)
                 pos = Math.min(pos, this.inner[i].parse.parsedPos);
@@ -1883,12 +1913,19 @@ class MixedParse {
             for (let i = this.innerDone; i < this.inner.length; i++)
                 this.inner[i].parse.stopAt(pos);
     }
-    startInner() {
-        let fragmentCursor = new FragmentCursor(this.fragments);
-        let overlay = null;
-        let covered = null;
-        let cursor = new TreeCursor(new TreeNode(this.baseTree, this.ranges[0].from, 0, null), IterMode.IncludeAnonymous | IterMode.IgnoreMounts);
-        scan: for (let nest, isCovered;;) {
+    // Continue the walk that finds nested regions. Returns true when
+    // it's done, false when it stopped to let advance() return.
+    scanInner() {
+        let scan = this.scan, { fragmentCursor, cursor } = scan;
+        let { overlay, covered } = scan;
+        let work = 0;
+        walk: for (let nest, isCovered;;) {
+            if (work >= 2000 /* Scan.Work */) {
+                scan.overlay = overlay;
+                scan.covered = covered;
+                return false;
+            }
+            work++;
             let enter = true, range;
             if (this.stoppedAt != null && cursor.from >= this.stoppedAt) {
                 enter = false;
@@ -1926,8 +1963,10 @@ class MixedParse {
                 else {
                     let ranges = punchRanges(this.ranges, nest.overlay ||
                         (cursor.from < cursor.to ? [new Range(cursor.from, cursor.to)] : []));
-                    if (ranges.length)
+                    if (ranges.length) {
                         checkRanges(ranges);
+                        work += 20 /* Scan.StartCost */;
+                    }
                     if (ranges.length || !nest.overlay)
                         this.inner.push(new InnerParse(nest.parser, ranges.length ? nest.parser.startParse(this.input, enterFragments(oldMounts, ranges), ranges)
                             : nest.parser.startParse(""), nest.overlay ? nest.overlay.map(r => new Range(r.from - cursor.from, r.to - cursor.from)) : null, !!nest.bracketed, cursor.tree, ranges.length ? ranges[0].from : cursor.from));
@@ -1959,11 +1998,12 @@ class MixedParse {
                     if (cursor.nextSibling())
                         break;
                     if (!cursor.parent())
-                        break scan;
+                        break walk;
                     if (overlay && !--overlay.depth) {
                         let ranges = punchRanges(this.ranges, overlay.ranges);
                         if (ranges.length) {
                             checkRanges(ranges);
+                            work += 20 /* Scan.StartCost */;
                             this.inner.splice(overlay.index, 0, new InnerParse(overlay.parser, overlay.parser.startParse(this.input, enterFragments(overlay.mounts, ranges), ranges), overlay.ranges.map(r => new Range(r.from - overlay.start, r.to - overlay.start)), overlay.bracketed, overlay.target, ranges[0].from));
                         }
                         overlay = overlay.prev;
@@ -1973,6 +2013,7 @@ class MixedParse {
                 }
             }
         }
+        return true;
     }
 }
 function checkCover(covered, from, to) {

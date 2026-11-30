@@ -48,7 +48,14 @@ final class SessionController
         $result = Auth::login($name, $request->raw('password'));
 
         if ($result['ok'] !== true) {
-            Audit::record($name, 'session.login_failed', $name, (string)($result['error'] ?? ''));
+            // A refusal by the lockout is not written here. No password was
+            // checked, login_attempts already holds the row that explains it,
+            // and it is the one line an anonymous caller could otherwise write
+            // without limit - each costing nothing, since nothing is hashed.
+            if (($result['throttled'] ?? false) !== true) {
+                Audit::record($name, 'session.login_failed', $name, (string)($result['error'] ?? ''));
+            }
+            unset($result['throttled']);
             Response::send($result + ['csrf' => Session::csrf()], 401);
         }
 
@@ -76,25 +83,25 @@ final class SessionController
 
         // The current password is checked here, which makes this a place a
         // password can be guessed at - by whoever is holding a session. It is
-        // throttled like the sign-in form, against the same counters.
+        // throttled like the sign-in form, against the same counters, and the
+        // same way: the attempt is claimed before the hash is checked, so a
+        // burst of requests cannot all read the count from before any of them.
         $ip = LoginThrottle::ip();
-        $locked = LoginThrottle::lockoutRemaining($ip, $me->username);
-        if ($locked > 0) {
+        $claim = LoginThrottle::claim($ip, $me->username);
+        if ($claim['locked_for'] > 0) {
             throw HttpException::forbidden(
-                'Too many wrong passwords. Try again in ' . (int)ceil($locked / 60) . ' minute(s).'
+                'Too many wrong passwords. Try again in ' . (int)ceil($claim['locked_for'] / 60) . ' minute(s).'
             );
         }
         if (!Users::changePassword($me->username, $old, $new)) {
-            LoginThrottle::record($ip, $me->username, false);
             Audit::record($me->username, 'account.password_refused', $me->username, 'wrong current password');
             throw HttpException::forbidden('The current password is incorrect.');
         }
+        LoginThrottle::release($claim['id']);
 
         // A new password, a new session id: whatever was holding the old one
         // does not get to keep riding this session.
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            session_regenerate_id(true);
-        }
+        Session::regenerate();
         Audit::record($me->username, 'account.password_changed', $me->username);
         return ['user' => Auth::describe(), 'csrf' => Session::csrf()];
     }

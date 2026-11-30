@@ -276,10 +276,11 @@ class MultilineRegExpCursor {
                 let from = this.flat.from + match.index, to = from + match[0].length;
                 // If a match goes almost to the end of a noncomplete chunk, try
                 // again, since it'll likely be able to match more
-                if ((this.flat.to >= this.to || match.index + match[0].length <= this.flat.text.length - 10) &&
-                    (!this.test || this.test(from, to, match))) {
-                    this.value = { from, to, precise: true, match };
+                if (this.flat.to >= this.to || match.index + match[0].length <= this.flat.text.length - 10) {
                     this.matchPos = toCharEnd(this.text, to + (from == to ? 1 : 0));
+                    if (this.test && !this.test(from, to, match))
+                        continue;
+                    this.value = { from, to, precise: true, match };
                     return this;
                 }
             }
@@ -624,7 +625,7 @@ function stringCursor(spec, state, from, to) {
 }
 function stringWordTest(doc, categorizer) {
     return (from, to, buf, bufPos) => {
-        if (bufPos > from || bufPos + buf.length < to) {
+        if (bufPos >= from || bufPos + buf.length <= to) {
             bufPos = Math.max(0, from - 2);
             buf = doc.sliceString(bufPos, Math.min(doc.length, to + 2));
         }

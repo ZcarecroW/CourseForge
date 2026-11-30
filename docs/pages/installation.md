@@ -9,7 +9,7 @@ CourseForge is a folder of files. There is no installer, no package manager and 
 
 | | Needed | Notes |
 |---|---|---|
-| **PHP** | 8.1 or newer | 8.4 or 8.5 is faster and is what CourseForge is developed on. An 8.0 interpreter cannot even parse the code and serves a blank page. |
+| **PHP** | 8.5.13 or newer (any 8.6) | The first 8.5 with the fixes for the critical PHP vulnerabilities of October and November 2026 - see [the PHP floor](security.md#the-php-floor). Older PHP is reported as a failed check on the installation check; only upgrading PHP on the server closes the hole. |
 | **Extensions** | cURL, PDO SQLite, mbstring, json, session | All five ship with almost every PHP build. |
 | **Web server** | anything that serves files and runs PHP | Apache and LiteSpeed read the shipped `.htaccess`. nginx, Caddy and IIS need [a few lines of configuration](security.md#serving-it-somewhere-other-than-apache). |
 | **Network** | outbound HTTPS | To your AI provider and your BookStack instance. |

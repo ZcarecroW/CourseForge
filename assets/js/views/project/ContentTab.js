@@ -3,7 +3,7 @@ import {
   onMounted, onBeforeUnmount, onActivated, onDeactivated,
 } from 'vue';
 import {
-  state, openCourse, concurrency, mergePage, markPageStatus, refreshProject, declareUnsaved,
+  state, openCourse, concurrency, mergePage, markPageStatus, refreshProject, declareUnsaved, applyProject,
 } from '@/core/store.js';
 import { get, put, post } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
@@ -182,8 +182,12 @@ export const ContentTab = {
       }
     }
 
+    // Both kinds of unsaved edit ask before they are replaced. Only the page's
+    // were checked, so an edited chapter title or goal vanished the moment
+    // another chapter or any page was picked - while the guard on leaving the
+    // course already counted it as unsaved work.
     const selectPage = (page) => {
-      if (dirty.value) { confirmDiscard.value = { type: 'page', id: page.id }; return; }
+      if (dirty.value || chapterDirty.value) { confirmDiscard.value = { type: 'page', id: page.id }; return; }
       selection.type = 'page';
       selection.id = page.id;
       pageFeedback.value = '';
@@ -192,7 +196,8 @@ export const ContentTab = {
     };
 
     const selectChapter = (chapter) => {
-      if (dirty.value) { confirmDiscard.value = { type: 'chapter', id: chapter.id }; return; }
+      if (selection.type === 'chapter' && selection.id === chapter.id) return;
+      if (dirty.value || chapterDirty.value) { confirmDiscard.value = { type: 'chapter', id: chapter.id }; return; }
       selection.type = 'chapter';
       selection.id = chapter.id;
       chapterDraft.title = chapter.title;
@@ -205,6 +210,10 @@ export const ContentTab = {
       confirmDiscard.value = null;
       if (!target) return;
       loaded.value = null;                 // drops the dirty comparison
+      if (selectedChapter.value) {         // and the chapter's
+        chapterDraft.title = selectedChapter.value.title;
+        chapterDraft.description = selectedChapter.value.description;
+      }
       if (target.type === 'page') {
         const page = allPages.value.find((p) => p.id === target.id);
         if (page) selectPage(page);
@@ -342,9 +351,14 @@ export const ContentTab = {
       gen.errors = 0;
       gen.total = ids.length;
 
+      // The queue belongs to this course and this tab. Leaving either used to
+      // leave the workers running: they went on posting for the pages that were
+      // left - against course 0 once the tab had gone - and every one of them
+      // came back as a "Page failed" toast on whatever screen was open by then.
+      const course = project.value.id;
       const pending = [...ids];
       const worker = async () => {
-        while (pending.length && !gen.stop) {
+        while (pending.length && !gen.stop && !unmounted && project.value.id === course) {
           const id = pending.shift();
           try {
             await generateOne(id);
@@ -361,6 +375,7 @@ export const ContentTab = {
 
       await Promise.all(Array.from({ length: concurrency.value }, worker));
       gen.running = false;
+      if (unmounted) return;
       state.generating = false;
       await attempt(refreshProject, 'Reload');
 
@@ -469,9 +484,21 @@ export const ContentTab = {
     });
 
     const wordCount = computed(() => (draft.content.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length);
-    const pushScope = (scope, targetId, label) => attempt(async () => {
+    /* One push at a time. The push is synchronous and takes as long as the
+       wiki does; a second click sent a second push alongside it, and a page
+       that had never been published was created twice in BookStack. */
+    const pushing = ref(false);
+    const pushScope = (scope, targetId, label) => (pushing.value ? undefined : attempt(async () => {
+      pushing.value = true;
+      try {
+        await pushNow(scope, targetId, label);
+      } finally {
+        pushing.value = false;
+      }
+    }, 'Publish'));
+    const pushNow = async (scope, targetId, label) => {
       const data = await post(`projects/${project.value.id}/push`, { scope, target_id: targetId });
-      state.project = data.project;
+      applyProject(data);
       // A course that publishes into several wikis answers 200 when only some
       // of them took it, and names the ones that did not in `failed` - which
       // the Publish tab reads and this button used to ignore, saying
@@ -484,7 +511,7 @@ export const ContentTab = {
       } else {
         toast.success(`${label} published.`);
       }
-    }, 'Publish');
+    };
 
     const pushPage = () => pushScope('page', selectedPage.value.id, 'Page');
     const pushChapter = () => pushScope('chapter', selectedChapter.value.id, 'Chapter');
@@ -542,7 +569,10 @@ export const ContentTab = {
     });
     onActivated(() => window.addEventListener('keydown', onKey));
     onDeactivated(() => window.removeEventListener('keydown', onKey));
+    let unmounted = false;
     onBeforeUnmount(() => {
+      unmounted = true;
+      gen.stop = true;
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('beforeunload', onLeave);
       state.generating = false;
@@ -559,7 +589,7 @@ export const ContentTab = {
       runTone, runProgress, runWhere, cronProblem, startSelection,
       confirmBackground, backgroundAnyway, writeHereInstead,
       onDetailChange, detailTarget, detailEntity, tagAdd, tagRemove, tagInherit, tagToggle, inheritedTags,
-      wordCount, pushPage, pushChapter, typesetPage, typesetChapter, confirmDiscard, discardAndGo,
+      wordCount, pushing, pushPage, pushChapter, typesetPage, typesetChapter, confirmDiscard, discardAndGo,
       concurrency, compactNumber,
       editor, previewPane, editorKey,
       syncEnabled: sync.enabled, toggleSync: sync.toggle, claim: sync.claim,
@@ -815,7 +845,7 @@ export const ContentTab = {
                     title="Set the punctuation of this chapter and its pages the way the course language does">
               <app-icon name="quote" :size="13"/> Punctuation
             </button>
-            <button class="btn btn--sm" :disabled="busy" @click="pushChapter"
+            <button class="btn btn--sm" :disabled="busy || pushing" @click="pushChapter"
                     title="Publish this chapter and its pages to BookStack">
               <app-icon name="upload" :size="13"/> Publish chapter
             </button>
@@ -991,7 +1021,7 @@ export const ContentTab = {
 
                 <div class="col gap-2">
                   <span class="eyebrow row gap-2"><app-icon name="upload" :size="12"/> Publish</span>
-                  <button class="btn btn--block" :disabled="!selectedPage.has_content" @click="pushPage">
+                  <button class="btn btn--block" :disabled="!selectedPage.has_content || pushing" @click="pushPage">
                     <app-icon name="upload" :size="14"/> Publish just this page
                   </button>
                   <p class="hint">

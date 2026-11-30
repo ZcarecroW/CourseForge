@@ -7,3 +7,9 @@
 # conversion in either direction keeps what is on disk identical to what was
 # released, which is also what the update archive installs.
 * -text
+
+# The skills an AI coding assistant reads while working on this repository
+# (.claude/skills/) are for developing CourseForge, not for running it: kept
+# out of the release archives, so an installation never serves them.
+/.claude export-ignore
+/.claude/** export-ignore

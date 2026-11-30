@@ -10,7 +10,7 @@ Models are trained on the past. A course about a library written from a model's 
 
 Switch the **Web research** element on for a page, chapter or course ([Content details](content-details.md)) and the page is written against what the web says today, with a `## Sources` list at the end. The **Searches per page** value caps how many searches the model may run (0 lets it decide).
 
-That needs a provider with a server-side search tool: Anthropic, Gemini, OpenRouter or OpenAI. OpenAI's batch queue cannot search, so with OpenAI a page has to be generated live to be researched. It is right for *"is this example still the recommended way?"*, and it is paid for on every page.
+That needs a provider with a server-side search tool: Anthropic, Gemini, OpenRouter or OpenAI. Neither OpenAI's nor OpenRouter's batch queue can search, so with those providers a page has to be generated live to be researched. It is right for *"is this example still the recommended way?"*, and it is paid for on every page.
 
 ## At course level: the research briefing
 

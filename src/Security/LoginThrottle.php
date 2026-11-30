@@ -52,15 +52,16 @@ final class LoginThrottle
      * session view, which has nobody to ask about - it reports the address lock
      * alone, and so tells an anonymous caller nothing about any account.
      */
-    public static function lockoutRemaining(?string $ip = null, string $username = ''): int
+    public static function lockoutRemaining(?string $ip = null, string $username = '', int $before = 0): int
     {
         $ip ??= self::ip();
         $username = trim($username);
         $window = self::window();
         $lock = max(0, Config::int('security.lockout_minutes', 15)) * 60;
         $max = self::maxAttempts();
+        $before = max(0, $before);
 
-        $remaining = self::lockFor('ip = ?', [$ip], self::maxAddressAttempts(), $window, $lock);
+        $remaining = self::lockFor('ip = ?', [$ip], self::maxAddressAttempts(), $window, $lock, $before);
         // The account lock holds against every address - that is what makes
         // it a lock - except the addresses this account has actually signed
         // in from lately. Five wrong guesses from anywhere on the internet
@@ -70,10 +71,48 @@ final class LoginThrottle
         if ($username !== '' && !self::trusted($ip, $username)) {
             $remaining = max(
                 $remaining,
-                self::lockFor('username = ? COLLATE NOCASE', [$username], $max, $window, $lock)
+                self::lockFor('username = ? COLLATE NOCASE', [$username], $max, $window, $lock, $before)
             );
         }
         return $remaining;
+    }
+
+    /**
+     * Claims one attempt, and says whether it may go ahead.
+     *
+     * Asking "is this locked?" and then writing the attempt down is two steps,
+     * and everything that arrives between them reads the same count. Writing
+     * the row before the password was checked closed most of that window -
+     * bcrypt is the slow part - but not all of it: forty requests sent at once
+     * still all asked before any of them had written, and about twice the cap
+     * got a real guess. So the order is reversed. The attempt is written
+     * first, which hands it a place in line - row ids are AUTOINCREMENT and
+     * SQLite writes one at a time, so the id is the order of arrival - and
+     * then only the failures that arrived EARLIER are counted. However many
+     * requests land together, exactly as many as the cap allows find room in
+     * front of them.
+     *
+     * A refused attempt is taken back out. It never reached a password, so it
+     * is not a guess, and counting it would let the lock run from the latest
+     * knock at the door rather than from the latest guess - turning "fifteen
+     * minutes" into "for as long as somebody keeps knocking".
+     *
+     * @return array{id:int,locked_for:int} locked_for > 0 means refused, and the row is already gone
+     */
+    public static function claim(string $ip, string $username): array
+    {
+        $id = self::record($ip, $username, false);
+        $remaining = self::lockoutRemaining($ip, $username, $id);
+        if ($remaining > 0) {
+            Db::run('DELETE FROM login_attempts WHERE id = ?', [$id]);
+        }
+        return ['id' => $id, 'locked_for' => $remaining];
+    }
+
+    /** Takes back one attempt claimed above - a sign-in that turned out to be right. */
+    public static function release(int $id): void
+    {
+        Db::run('DELETE FROM login_attempts WHERE id = ?', [$id]);
     }
 
     /**
@@ -94,13 +133,16 @@ final class LoginThrottle
         return (int)($row['failures'] ?? 0);
     }
 
-    public static function record(string $ip, string $username, bool $ok): void
+    /** @return int the id of the row written, which is its place in line */
+    public static function record(string $ip, string $username, bool $ok): int
     {
         Db::run(
             'INSERT INTO login_attempts (ip, username, ok, ts) VALUES (?,?,?,?)',
             [$ip, trim($username), $ok ? 1 : 0, time()]
         );
+        $id = Db::lastId();
         Db::run('DELETE FROM login_attempts WHERE ts < ?', [time() - 86400]);
+        return $id;
     }
 
     /**
@@ -166,14 +208,17 @@ final class LoginThrottle
      * `lockout_minutes` measured from the most recent failure, so somebody who
      * keeps guessing keeps the door shut on themselves.
      *
+     * $before, when given, counts only the rows written before that id - the
+     * attempts that are ahead of the one asking. See claim().
+     *
      * @param array<int,string> $args
      */
-    private static function lockFor(string $where, array $args, int $max, int $window, int $lock): int
+    private static function lockFor(string $where, array $args, int $max, int $window, int $lock, int $before = 0): int
     {
         $row = Db::row(
             'SELECT COUNT(*) AS failures, COALESCE(MAX(ts), 0) AS last
-               FROM login_attempts WHERE ' . $where . ' AND ok = 0 AND ts > ?',
-            [...$args, time() - $window]
+               FROM login_attempts WHERE ' . $where . ' AND ok = 0 AND ts > ?' . ($before > 0 ? ' AND id < ?' : ''),
+            $before > 0 ? [...$args, time() - $window, $before] : [...$args, time() - $window]
         ) ?? ['failures' => 0, 'last' => 0];
 
         if ((int)$row['failures'] < $max) {

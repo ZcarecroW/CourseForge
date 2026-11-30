@@ -149,6 +149,16 @@ const renderer = {
     const body = token.items.map((item) => this.listitem(item)).join('');
     return `<${tag}${start}${anchor(token)}>\n${body}</${tag}>\n`;
   },
+  /**
+   * A task-list box as a drawn span rather than marked's `<input disabled
+   * type="checkbox">`. The prose policy below forbids `input` - rightly: a form
+   * control in the application's own origin is not something a model's text
+   * may create - so `- [ ] todo` lost its box in the preview while BookStack
+   * draws one on the published page.
+   */
+  checkbox({ checked }) {
+    return `<span class="cf-task${checked ? ' is-checked' : ''}" role="img" aria-label="${checked ? 'done' : 'not done'}"></span> `;
+  },
   table(token) {
     const head = token.header.map((cell) => this.tablecell(cell)).join('');
     const body = token.rows

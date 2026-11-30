@@ -14,6 +14,7 @@ use CourseForge\Support\Config;
 use CourseForge\Support\Http;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\HttpResult;
+use CourseForge\Support\SafeUrl;
 use CourseForge\Support\Text;
 use Throwable;
 
@@ -222,20 +223,29 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
      * Whether `model:batch` will work on this account.
      *
      * The order is deliberate. A local server has no queue and never will, so
-     * it is answered without a network call. A stored probe result is the next
-     * best thing and, crucially, outranks the preset table: the table describes
-     * an endpoint, the probe describes an endpoint *and a key*, and Gemini's
-     * paid-tier-only queue is the reminder that those are different questions.
-     * Only a preset whose queue is documented is believed on its own word, and
-     * a preset marked 'probe' with nothing stored falls back to asking the
-     * endpoint directly - one free GET, cached for this instance.
+     * it is answered without a network call. A preset the table has ruled out
+     * is answered next, also without one: `false` there means either that no
+     * queue exists or that the one which does is a shape the file driver cannot
+     * run - Together's native create answers inside an envelope of its own, and
+     * xAI's takes a name instead of a file - and no probe can overturn the
+     * second, however healthy the route looks. A verdict stored while such a
+     * row still said 'probe' would otherwise go on promising a queue that
+     * orphans a paid batch at the first submit.
+     *
+     * A stored probe result is the next best thing and, crucially, outranks a
+     * table that says yes: the table describes an endpoint, the probe describes
+     * an endpoint *and a key*, and Gemini's paid-tier-only queue is the
+     * reminder that those are different questions. Only a preset whose queue
+     * is documented is believed on its own word, and a preset marked 'probe'
+     * with nothing stored falls back to asking the endpoint directly - one free
+     * GET, cached for this instance.
      */
     public function supportsBatch(): bool
     {
         if ($this->baseUrl === '' || ($this->apiKey === '' && $this->spec->requiresKey)) {
             return false;
         }
-        if ($this->spec->local) {
+        if ($this->spec->local || $this->spec->batchRefused()) {
             return false;
         }
 
@@ -245,9 +255,6 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
         }
         if ($this->spec->batchDeclared()) {
             return true;
-        }
-        if ($this->spec->batchRefused()) {
-            return false;
         }
         return $this->queueSeen ??= $this->queueRouteExists();
     }
@@ -526,7 +533,12 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
             CURLOPT_CONNECTTIMEOUT => max(5, Config::int('app.connect_timeout_seconds', 30)),
             CURLOPT_FOLLOWLOCATION => false,         // the key travels in a header cURL would replay verbatim
             CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_ENCODING => '',                  // decompressed before the callback sees it
+            // Decompressed before the callback sees it, but only in the two
+            // encodings every gateway serves. An empty string would accept
+            // whatever this libcurl was built with, Brotli and zstd included,
+            // and the address is one a user typed: CVE-2026-111497 is a Brotli
+            // decoder flaw that libcurl's automatic decompression reaches.
+            CURLOPT_ENCODING => 'gzip, deflate',
             CURLOPT_NOSIGNAL => true,
             CURLOPT_TCP_KEEPALIVE => 1,
             CURLOPT_TCP_KEEPIDLE => 60,
@@ -545,11 +557,33 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
             },
         ]);
 
+        // The address is one a user typed, or one their provider handed back,
+        // so this stream is held to the rule every other request already
+        // follows through Http: never the cloud metadata service - not by
+        // name, not by what the name resolves to, not by where the connection
+        // lands. See SafeUrl::protect().
+        $refused = false;
+        $refusal = SafeUrl::protect($ch, $url, $refused);
+        if ($refusal !== '') {
+            unset($ch);
+            fclose($spool);
+            throw HttpException::badRequest($this->label() . ': ' . $refusal);
+        }
+
         curl_exec($ch);
+        $blocked = $refused || SafeUrl::refusedAfter($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $errno = curl_errno($ch);
         $error = curl_error($ch);
         unset($ch); // PHP 8 frees the handle; curl_close() is deprecated in 8.5
+
+        if ($blocked) {
+            fclose($spool); // whatever arrived is thrown away unread
+            throw HttpException::badRequest(
+                $this->label() . ': the connection reached the cloud metadata service, so it was abandoned. '
+                . 'CourseForge never calls it.'
+            );
+        }
 
         if ($pending !== '') {
             fwrite($spool, $pending); // a final line with no newline after it

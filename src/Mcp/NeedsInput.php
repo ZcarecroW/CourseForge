@@ -16,8 +16,8 @@ use RuntimeException;
  *     with the answer;
  *   - a client that did not gets an ordinary tool error carrying `$insteadSay`,
  *     which names the argument to supply. That is what every one of these tools
- *     did before MRTR existed, and it stays the behaviour for the clients that
- *     are installed today.
+ *     did before MRTR existed, and it stays the behaviour for every legacy
+ *     client and for a modern one that declared no form elicitation.
  *
  * `covers` is a fingerprint of the situation the question was asked about - for
  * a confirmation, the thing that would happen. It is signed into the

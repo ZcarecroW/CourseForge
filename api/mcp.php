@@ -14,7 +14,8 @@
  * request, and may be limited to some of the tool groups. An installation with
  * no connections has no way in here at all.
  *
- *   claude mcp add --transport http courseforge https://example.com/api/mcp.php  *     --header "Authorization: Bearer cf4_..."
+ *   claude mcp add --transport http courseforge https://example.com/api/mcp.php \
+ *     --header "Authorization: Bearer cf4_..."
  *
  * The whole protocol lives in src/Mcp/Server.php; this file exists so that the
  * endpoint has a URL of its own and so that a failure during boot still answers

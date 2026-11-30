@@ -48,8 +48,10 @@ use Generator;
  * so the queued lane and the live lane refuse exactly the same answers.
  *
  * The uploaded input file is deleted once the answers are safely on this side.
- * It counts against the organisation's storage forever otherwise, and a course
- * of 500 pages uploads a new one every time it is regenerated.
+ * OpenAI now expires a `batch` upload by itself after thirty days, but until
+ * then it counts against the project's storage, a course of 500 pages uploads
+ * a new one every time it is regenerated, and a gateway that copied the API
+ * need not expire anything at all.
  */
 final class OpenAiFileBatch
 {
@@ -274,8 +276,10 @@ final class OpenAiFileBatch
      *
      * Housekeeping, and treated as such: a failure here is not a failed course.
      * The two result files are left alone deliberately - the provider expires
-     * them on its own schedule, and a user who wants to re-import a run inside
-     * that window should still be able to.
+     * them on its own schedule (thirty days on OpenAI unless the batch was
+     * created with `output_expires_after`, which this driver never sends), and
+     * a user who wants to re-import a run inside that window should still be
+     * able to.
      */
     public function release(BatchHandle $handle): void
     {

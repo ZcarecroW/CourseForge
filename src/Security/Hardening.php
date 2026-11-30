@@ -71,7 +71,9 @@ final class Hardening
             'probes' => is_array($check['probes'] ?? null) ? $check['probes'] : [],
             'server' => is_array($check['server'] ?? null) ? array_merge(self::server(), $check['server']) : self::server(),
             'base_url' => (string)($check['base_url'] ?? ''),
-            'acknowledged' => $ack,
+            // Only an acknowledgement that still holds, so the screen offers
+            // the confirmation again instead of "accepted" beside a lock.
+            'acknowledged' => self::covers($verdict, $ack) ? $ack : null,
             'locked' => self::lockedBy($verdict, $ack),
             'data_under_root' => DataDirectory::isUnderDocumentRoot(),
             'data_dir' => Text::path(CF_DATA),
@@ -93,7 +95,28 @@ final class Hardening
     /** @param array<string,mixed>|null $ack */
     private static function lockedBy(string $verdict, ?array $ack): bool
     {
-        return $verdict !== self::VERDICT_SECURE && $ack === null;
+        return $verdict !== self::VERDICT_SECURE && !self::covers($verdict, $ack);
+    }
+
+    /**
+     * Whether an acknowledgement still speaks for the verdict now on record.
+     *
+     * An administrator accepts the verdict they were shown, and anything
+     * milder. Accepting "could not be verified" - a proxy that will not let
+     * the server fetch itself - is a judgement about not knowing; it says
+     * nothing about a server that has since been caught handing out its
+     * database, and letting it unlock the secret fields after a recheck said
+     * "exposed" turned a shrug into consent nobody gave. An acknowledgement
+     * of "exposed" covers everything below it, because nothing is milder.
+     *
+     * @param array<string,mixed>|null $ack
+     */
+    private static function covers(string $verdict, ?array $ack): bool
+    {
+        if ($ack === null) {
+            return false;
+        }
+        return $verdict !== self::VERDICT_EXPOSED || (string)($ack['verdict'] ?? '') === self::VERDICT_EXPOSED;
     }
 
     /** The gate every write of a secret passes through. */
@@ -192,6 +215,14 @@ final class Hardening
             $result['verdict'] = self::VERDICT_EXPOSED;
             $result['reason'] = 'The server handed back ' . count($exposed) . ' file' . (count($exposed) === 1 ? '' : 's')
                 . ' it must refuse: ' . implode(', ', array_map(static fn(array $p): string => $p['path'], $exposed)) . '.';
+            // An acknowledgement of something milder is spent now, not merely
+            // suspended: if the files stop being served and the verdict falls
+            // back to "unverified", the lock should not quietly lift again on
+            // the strength of a risk accepted before anybody knew this.
+            $ack = self::acknowledgement();
+            if ($ack !== null && !self::covers(self::VERDICT_EXPOSED, $ack)) {
+                self::revokeAcknowledgement();
+            }
         } elseif ($undecided !== []) {
             $result['verdict'] = self::VERDICT_UNVERIFIED;
             $result['reason'] = 'The server answered, but not clearly enough to be sure about '
@@ -310,22 +341,49 @@ final class Hardening
         $body = $answer['body'];
         $marker = $probe['marker'] === 'probe' ? $token : $probe['marker'];
         $served = $answer['status'] >= 200 && $answer['status'] < 300;
+        $via = $answer['redirects'] > 0
+            ? ' after ' . $answer['redirects'] . ' redirect' . ($answer['redirects'] === 1 ? '' : 's') . ' to ' . $answer['url']
+            : '';
 
         if ($served && $marker !== '' && stripos($body, $marker) !== false) {
             $row['outcome'] = 'exposed';
-            $row['detail'] = 'HTTP ' . $answer['status'] . ', and the file came back.';
+            $row['detail'] = 'HTTP ' . $answer['status'] . $via . ', and the file came back.';
+        } elseif (self::inconclusive($answer['status'])) {
+            // An answer that is not about the file at all. A redirect still
+            // standing after the ones fetch() follows - a loop, a hop to
+            // something other than http or https - says where the file might
+            // be without saying whether it is there; 429 and the gateway
+            // errors are a proxy or a rate limiter speaking for a server it
+            // did not ask. Counting any of them as a refusal is how a host
+            // that redirects every request to its https address used to pass
+            // as secure while the database was one more hop away.
+            $row['outcome'] = $probe['critical'] ? 'undecided' : 'refused';
+            $row['detail'] = 'HTTP ' . $answer['status'] . $via . ', which is not an answer about the file itself.';
         } elseif ($served) {
             // 200 with something else in the body: a front controller that
             // answers every path with index.html, a custom error page, or a
             // PHP file that ran and printed nothing. Not the file - but for a
             // file that holds a secret, "not sure" is not "safe".
             $row['outcome'] = $probe['critical'] && trim($body) === '' ? 'undecided' : 'refused';
-            $row['detail'] = 'HTTP ' . $answer['status'] . ', but not the file itself'
+            $row['detail'] = 'HTTP ' . $answer['status'] . $via . ', but not the file itself'
                 . ($row['outcome'] === 'undecided' ? ' - an empty answer, which could be the file being run rather than served' : '') . '.';
         } else {
-            $row['detail'] = 'HTTP ' . $answer['status'] . '.';
+            $row['detail'] = 'HTTP ' . $answer['status'] . $via . '.';
         }
         return $row;
+    }
+
+    /**
+     * Statuses that say nothing about whether the file would be served.
+     *
+     * A plain 500 is deliberately not among them. Apache answers 500 for every
+     * file in a directory whose .htaccess uses a directive the host has not
+     * allowed - which is a refusal in every sense that matters here - and a
+     * PHP file that died on the way is not a file being handed out either.
+     */
+    public static function inconclusive(int $status): bool
+    {
+        return ($status >= 300 && $status < 400) || in_array($status, [429, 502, 503, 504], true);
     }
 
     /**
@@ -338,12 +396,20 @@ final class Hardening
      * talking to itself, sends nothing, and learns nothing a stranger could
      * not learn by asking the same URL.
      *
-     * @return array{status:int,body:string,error:string}
+     * Redirects are followed, a few of them, wherever they lead over http or
+     * https, and the answer at the end is the one judged. That is what a
+     * stranger's browser does with the same URL, and judging the redirect
+     * itself instead meant that a host sending every plain-http request on to
+     * its https address - most of them, and every proxy in front of one -
+     * passed as "refused" while the database waited one hop further on. The
+     * request carries nothing worth keeping from wherever it lands.
+     *
+     * @return array{status:int,body:string,error:string,redirects:int,url:string}
      */
     private static function fetch(string $url, bool $verify = true): array
     {
         if (!function_exists('curl_init')) {
-            return ['status' => 0, 'body' => '', 'error' => 'the PHP cURL extension is not enabled'];
+            return ['status' => 0, 'body' => '', 'error' => 'the PHP cURL extension is not enabled', 'redirects' => 0, 'url' => $url];
         }
 
         $body = '';
@@ -354,7 +420,9 @@ final class Hardening
             CURLOPT_HTTPGET => true,
             CURLOPT_RETURNTRANSFER => false,
             CURLOPT_HEADER => false,
-            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 3,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 10,
@@ -373,11 +441,12 @@ final class Hardening
         $errno = curl_errno($ch);
         $error = curl_error($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $hops = ['redirects' => (int)curl_getinfo($ch, CURLINFO_REDIRECT_COUNT), 'url' => (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL)];
         unset($ch);
 
         // Cut off by the cap above: the bytes that arrived are the answer.
         if ($errno === CURLE_WRITE_ERROR && $status > 0) {
-            return ['status' => $status, 'body' => $body, 'error' => ''];
+            return ['status' => $status, 'body' => $body, 'error' => ''] + $hops;
         }
         // A certificate this server cannot verify about itself - self-signed,
         // or a chain the host's bundle does not hold - is not what this check
@@ -386,9 +455,12 @@ final class Hardening
             return self::fetch($url, false);
         }
         if ($errno !== 0 && $status === 0) {
-            return ['status' => 0, 'body' => $body, 'error' => $error . ' (errno ' . $errno . ')'];
+            return ['status' => 0, 'body' => $body, 'error' => $error . ' (errno ' . $errno . ')'] + $hops;
         }
-        return ['status' => $status, 'body' => $body, 'error' => ''];
+        // Anything else that stopped the transfer - too many redirects, one to
+        // a scheme that is not followed - leaves the last status standing, and
+        // probe() reads a 3xx as the "not sure" it is.
+        return ['status' => $status, 'body' => $body, 'error' => ''] + $hops;
     }
 
     /** The address to ask, or '' when there is none worth trying. */

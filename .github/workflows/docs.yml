@@ -43,10 +43,17 @@ jobs:
         with:
           node-version: 26
 
-      - name: Make sure PHP is there
-        run: |
-          command -v php || { sudo apt-get update -qq && sudo apt-get install -y -qq php-cli php-mbstring; }
-          php --version
+      # tools/docs-data.php loads src/, so the PHP that builds the site has to
+      # meet the floor the code is written for (Diagnostics::PHP_FLOOR, 8.5.13
+      # since 5.5) rather than be whatever the runner image happens to carry.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring
+          coverage: none
+
+      - name: Show PHP
+        run: php --version
 
       - name: Build and publish
         env:

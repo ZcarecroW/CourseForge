@@ -11,8 +11,8 @@ use CourseForge\Support\HttpException;
 /**
  * Handing a course to another account.
  *
- * Moving a course is not one `UPDATE`. A course sits at the centre of four
- * things that are all owned per account, and three of them break quietly if
+ * Moving a course is not one `UPDATE`. A course sits at the centre of five
+ * things that are all owned per account, and four of them break quietly if
  * only the course moves:
  *
  *   - **the profile** carries an API key and belongs to the old owner, so it is
@@ -20,6 +20,8 @@ use CourseForge\Support\HttpException;
  *   - **the run history** is stored with the owner's name on it, and
  *     `Runs::forProject()` looks it up by that name - so a course whose runs
  *     stayed behind appears to the new owner never to have been generated.
+ *   - **the tasks** - a publish or a link pass - carry the owner's name too,
+ *     and a slice opens the course under it.
  *   - **the tag links** point at the old owner's library, and `Tags::require()`
  *     filters by owner - so the new owner gets "Tag not found" on their own
  *     course. Each linked tag is matched by name in the receiving library, or
@@ -78,6 +80,14 @@ final class Transfers
             );
 
             $runs = Db::run('UPDATE batch_jobs SET username = ? WHERE project_id = ?', [$to, $projectId])->rowCount();
+
+            // A task names the owner it works as, and every slice opens the
+            // course under that name. One left behind looked the course up
+            // under the old owner, found nothing, and ended with "Course not
+            // found" - on a course that plainly exists. Moved, an open task
+            // instead meets the real reason it cannot go on yet: the course
+            // has no profile until the new owner chooses one.
+            Db::run('UPDATE tasks SET username = ? WHERE project_id = ?', [$to, $projectId]);
 
             $tags = 0;
             $created = 0;

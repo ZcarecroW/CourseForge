@@ -89,10 +89,13 @@ final class Tool
     /**
      * Client-specific hints, in the `_meta` slot the protocol reserves for them.
      *
-     * Claude Code truncates a tool result at 25,000 tokens by default, which a
-     * finished course would blow through several times over. A tool that can
-     * legitimately return a great deal says so here rather than being silently
-     * cut off half way through a page.
+     * Claude Code moves a tool result out of the conversation and into a file
+     * once it passes 25,000 tokens (MAX_MCP_OUTPUT_TOKENS) or 50,000
+     * characters, which a finished course would pass several times over. A
+     * tool that can legitimately return a great deal says so here, and Claude
+     * Code raises that tool's threshold to the declared figure, up to a hard
+     * ceiling of 500,000 characters - which is why the value is capped at the
+     * same number (code.claude.com/docs/en/mcp, checked 2026-11-30).
      *
      * @return array<string,mixed>
      */

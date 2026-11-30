@@ -140,9 +140,7 @@ final class Tools
         $allowed = Scopes::effective($actor, $scopes);
 
         if ($tool === null || !self::visible($tool, $actor, $allowed)) {
-            throw HttpException::notFound(
-                'There is no tool called "' . $name . '" on this connection. Call tools/list to see what there is.'
-            );
+            throw HttpException::notFound(self::unknown($name));
         }
 
         // For the duration of this call, a tool may ask what the connection
@@ -163,6 +161,28 @@ final class Tools
         }
 
         return ['text' => self::json($result), 'data' => $result];
+    }
+
+    /**
+     * Whether a tool of this name exists on this connection.
+     *
+     * The server asks before a call is made, so that an unknown tool can be
+     * answered as the protocol error the specification says it is rather than
+     * as a tool that ran and failed. The answer comes from visible(), the same
+     * place call() and catalogue() ask, so the three cannot disagree.
+     *
+     * @param string[] $scopes
+     */
+    public static function available(Actor $actor, string $name, array $scopes = []): bool
+    {
+        $tool = self::registry()[$name] ?? null;
+        return $tool !== null && self::visible($tool, $actor, Scopes::effective($actor, $scopes));
+    }
+
+    /** What an unknown tool is called, in the one sentence every refusal uses. */
+    public static function unknown(string $name): string
+    {
+        return 'There is no tool called "' . $name . '" on this connection. Call tools/list to see what there is.';
     }
 
     /**

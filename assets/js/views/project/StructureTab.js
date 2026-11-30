@@ -156,6 +156,11 @@ export const StructureTab = {
           atRisk.value = data.at_risk ?? [];
           return;
         }
+        // Applied on the server, so the editor shows what is stored now. The
+        // watcher above adopts a stored outline only while nothing has been
+        // typed, which kept edits made before the generation on screen - marked
+        // unapplied, ready to put the old outline back over the new one.
+        if (data.project?.id === project.value?.id) markdown.value = project.value.structure_md ?? '';
         designOpen.value = false;
         toast.success(refine ? 'Structure revised.' : 'Structure generated.');
       } finally {
@@ -210,8 +215,9 @@ export const StructureTab = {
       }
     }, 'Plan page scopes');
 
+    // A refused save has already said so; it must not be followed by a success.
     const saveTopic = () => saveSettings({ topic: topic.value }, { silent: true })
-      .then(() => toast.success('Course prompt saved.'));
+      .then((saved) => { if (saved) toast.success('Course prompt saved.'); });
 
     const revert = () => { markdown.value = project.value?.structure_md ?? ''; };
 

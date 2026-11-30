@@ -16,9 +16,12 @@ use RuntimeException;
  */
 final class Db
 {
-    public const SCHEMA_VERSION = 11;
+    public const SCHEMA_VERSION = 12;
 
     private static ?PDO $pdo = null;
+
+    /** Whether transaction() has a transaction open; see inTransaction(). */
+    private static bool $open = false;
 
     public static function file(): string
     {
@@ -108,28 +111,52 @@ final class Db
         };
 
         $pdo = self::pdo();
-        if ($pdo->inTransaction()) {
+        if (self::inTransaction()) {
             return $work();
         }
 
         // Begun and ended through exec() rather than PDO's own methods, which
-        // have no way to ask for a kind. inTransaction() still answers correctly
-        // either way - the SQLite driver reads it from the connection rather
-        // than from a flag of its own - so the nesting guard above is unaffected.
+        // have no way to ask for a kind - and therefore tracked here, because
+        // PDO::inTransaction() does not see it on every supported PHP (see
+        // inTransaction() below).
         $pdo->exec($begin);
+        self::$open = true;
         try {
             $result = $work();
             $pdo->exec('COMMIT');
+            self::$open = false;
             return $result;
         } catch (\Throwable $e) {
             // A COMMIT that failed usually leaves the transaction open, but not
-            // always; rolling back what is no longer there would replace the
-            // error worth reading with one that is not.
-            if ($pdo->inTransaction()) {
+            // always, and SQLite rolls a few errors back on its own. So the
+            // rollback is attempted either way and whatever it raises stays
+            // here: "no transaction is active" would replace the error worth
+            // reading with one that is not.
+            try {
                 $pdo->exec('ROLLBACK');
+            } catch (\Throwable) {
             }
+            self::$open = false;
             throw $e;
         }
+    }
+
+    /**
+     * Whether a transaction is open on the connection.
+     *
+     * PDO::inTransaction() alone is not the answer. Up to PHP 8.3 the SQLite
+     * driver answers it from a flag that only PDO::beginTransaction() sets, so a
+     * transaction begun with exec('BEGIN IMMEDIATE') reads as "none" there - and
+     * on 8.1 to 8.3 every nested transaction() then tried a second BEGIN
+     * ("cannot start a transaction within a transaction"), and a closure that
+     * threw left its transaction open with nothing rolled back, so the rest of
+     * the request wrote into a transaction that was never committed. From 8.4
+     * the driver asks SQLite itself; the flag kept here covers the versions
+     * before that.
+     */
+    public static function inTransaction(): bool
+    {
+        return self::$open || (self::$pdo instanceof PDO && self::$pdo->inTransaction());
     }
 
     /* ------------------------------------------------------------- schema */
@@ -559,6 +586,30 @@ final class Db
         self::ensureColumn($pdo, 'tag_links', 'auto', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn($pdo, 'tag_links', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
 
+        // Version 12: where a push left each item in a wiki, beside what it
+        // said. The fingerprint covers a chapter's or a page's text and not its
+        // place, so a page moved to another chapter, or anything reordered,
+        // was pushed and yet badged "up to date" until it had been. A page
+        // records the chapter it was sent to - the local chapter id, which is
+        // the same in every wiki, where BookStack's differs from one to the
+        // next - and every item the priority it was sent with.
+        //
+        // A plain number rather than a reference to chapters: the chapter it
+        // names may be deleted by the next outline, and that is precisely the
+        // move it is here to notice. NULL, which every row pushed before this
+        // column existed carries, means "not known" and never counts as moved
+        // - an upgrade must not mark a whole published course out of sync. The
+        // next push that touches the item records it.
+        //
+        // The same columns on chapters and pages are the mirror of the first
+        // destination, as bs_id and pushed_hash beside them are; see
+        // Publish\Targets::mirror().
+        self::ensureColumn($pdo, 'publish_items', 'pushed_chapter_id', 'INTEGER');
+        self::ensureColumn($pdo, 'publish_items', 'pushed_priority', 'INTEGER');
+        self::ensureColumn($pdo, 'chapters', 'pushed_priority', 'INTEGER');
+        self::ensureColumn($pdo, 'pages', 'pushed_chapter_id', 'INTEGER');
+        self::ensureColumn($pdo, 'pages', 'pushed_priority', 'INTEGER');
+
         // Version 5 turned a "batch job" into a generation run that may be
         // served either by a provider's queue or by CourseForge's own cron
         // worker. The tables kept their names - there is live data in them and a
@@ -666,8 +717,8 @@ final class Db
             self::upgradeToV8($pdo);
         }
         // Version 9 adds bookstackdev_profiles, version 10 adds tasks and
-        // task_log, and version 11 adds pages.scope - all made above; nothing
-        // to move.
+        // task_log, version 11 adds pages.scope, and version 12 the pushed
+        // chapter and priority - all made above; nothing to move.
         if (self::schemaVersion($pdo) < self::SCHEMA_VERSION) {
             self::setMeta($pdo, 'schema_version', (string)self::SCHEMA_VERSION);
         }

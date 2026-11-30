@@ -451,7 +451,19 @@ function htmlTagCompletions() {
     let result = htmlCompletionSource(new CompletionContext(EditorState.create({ extensions: htmlNoMatch }), 0, true));
     return _tagCompletions = result ? result.options : [];
 }
-const nonPlainText = /code|horizontalrule|html|link|comment|processing|escape|entity|image|mark|url/i;
+const nonLinkContent = /link|processing|image|url/i;
+function crossesSide(node, range) {
+    let { from, to } = node;
+    if (to <= range.from || from >= range.to || from < range.from && to > range.to)
+        return false;
+    let sNode = node.node, first = sNode.firstChild, last = sNode.lastChild;
+    // Drop marks directly inside the node, if any
+    if (first && last && first.from == from && last.to == to && /Mark/.test(first.name) && last.name == first.name) {
+        from = first.to;
+        to = last.from;
+    }
+    return (range.from < from || range.to > to) && (from < range.from || to > range.to);
+}
 /**
 An extension that intercepts pastes when the pasted content looks
 like a URL and the selection is non-empty and selects regular
@@ -472,13 +484,18 @@ const pasteURLAsLink = /*@__PURE__*/EditorView.domEventHandlers({
             return false;
         let tree = syntaxTree(view.state), crossesNode = false;
         // Verify that no nodes are started/ended between the selection
-        // points, and we're not inside any non-plain-text construct.
+        // points, and we're not inside any construct that cannot be
+        // inside a link.
         tree.iterate({
             from: main.from, to: main.to,
-            enter: node => { if (node.from > main.from || nonPlainText.test(node.name))
-                crossesNode = true; },
-            leave: node => { if (node.to < main.to)
-                crossesNode = true; }
+            enter: node => {
+                if (nonLinkContent.test(node.name) || crossesSide(node, main))
+                    crossesNode = true;
+            },
+            leave: node => {
+                if (nonLinkContent.test(node.name) || crossesSide(node, main))
+                    crossesNode = true;
+            }
         });
         if (crossesNode)
             return false;

@@ -13,6 +13,7 @@ use CourseForge\Support\Config;
 use CourseForge\Support\Http;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\HttpResult;
+use CourseForge\Support\SafeUrl;
 use CourseForge\Support\Text;
 use Generator;
 use Throwable;
@@ -421,7 +422,11 @@ final class AnthropicInlineBatch
             CURLOPT_CONNECTTIMEOUT => max(5, Config::int('app.connect_timeout_seconds', 30)),
             CURLOPT_FOLLOWLOCATION => false,         // x-api-key is a custom header and cURL would replay it
             CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_ENCODING => '',                  // decompressed before the callback sees it
+            // Decompressed before the callback sees it. Named rather than '' (which
+            // means every encoding this libcurl has, Brotli and zstd included):
+            // CVE-2026-111497 was reachable through cURL's automatic Brotli
+            // decompression, and gzip is all the API sends anyway.
+            CURLOPT_ENCODING => 'gzip, deflate',
             CURLOPT_NOSIGNAL => true,
             CURLOPT_TCP_KEEPALIVE => 1,
             CURLOPT_TCP_KEEPIDLE => 60,
@@ -440,11 +445,33 @@ final class AnthropicInlineBatch
             },
         ]);
 
+        // The address is one a user typed, or one their provider handed back,
+        // so this stream is held to the rule every other request already
+        // follows through Http: never the cloud metadata service - not by
+        // name, not by what the name resolves to, not by where the connection
+        // lands. See SafeUrl::protect().
+        $refused = false;
+        $refusal = SafeUrl::protect($ch, $url, $refused);
+        if ($refusal !== '') {
+            unset($ch);
+            fclose($spool);
+            throw HttpException::badRequest(self::LABEL . ': ' . $refusal);
+        }
+
         curl_exec($ch);
+        $blocked = $refused || SafeUrl::refusedAfter($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $errno = curl_errno($ch);
         $error = curl_error($ch);
         unset($ch); // PHP 8 frees the handle; curl_close() is deprecated in 8.5
+
+        if ($blocked) {
+            fclose($spool); // whatever arrived is thrown away unread
+            throw HttpException::badRequest(
+                self::LABEL . ': the connection reached the cloud metadata service, so it was abandoned. '
+                . 'CourseForge never calls it.'
+            );
+        }
 
         if ($pending !== '') {
             fwrite($spool, $pending); // a final line with no newline after it

@@ -482,7 +482,9 @@ final class GitHub
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_ENCODING => '',
+            // gzip and deflate by name: '' would switch on every decoder the
+            // libcurl build has, brotli and zstd among them, for no gain.
+            CURLOPT_ENCODING => 'gzip, deflate',
             CURLOPT_NOSIGNAL => true,
             CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$collected): int {
                 $length = strlen($line);

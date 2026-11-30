@@ -155,8 +155,11 @@ export function isSkippedLang(lang) {
 
 /* Mermaid blocks lose their language class when BookStack mounts CodeMirror,
    so the first keyword of the diagram is used as a second line of defence.
-   Without this the block is auto-detected and rendered as code. */
-const MERMAID_START = /^\s*(?:%%\{[\s\S]*?\}%%\s*)?(?:graph\s+(?:TB|TD|BT|RL|LR)\b|flowchart(?:-elk)?\s+(?:TB|TD|BT|RL|LR)\b|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|journey|gantt|pie\b|requirementDiagram|gitGraph|mindmap|timeline|quadrantChart|zenuml|kanban|C4(?:Context|Container|Component|Dynamic|Deployment)|(?:sankey|xychart|block|packet|architecture|radar|treemap)-beta)\b/;
+   Without this the block is auto-detected and rendered as code. The list
+   follows Mermaid 12.4: an optional front-matter block, and the keywords 12.x
+   added or took the -beta off (agentflow, swimlane-beta, venn-beta, xychart,
+   treemap and the others), which used to fall through to code. */
+const MERMAID_START = /^\s*(?:---\r?\n[\s\S]*?\r?\n---\s*)?(?:%%\{[\s\S]*?\}%%\s*)?(?:graph\s+(?:TB|TD|BT|RL|LR)\b|flowchart(?:-elk)?\s+(?:TB|TD|BT|RL|LR)\b|sequenceDiagram|classDiagram(?:-v2)?|stateDiagram(?:-v2)?|erDiagram|journey|gantt|pie\b|requirementDiagram|gitGraph|mindmap|timeline|quadrantChart|zenuml|kanban|C4(?:Context|Container|Component|Dynamic|Deployment)|(?:sankey|xychart|block|packet|treemap)(?:-beta)?\b|architecture(?:-beta)?\b|radar-beta|treeView-beta|usecase-beta|swimlane-beta|venn-beta|wardley-beta|cynefin-beta|ishikawa(?:-beta)?|eventmodeling|agentflow(?:-beta)?|railroad(?:-(?:abnf|ebnf|peg))?-beta)\b/;
 
 export function looksLikeMermaid(code) {
   return MERMAID_START.test(String(code || ''));

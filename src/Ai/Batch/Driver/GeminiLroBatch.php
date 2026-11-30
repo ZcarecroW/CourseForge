@@ -41,7 +41,16 @@ use Throwable;
  * submission has to be made again. Every handle this returns therefore carries
  * an `expiresAt` 48 hours out so a scheduler can see the cliff coming, and an
  * expired poll spells the rule out in its error text. Results that did arrive
- * stay downloadable for six weeks.
+ * are taken to stay downloadable for six weeks - see RETENTION_DAYS for how
+ * firm that number is.
+ *
+ * The answers can be in either of two places on a finished Operation. The
+ * guide reads them from `.response`, and the batch resource itself - which
+ * `.metadata` carries - has an `output` field of the same type, so both are
+ * read. And a finished, successful job whose answers are in neither place is
+ * not read as "no answers": developers have reported exactly that reply for
+ * large jobs whose results arrived later, and settling it would write every
+ * page off as unanswered when the work was done and paid for.
  *
  * Only the inline lane is built. Google offers a second one that uploads a
  * JSONL file of up to 2 GB, but reaching it means driving the resumable File
@@ -61,7 +70,16 @@ final class GeminiLroBatch
      */
     public const EXPIRY_SECONDS = 172800;
 
-    /** How long finished results stay downloadable - six weeks. */
+    /**
+     * How long finished results stay downloadable - six weeks.
+     *
+     * The least certain number in this file. The current Batch API guide
+     * (checked 2026-11-30) states the 48 hour expiry and says nothing about how
+     * long results are kept; six weeks is the figure developers quote from an
+     * earlier version of it. It is used only to decide when a run that was
+     * never collected stops being worth polling, so erring long costs a few
+     * wasted polls and erring short would abandon pages that were paid for.
+     */
     public const RETENTION_DAYS = 42;
 
     public function __construct(
@@ -183,7 +201,7 @@ final class GeminiLroBatch
         ];
 
         $ref = [];
-        $file = trim((string)($data['response']['responsesFile'] ?? ''));
+        $file = trim((string)(self::outputOf($data)['responsesFile'] ?? ''));
         if ($file !== '') {
             // Only knowable once the job has finished, and the reason poll is
             // allowed to write back into the handle at all.
@@ -213,14 +231,73 @@ final class GeminiLroBatch
         $this->assertJson($res, 'the batch results', $url);
 
         $data = is_array($res->data) ? $res->data : [];
-        $response = is_array($data['response'] ?? null) ? $data['response'] : [];
+        $response = self::outputOf($data);
 
         $file = trim((string)($response['responsesFile'] ?? $handle->refValue('responses_file')));
         if ($file !== '') {
             return $this->download($file);
         }
 
+        if (!isset($response['inlinedResponses'])) {
+            self::assertNothingWasAnswered($data);
+        }
+
         return self::readInline($response);
+    }
+
+    /**
+     * Where the answers are on this Operation, from whichever field has them.
+     *
+     * `.response` is what the guide reads and is preferred. The batch resource
+     * in `.metadata` has an `output` of the same GenerateContentBatchOutput
+     * type, and reading it as well costs nothing against the day a reply puts
+     * the answers there and not in `.response`.
+     *
+     * @param array<string,mixed> $data
+     * @return array<string,mixed>
+     */
+    private static function outputOf(array $data): array
+    {
+        foreach ([$data['response'] ?? null, $data['metadata']['output'] ?? null] as $candidate) {
+            if (is_array($candidate)
+                && (isset($candidate['inlinedResponses']) || trim((string)($candidate['responsesFile'] ?? '')) !== '')
+            ) {
+                return $candidate;
+            }
+        }
+        return is_array($data['response'] ?? null) ? $data['response'] : [];
+    }
+
+    /**
+     * Refuses to read a successful job that came back with no answers in it.
+     *
+     * Returning an empty set here is not neutral: the caller writes off every
+     * page it did not get an answer for. So when Google's own counters say
+     * requests were answered and the reply carries none of them, this throws,
+     * the run stays open and the next poll asks again. A job that genuinely
+     * answered nothing - cancelled before it started, or expired, which
+     * returns nothing by rule - has counters of zero or a state other than
+     * SUCCEEDED, and is read as the empty set it is.
+     *
+     * @param array<string,mixed> $data
+     */
+    private static function assertNothingWasAnswered(array $data): void
+    {
+        if (self::mapState(self::stateOf($data), ($data['done'] ?? false) === true) !== BatchStatus::DONE) {
+            return;
+        }
+        $stats = is_array($data['metadata']['batchStats'] ?? null) ? $data['metadata']['batchStats'] : [];
+        // int64 counters arrive as JSON strings; (int) is what makes "12" > 0.
+        $answered = (int)($stats['successfulRequestCount'] ?? 0) + (int)($stats['failedRequestCount'] ?? 0);
+        if ($answered <= 0) {
+            return;
+        }
+        throw HttpException::badRequest(
+            'Google Gemini reports this batch finished with ' . $answered . ' answered request'
+            . ($answered === 1 ? '' : 's') . ', but the reply carried none of the answers. That has been seen '
+            . 'with large jobs whose results became readable later, so nothing was written off; the next check '
+            . 'asks again.'
+        );
     }
 
     /* --------------------------------------------------------------- cancel */

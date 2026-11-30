@@ -24,7 +24,7 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue';
 import {
   state, isSignedIn, isAdmin, minPassword, mustChangePassword, secretsLocked, ADMIN_VIEWS,
-  loadSetup, loadSession, loadWorkspace, probeUpdate, go, stayPut, signOut,
+  loadSetup, loadSession, loadWorkspace, probeUpdate, go, stayPut, signOut, unsavedWork,
 } from '@/core/store.js';
 import { toast, attempt, toasts, dismiss } from '@/core/toast.js';
 import { post, put } from '@/core/api.js';
@@ -148,6 +148,9 @@ const COMPONENT_FOR = {
 /* What a destination is called when it has to be named in a sentence. The
    store holds the view a held-up move was heading for; the words for it are
    the sidebar's, and the sidebar is here. */
+/** The destination state.leaving names when the move held up is signing out. */
+const SIGN_OUT = '@sign-out';
+
 const NAME_OF = Object.fromEntries(
   [...NAV, ...ADMIN_NAV].map((item) => [item.view, item.label]).concat([['project', 'the course']]),
 );
@@ -271,7 +274,7 @@ export const App = {
        stands on the screens the workspace draws. */
     watch(
       () => state.ready && isSignedIn.value && !mustChangePassword.value && state.user?.tour_seen === false,
-      (due) => { if (due && !tour.active) setTimeout(() => { if (!tour.active) startTour(); }, 600); },
+      (due) => { if (due && !tour.active) setTimeout(() => { if (!tour.active) startTour(null, { auto: true }); }, 600); },
       { immediate: true },
     );
 
@@ -302,10 +305,16 @@ export const App = {
        asking is a dialog and the store never renders one. Leaving is still the
        person's decision - this only makes sure it is one they made. */
 
+    const signingOut = computed(() => state.leaving?.view === SIGN_OUT);
     const leavingFor = computed(() => NAME_OF[state.leaving?.view] ?? 'another screen');
 
     const leaveAnyway = () => {
       const view = state.leaving?.view;
+      if (view === SIGN_OUT) {
+        state.leaving = null;
+        signOutNow();
+        return;
+      }
       if (view) go(view, { discard: true });
     };
 
@@ -370,7 +379,24 @@ export const App = {
       }
     }, 'Change password');
 
-    const logout = () => attempt(async () => {
+    /* Signing out leaves every screen at once, so it asks the questions
+       leaving one screen asks. It asked neither: an unsaved page, outline,
+       profile or setting went with the click, and a generation running in
+       the tab was orphaned mid-request. */
+    const logout = () => {
+      if (state.generating) {
+        toast.error('Wait for the generation to finish, or stop it first.');
+        return undefined;
+      }
+      const summary = unsavedWork();
+      if (summary) {
+        showAccount.value = false;
+        state.leaving = { view: SIGN_OUT, summary };
+        return undefined;
+      }
+      return signOutNow();
+    };
+    const signOutNow = () => attempt(async () => {
       await signOut();
       showAccount.value = false;
     }, 'Sign out');
@@ -379,7 +405,7 @@ export const App = {
       state, isSignedIn, isAdmin, minPassword, mustChangePassword,
       activeView, navItems, adminItems, updateAvailable, roleLabel, go, installationName,
       tour, startTour, securityBanner, securityWords,
-      leavingFor, leaveAnyway, stayPut,
+      leavingFor, leaveAnyway, stayPut, signingOut,
       toasts, dismiss,
       showAccount, account, openAccount, closeAccount, saveDisplayName, changePassword, logout,
       resolvedTheme, setTheme, themePref, THEMES, initials,
@@ -574,14 +600,14 @@ export const App = {
            Enter does. -->
       <app-modal v-if="state.leaving" title="Leave without saving?" icon="alert" @close="stayPut">
         <p class="hint">
-          This screen is holding <strong>{{ state.leaving.summary }}</strong>. Going to
-          {{ leavingFor }} now throws that work away, and there is no way to get it back.
+          This screen is holding <strong>{{ state.leaving.summary }}</strong>.
+          {{ signingOut ? 'Signing out' : 'Going to ' + leavingFor }} now throws that work away, and there is no way to get it back.
         </p>
         <p class="hint">Staying brings you back to it exactly as you left it.</p>
 
         <template #footer>
           <button class="btn" @click="stayPut"><app-icon name="arrow-left" :size="14"/> Stay on this screen</button>
-          <button class="btn btn--danger" @click="leaveAnyway"><app-icon name="trash" :size="14"/> Leave and discard</button>
+          <button class="btn btn--danger" @click="leaveAnyway"><app-icon name="trash" :size="14"/> {{ signingOut ? 'Sign out and discard' : 'Leave and discard' }}</button>
         </template>
       </app-modal>
     </div>

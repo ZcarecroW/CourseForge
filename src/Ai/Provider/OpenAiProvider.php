@@ -21,7 +21,10 @@ use CourseForge\Support\HttpResult;
  *
  *   - `max_tokens` is a hard 400 on every reasoning model and has to become
  *     `max_completion_tokens`, decided from the model id because the model list
- *     carries no capability metadata to ask instead,
+ *     carries no capability metadata to ask instead - and towards OpenAI
+ *     itself the cap is always sent under that name, because `max_tokens` is
+ *     deprecated there for every model and the newer name is accepted by all
+ *     of them,
  *   - the same models reject `temperature`, `top_p`, the two penalties,
  *     `logit_bias` and `logprobs` outright rather than ignoring them, so those
  *     are stripped rather than sent,
@@ -34,15 +37,20 @@ use CourseForge\Support\HttpResult;
  *     deprecation telemetry and is surfaced as a badge rather than copied into
  *     a hardcoded table that would rot.
  *
- * One request leaves that shape: a live page that researches. Searching needs
- * the Responses API on every model that is not search-tuned, so chat() sends
- * those there and reads the answer back from its different envelope.
+ * Two kinds of request leave that shape. A live page that researches is one:
+ * searching needs the Responses API on every model that is not search-tuned.
+ * The other is any page for a model OpenAI serves on the Responses API and
+ * nowhere else - the `-pro` models, the codex line - which /chat/completions
+ * answers with an error rather than a page. chat() sends both there and reads
+ * the answer back from its different envelope.
  *
- * The curation applies only when the endpoint really is api.openai.com. Every
- * account written before 4.0 has this class whatever it points at, because
- * "OpenAI-compatible" was the only kind there was, and filtering a Groq or an
- * LM Studio catalogue against OpenAI's own model names would empty the picker
- * of the models the user actually has.
+ * The curation applies only when the endpoint really is OpenAI: api.openai.com,
+ * or one of the regional hosts in front of it (eu.api.openai.com and the rest)
+ * that OpenAI's data-residency projects are told to use. Every account written
+ * before 4.0 has this class whatever it points at, because "OpenAI-compatible"
+ * was the only kind there was, and filtering a Groq or an LM Studio catalogue
+ * against OpenAI's own model names would empty the picker of the models the
+ * user actually has.
  */
 class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
 {
@@ -62,6 +70,11 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
         'docs' => 'https://developers.openai.com/api/docs',
         'hint' => 'OpenAI itself, and any gateway that copies its API.',
         'verified' => true,
+        // `max_tokens` is deprecated on OpenAI in favour of this, and refused
+        // outright by every reasoning model; the newer name is taken by every
+        // chat model, reasoning or not. A gateway reached through this class
+        // keeps the old name - see resolveSpec().
+        'max_tokens_field' => 'max_completion_tokens',
     ];
 
     /**
@@ -129,7 +142,15 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
     /** The families worth writing a course with, out of an unfiltered list. */
     private const CHAT_MODELS = '/^(gpt-([5-9]|[1-9]\d)|gpt-4\.1|gpt-4o|o[134])/i';
 
-    /** Chat models whose ids the pattern above cannot describe, as id endings. */
+    /**
+     * Chat models whose ids the pattern above cannot describe, as id endings.
+     *
+     * `chat-latest` is both an ending and, since May 2026, a whole id: the
+     * alias for whatever Instant model ChatGPT runs today. The versioned ones
+     * (`gpt-5-chat-latest` to `gpt-5.3-chat-latest`) and `chatgpt-4o-latest`
+     * have all been shut down, and an ending covers every one of them still
+     * listed on an older key.
+     */
     private const ALSO_CHAT = ['chat-latest', 'chatgpt-4o-latest'];
 
     /** Substrings that mark a non-text model the pattern would otherwise keep. */
@@ -147,16 +168,39 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
     /**
      * Models the queue will not take, as id endings.
      *
-     * Short and hardcoded because the API does not report it anywhere:
-     * `chat-latest` is documented as unsupported by Batch, while the whole
-     * gpt-5.6 family is supported.
+     * Short and hardcoded because the API does not report it anywhere: the
+     * model pages list `chat-latest` as unsupported by Batch, while every
+     * general gpt-5.6 and GPT-6 model is supported. The models that answer
+     * only on the Responses API, and the cyber models, are refused as well, by
+     * RESPONSES_ONLY - see pickModels().
      *
-     * Endings rather than whole ids, because there is no model called
-     * `chat-latest`: the ids are `gpt-5-chat-latest` and `gpt-5.1-chat-latest`,
-     * and an entry matched against a whole id would exclude nothing at all
-     * while looking exactly like a list that works.
+     * Endings rather than whole ids, because the same alias has carried a
+     * version in front of it (`gpt-5-chat-latest`, `gpt-5.1-chat-latest`) as
+     * often as not, and an entry matched against a whole id would exclude
+     * none of those while looking exactly like a list that works.
      */
     private const NO_BATCH = ['chat-latest', 'chatgpt-4o-latest'];
+
+    /**
+     * The models OpenAI serves on /v1/responses and nowhere else, by id.
+     *
+     * Every `-pro` model (gpt-5-pro to gpt-5.5-pro, o3-pro and their dated
+     * snapshots), the codex line and gpt-5.6-cyber: their model pages list
+     * Chat Completions as not supported, so a page sent the ordinary way comes
+     * back as an error rather than as a page. chat() sends them through the
+     * Responses API instead. gpt-6-cyber does take Chat Completions, but it is
+     * matched with its predecessor and loses nothing by taking the endpoint
+     * every model serves. The queue cannot do the same - its input file
+     * names /v1/chat/completions on every line, and gpt-5.2-pro, gpt-5.4-pro,
+     * gpt-5.3-codex and both cyber models have no batch support at all - so
+     * they are never offered for it. From gpt-5.6 on, "pro" is a request
+     * setting (`reasoning.mode`) rather than a model of its own, which is why
+     * this list does not grow with each generation.
+     *
+     * Matched only on OpenAI's own host: a gateway's `-pro` model is somebody
+     * else's naming, and on a gateway /responses may not exist at all.
+     */
+    private const RESPONSES_ONLY = '/^(?:gpt-|o\d).*?(?:-pro|codex|-cyber)(?:-[a-z]+)?(?:-\d{4}-\d{2}-\d{2})?$/i';
 
     /** @var string[] filled as a side effect of models() */
     private array $batchAccepted = [];
@@ -188,6 +232,10 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
      * anywhere else the only honest answer is the one that endpoint gives when
      * it is asked.
      *
+     * The name of the output cap moves too. OpenAI deprecated `max_tokens` for
+     * `max_completion_tokens`, but a gateway configured before presets existed
+     * may know only the old name, and it has been sent the old name all along.
+     *
      * @param array<string,mixed> $account
      */
     protected static function resolveSpec(array $account): PresetSpec
@@ -205,6 +253,7 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
             $row['label'] = 'OpenAI-compatible endpoint';
             $row['batch'] = PresetSpec::PROBE;
             $row['verified'] = false;
+            unset($row['max_tokens_field']); // the shared default, `max_tokens`
         }
         return PresetSpec::fromArray(Providers::OPENAI, $row);
     }
@@ -270,8 +319,15 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
             return $ids;
         }
 
+        // A queued line is a /chat/completions body, so a model that answers
+        // only on /responses is refused there too - hours later, line by line.
+        // The search-tuned models are held back as well: they search on every
+        // request, the queue is not known to take them, and a queued page is
+        // promised to be written without searching.
         foreach ($picked as $id) {
-            if (!self::endsWithAny($id, self::NO_BATCH)) {
+            if (!self::endsWithAny($id, self::NO_BATCH)
+                && preg_match(self::RESPONSES_ONLY, $id) !== 1
+                && preg_match(self::SEARCH_MODELS, $id) !== 1) {
                 $this->batchAccepted[] = $id;
             }
         }
@@ -302,19 +358,6 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
 
     /* ------------------------------------------------------------ internals */
 
-    /**
-     * The reasoning-model parameter rules, which are hard 400s rather than
-     * ignored fields.
-     *
-     * Both token caps include the invisible reasoning tokens, so a budget that
-     * was generous for prose can leave nothing for the prose: too small a
-     * `max_completion_tokens` comes back billed and empty. That one is caught
-     * downstream, where an empty completion raises instead of being written to
-     * a page.
-     *
-     * @param array<string,mixed> $payload
-     * @return array<string,mixed>
-     */
     /**
      * The search-tuned models: the only ones that can search from
      * /chat/completions, through a `web_search_options` field. `gpt-5-search-api`
@@ -349,24 +392,37 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
 
     /* ----------------------------------------------------------------- chat */
 
-    /** A live page that has to search goes through the Responses API. */
+    /**
+     * A live page that has to search, and any page for a model that answers
+     * nowhere else, goes through the Responses API.
+     */
     public function chat(AiRequest $request): string
     {
-        if (!$this->searchesThroughResponses($request)) {
+        $search = $this->searchesThroughResponses($request);
+        $only = $this->answersOnlyOnResponses($request->model);
+        if (!$search && !$only) {
             return parent::chat($request);
         }
 
         $this->assertConfigured();
 
-        $payload = $this->responsesPayload($request);
+        $payload = $this->responsesPayload($request, $search);
         $res = $this->send('POST', '/responses', $payload, $this->chatTimeout());
         $res = $this->retryResponse($res, $payload);
 
         // A model or an account without the tool. A provider that cannot search
         // writes the same page from what it knows; nothing is refused for
-        // wanting to search.
-        if ($res->status === 400 && preg_match('/web_search|\btools?\b/i', $res->errorMessage(500)) === 1) {
-            return parent::chat($request);
+        // wanting to search. The ordinary way is /chat/completions - except for
+        // a model that has no such endpoint, which is asked again here without
+        // the tool rather than sent somewhere that can only answer 404.
+        if ($search && $res->status === 400
+            && preg_match('/web_search|\btools?\b/i', $res->errorMessage(500)) === 1) {
+            if (!$only) {
+                return parent::chat($request);
+            }
+            $payload = $this->responsesPayload($request, false);
+            $res = $this->send('POST', '/responses', $payload, $this->chatTimeout());
+            $res = $this->retryResponse($res, $payload);
         }
 
         $this->assertOk($res, 'the completion', $this->url('/responses'));
@@ -382,8 +438,11 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
 
     /**
      * Only towards OpenAI itself, and never for a search-tuned model, which
-     * stays on /chat/completions. The queue never comes through here: OpenAI
-     * answers `web_search_unsupported` to a batch line that asks for the tool.
+     * stays on /chat/completions. The queue never comes through here: its
+     * lines are /chat/completions bodies, and OpenAI has answered
+     * `web_search_unsupported` to batch lines that asked for the tool on
+     * /v1/responses (reported by developers since 2025; the Batch guide still
+     * says nothing either way in November 2026).
      */
     private function searchesThroughResponses(AiRequest $request): bool
     {
@@ -393,17 +452,27 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
             && preg_match(self::SEARCH_MODELS, trim($request->model)) !== 1;
     }
 
+    /** Whether this model is one OpenAI serves only on /v1/responses (see RESPONSES_ONLY). */
+    private function answersOnlyOnResponses(string $model): bool
+    {
+        return trim($model) !== ''
+            && self::isOpenAiHost($this->baseUrl)
+            && preg_match(self::RESPONSES_ONLY, trim($model)) === 1;
+    }
+
     /**
-     * One Responses request.
+     * One Responses request, with the search tool or without it.
      *
      * The shared course context goes in as a developer message, because
-     * `instructions` cannot carry a cache point. `store: false` matches what
-     * /chat/completions does by default: this endpoint would otherwise keep the
-     * course on OpenAI's side for thirty days.
+     * `instructions` cannot carry a cache point - and from GPT-6.2 on it is
+     * placed after the input, where nothing behind it could be cached anyway.
+     * `store: false` matches what /chat/completions does by default: this
+     * endpoint would otherwise keep the course on OpenAI's side for thirty
+     * days.
      *
      * @return array<string,mixed>
      */
-    private function responsesPayload(AiRequest $request): array
+    private function responsesPayload(AiRequest $request, bool $search = true): array
     {
         $explicit = $request->hasContext() && self::cachesExplicitly($request->model);
 
@@ -424,15 +493,19 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
         $payload = [
             'model' => $request->model,
             'input' => $input,
-            'tools' => [['type' => 'web_search']],
             'store' => false,
         ];
 
+        if ($search) {
+            $payload['tools'] = [['type' => 'web_search']];
+            // Counts every built-in tool call in the response, which here is
+            // only ever a search.
+            if ($request->maxSearches > 0) {
+                $payload['max_tool_calls'] = $request->maxSearches;
+            }
+        }
         if ($request->maxTokens > 0) {
             $payload['max_output_tokens'] = $request->maxTokens;
-        }
-        if ($request->maxSearches > 0) {
-            $payload['max_tool_calls'] = $request->maxSearches;
         }
         if (!self::isReasoning($request->model)) {
             $payload['temperature'] = $request->temperature;
@@ -598,6 +671,23 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
         return $major > $fromMajor || ($major === $fromMajor && $minor >= $fromMinor);
     }
 
+    /**
+     * The reasoning-model parameter rules, which are hard 400s rather than
+     * ignored fields.
+     *
+     * Both token caps include the invisible reasoning tokens, so a budget that
+     * was generous for prose can leave nothing for the prose: too small a
+     * `max_completion_tokens` comes back billed and empty. That one is caught
+     * downstream, where an empty completion raises instead of being written to
+     * a page.
+     *
+     * The rename only ever does anything on a gateway reached through this
+     * class: towards OpenAI itself the cap already left payload() under its
+     * new name (see PRESET).
+     *
+     * @param array<string,mixed> $payload
+     * @return array<string,mixed>
+     */
     protected function tuneForModel(array $payload, string $model): array
     {
         if (!self::isReasoning($model)) {
@@ -668,9 +758,21 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
         return false;
     }
 
-    /** Whether this really is OpenAI, rather than something wearing its API. */
+    /**
+     * Whether this really is OpenAI, rather than something wearing its API.
+     *
+     * api.openai.com, or one of the regional hosts in front of it -
+     * `eu.api.openai.com`, `us.`, `jp.`, `au.`, `in.` and the rest - which is
+     * the address OpenAI tells a data-residency project to use. Those serve
+     * the same API, queue included, and an account pointed at one used to be
+     * treated as an unknown gateway: no curated picker, no prompt cache, no
+     * search, and a label that blamed "an OpenAI-compatible endpoint". Matched
+     * as a suffix after a dot, so `api.openai.com.example` and
+     * `notapi.openai.com` are still somebody else.
+     */
     private static function isOpenAiHost(string $baseUrl): bool
     {
-        return strtolower((string)parse_url(trim($baseUrl), PHP_URL_HOST)) === 'api.openai.com';
+        $host = rtrim(strtolower((string)parse_url(trim($baseUrl), PHP_URL_HOST)), '.');
+        return $host === 'api.openai.com' || str_ends_with($host, '.api.openai.com');
     }
 }

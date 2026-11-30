@@ -30,7 +30,12 @@ if (PHP_SAPI !== 'cli') {
 
 require __DIR__ . '/../src/bootstrap.php';
 
+use CourseForge\Support\Config;
 use CourseForge\Support\Cron;
+use CourseForge\Update\Updater;
+
+/** The exit code of a --loop that stopped because the code under it changed. */
+const EXIT_RESTART = 3;
 
 /**
  * The notes the update half of a tick leaves on an ordinary, quiet day.
@@ -159,7 +164,8 @@ if (isset($options['help'])) {
         . "  --json           one JSON object per tick, one per line\n"
         . "  --help           this\n\n"
         . "Exit code 0 when the last tick was clean, 1 when it reported an error or could not\n"
-        . "finish an update it had started.\n";
+        . "finish an update it had started. --loop exits with 3 once CourseForge has been updated\n"
+        . "(by itself or from the browser), so a supervisor restarts it on the new code.\n";
     exit(0);
 }
 
@@ -188,6 +194,13 @@ do {
     $started = microtime(true);
 
     try {
+        if ($looping) {
+            // A long-running process holds what it read once. Settings saved
+            // from the browser since the last tick are in data/config.json and
+            // nowhere in here until the cache is dropped - so it is, every tick,
+            // exactly as a fresh process from a crontab would see them.
+            Config::flush();
+        }
         $report = Cron::tick();
         $news = updateNews($report);
         $clean = $report['errors'] === [] && !$news['trouble'];
@@ -205,6 +218,20 @@ do {
 
     if (!$looping) {
         break;
+    }
+
+    // The files under this process have been replaced - by an update this
+    // tick installed, or one installed from the browser, or a rollback - and
+    // the classes it already loaded are the old ones. Carrying on would run a
+    // mixture of two releases that nobody has tested, against a database the
+    // new one may have migrated. So it stops, and says why; a supervisor
+    // (systemd Restart=on-failure, supervisord, a container restart policy)
+    // starts it again on the new code, which is what the non-zero code is for.
+    $onDisk = Updater::installedVersion();
+    if ($onDisk !== '' && $onDisk !== CF_VERSION) {
+        fwrite(STDERR, 'CourseForge on disk is now ' . $onDisk . ' and this process is still running ' . CF_VERSION
+            . ". Stopping so it can be started again on the new code.\n");
+        exit(EXIT_RESTART);
     }
 
     // Measured from the start of the tick, so the period stays a period even

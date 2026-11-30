@@ -27,31 +27,28 @@ claude mcp add --transport http courseforge https://your-install/api/mcp.php \
   --header "Authorization: Bearer cf4_…"
 ```
 
-Run it in any directory; add `--scope user` to make the connection available in every project.
+Run it in any directory; add `--scope user` to make the connection available in every project. Claude Code connects from your own machine, so this also works for a CourseForge on `localhost`. It aborts an HTTP tool call that stays silent for five minutes (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`), so leave long writing to `start_run`.
 
 ### Claude desktop app
 
-In `claude_desktop_config.json` (*Settings › Developer › Edit Config*):
+A remote server is a **custom connector**: *Customize › Connectors › Add › Add custom connector* - on Team and Enterprise an Owner adds it under *Organization settings › Connectors › Add › Custom › Web*. `claude_desktop_config.json` holds local (stdio) servers only and is not the place for this one.
 
-```json
-{
-  "mcpServers": {
-    "courseforge": {
-      "type": "http",
-      "url": "https://your-install/api/mcp.php",
-      "headers": { "Authorization": "Bearer cf4_…" }
-    }
-  }
-}
+```text
+Name             CourseForge
+Remote MCP URL   https://your-install/api/mcp.php
+Authentication   No sign in
+Request headers  (if your organisation has them)
+  Header name    authorization
+  Value          Bearer cf4_…
 ```
 
-The desktop app's **Settings › Connectors › Add custom connector** takes a URL and nothing else, so the Connect screen also offers the token in the address:
+Request headers are a beta some organisations do not have yet. Without them, paste the address with the token in it, which the Connect screen also offers:
 
 ```text
 https://your-install/api/mcp.php?token=cf4_…
 ```
 
-That form puts a secret into browser history and server logs; prefer the header wherever the client allows it. Custom connectors are reached from the public internet, so a CourseForge on `localhost` needs a real hostname or a tunnel for them.
+That form puts a secret into browser history and server logs; prefer the header wherever you can. Claude reaches a custom connector **from Anthropic's cloud, not from your computer**, so the address must be public HTTPS on port 443 - a CourseForge on `localhost`, a LAN or a VPN needs a tunnel. A chat tool call is cut off after 240 seconds and about 150,000 characters, so leave long writing to `start_run`. The desktop app's *Code* tab reads Claude Code's configuration instead: use the Claude Code command there.
 
 ### OpenAI Codex CLI
 
@@ -86,23 +83,26 @@ Cursor expands `${env:NAME}`, so you can write `"Bearer ${env:COURSEFORGE_TOKEN}
 
 ### VS Code (Copilot)
 
-In `.vscode/mcp.json`. Note that VS Code calls the top-level object `servers`, not `mcpServers`:
+In `~/.copilot/mcp-config.json` for yourself, or `.mcp.json` at the workspace root - the portable format VS Code recommends for new setups:
 
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "courseforge": {
       "type": "http",
       "url": "https://your-install/api/mcp.php",
-      "headers": { "Authorization": "Bearer cf4_…" }
+      "headers": { "Authorization": "Bearer cf4_…" },
+      "tools": ["*"]
     }
   }
 }
 ```
 
+Write `"Bearer ${COURSEFORGE_TOKEN}"` to read the token from the environment, and do that before committing a workspace `.mcp.json`. An older VS Code reads `.vscode/mcp.json` instead, with `servers` in place of `mcpServers` and without the `tools` line; VS Code says that format goes away in February 2027.
+
 ### Gemini CLI
 
-In `~/.gemini/settings.json`, or `.gemini/settings.json` beside a project. Gemini CLI calls the address `httpUrl`; a `url` would be read as an SSE endpoint, which this is not:
+In `~/.gemini/settings.json`, or `.gemini/settings.json` beside a project. Gemini CLI's documented key for streamable HTTP is `httpUrl`, which every version reads; newer versions also accept `"type": "http"` with `url`, while a bare `url` is read as SSE by older ones:
 
 ```json
 {
@@ -123,6 +123,7 @@ Any client that speaks streamable HTTP and can send one header can drive CourseF
 curl -sS 'https://your-install/api/mcp.php' \
   -H 'Authorization: Bearer cf4_…' \
   -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
@@ -191,8 +192,10 @@ CourseForge answers **both eras of MCP on one URL**: the stateless 2026-07-28 re
 
 Two client limits it works around:
 
-- **Claude Code truncates a server's instructions at 2 KB**, so CourseForge's instructions put the useful part first and stay short.
-- **Claude Code truncates a tool result at 25,000 tokens by default**, so tools that can return a lot - `get_course` with `include_content` is a whole book - declare a larger ceiling in the `_meta` slot the protocol reserves for it.
+- **Claude Code truncates a server's instructions at 4,096 characters**, so CourseForge's instructions put the useful part first and stay short.
+- **Claude Code moves a tool result over 25,000 tokens or 50,000 characters into a file** by default, so tools that can return a lot - `get_course` with `include_content` is a whole book - declare a larger ceiling in the `_meta` slot the protocol reserves for it.
+
+A request on the 2026-07-28 revision has to carry its `_meta` envelope (`protocolVersion`, `clientCapabilities`) and the three headers `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`; without them it is refused with HTTP 400 (`-32602`, or `-32020` when a header disagrees with the body). An unknown tool is the protocol error `-32602`, not a tool result. A message without an `id` is a notification: 202, and nothing runs.
 
 ## Security
 
@@ -209,6 +212,7 @@ Two client limits it works around:
 | 403 "origin not allowed" | A browser-based client: add its exact origin to `mcp.allowed_origins`. |
 | Tool calls time out while a page is written | Raise the client's tool timeout (Codex: `tool_timeout_sec`) and your server's own limit. |
 | The client sees fewer tools than expected | The connection is narrowed, or the account is not an administrator. `list_scopes` shows the ceiling. |
-| The Claude desktop app cannot reach a local install | Custom connectors connect from the internet. Use a public hostname or a tunnel - or the config-file setup above, which runs on your machine. |
+| The Claude desktop app cannot reach a local install | Custom connectors connect from Anthropic's cloud. Use a public HTTPS hostname on port 443 or a tunnel - or use Claude Code (or the desktop app's Code tab), which connects from your machine. |
+| 400 with `-32020` | A proxy strips the `Mcp-Method`, `Mcp-Name` or `MCP-Protocol-Version` header. Let them through. |
 
 The full list of tools, with every argument, is in the [MCP tool reference](mcp-tools.md).

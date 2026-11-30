@@ -58,6 +58,18 @@ final class BatchDriver
     private const EXPIRY_GRACE_SECONDS = 900;
 
     /**
+     * How long past its deadline a batch with no known download deadline is
+     * waited for before it is written off.
+     *
+     * Every other run waits for the provider to report an end, however late,
+     * because its download deadline is what bounds the wait. A run without one
+     * has nothing to bound it, and a provider that never stops calling a batch
+     * running would otherwise keep it open for ever. Two days past a one-day
+     * window is far beyond any queue still assembling results.
+     */
+    private const OVERDUE_BACKSTOP_SECONDS = 2 * 86400;
+
+    /**
      * Builds every prompt and hands the lot to the provider.
      *
      * @param array<string,mixed> $profile
@@ -141,7 +153,7 @@ final class BatchDriver
      * is closed rather than retried once a minute for ever. Past the batch's
      * own window the queue will not run what is left, whatever it says - and
      * that one is not a write-off, because the pages it did answer are still
-     * there to collect.
+     * there to collect once the provider reports the batch ended.
      *
      * @return array<string,mixed>
      */
@@ -184,13 +196,26 @@ final class BatchDriver
 
         // A window that has closed does not reopen, and not every provider says
         // so promptly - a batch can go on being reported as running well past
-        // the deadline it was given. Reading it as expired here is what stops a
-        // dead run being polled once a minute until somebody notices, and it
-        // costs nothing: everywhere except Gemini an expired batch still hands
-        // over whatever it answered inside the window, and settling is what
-        // collects that.
+        // the deadline it was given. That is worth saying on the run, and it
+        // is not worth acting on. This used to be read as expired on the spot
+        // and settled: but a batch the provider still calls running has no
+        // results to hand over yet - OpenAI writes its output file, and
+        // Anthropic and OpenRouter their results, only once the batch has
+        // ended - so the download came back empty, every page still waiting
+        // was written off as unanswered, the run was closed, and the answers
+        // the provider delivered a few minutes later were never collected.
+        //
+        // So the run stays open with the reason recorded, and is settled when
+        // the provider itself reports an end. Polling it meanwhile costs one
+        // request a minute; the download deadline is what finally stops that,
+        // because past it the run is abandoned above. Only a run with no
+        // download deadline on record - one stored before the column existed,
+        // or a gateway that never said - is still read as expired, and only
+        // after a backstop long enough that no queue is plausibly finishing.
         if (!$status->finished() && $handle->dead(time() - self::EXPIRY_GRACE_SECONDS)) {
-            $status = self::expired($status, $handle);
+            $status = $handle->resultsExpireAt === null && $handle->dead(time() - self::OVERDUE_BACKSTOP_SECONDS)
+                ? self::expired($status, $handle)
+                : self::overdue($status, $handle);
         }
 
         Runs::update($runId, [
@@ -432,7 +457,16 @@ final class BatchDriver
 
             if (!$result->succeeded()) {
                 $why = $result->errorMessage();
-                if (!Runs::settleItem($runId, $customId, $result->status, $why)) {
+                if ($why === '' && $result->status !== BatchItemResult::CANCELLED) {
+                    $why = 'The batch returned no content.';
+                }
+                // A line the provider called a success with nothing in it - a
+                // refusal, an answer cut off at the output cap - is a failure
+                // here, and is settled as one. Settling it under the provider's
+                // own word counted the page as written in the run panel while
+                // the page itself showed the error below.
+                $status = $result->status === BatchItemResult::SUCCEEDED ? 'errored' : $result->status;
+                if (!Runs::settleItem($runId, $customId, $status, $why)) {
                     continue;
                 }
                 // A line the provider marked cancelled is a page that was
@@ -441,7 +475,7 @@ final class BatchDriver
                 if ($result->status === BatchItemResult::CANCELLED) {
                     self::release($projectId, $pageId);
                 } else {
-                    PageGenerator::fail($pageId, $why !== '' ? $why : 'The batch returned no content.');
+                    PageGenerator::fail($pageId, $why);
                 }
                 continue;
             }
@@ -536,6 +570,34 @@ final class BatchDriver
                 : 'The provider\'s window closed at ' . $closed . ' with pages still queued. '
                     . 'Whatever was answered before then has been collected; the rest were never run '
                     . 'and have to be queued again.',
+            $status->counts,
+        );
+    }
+
+    /**
+     * The same poll answer, with a word about the deadline it has run past.
+     *
+     * The state is left exactly as the provider gave it, so the run is not
+     * settled: see poll(). Only the error changes, unless the provider gave
+     * one of its own, which is kept because it is the better clue.
+     */
+    private static function overdue(BatchStatus $status, BatchHandle $handle): BatchStatus
+    {
+        $closed = $handle->expiresAt !== null ? gmdate('Y-m-d H:i', $handle->expiresAt) . ' UTC' : 'its deadline';
+
+        return new BatchStatus(
+            $status->state,
+            $status->rawState,
+            $status->total,
+            $status->completed,
+            $status->failed,
+            $status->ref,
+            $status->error !== ''
+                ? $status->error
+                : 'The provider\'s window closed at ' . $closed . ', but it still reports this batch as '
+                    . ($status->rawState !== null && $status->rawState !== '' ? '"' . $status->rawState . '"' : 'unfinished')
+                    . '. The run stays open so that answers it hands over late are still collected; '
+                    . 'pages it never ran are released once it reports an end.',
             $status->counts,
         );
     }

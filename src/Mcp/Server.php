@@ -21,11 +21,14 @@ use Throwable;
  * version and client capabilities in `_meta`, and a server either serves that
  * version or refuses that one request.
  *
- * Meanwhile every client that is actually installed on somebody's machine today
- * still speaks one of the four legacy revisions, and a legacy client has no way
- * to fall forward. So this class is **dual-era**: it answers `initialize` for
- * the clients that ask for it, `server/discover` for the ones that do not, and
- * the same tool surface either way. Which era a request belongs to is read from
+ * Meanwhile most clients installed on somebody's machine still speak one of the
+ * four legacy revisions, and a legacy client has no way to fall forward. As of
+ * late 2026 Claude Code negotiates 2026-07-28 with an HTTP server that answers
+ * it (its v2 runtime, on the TypeScript SDK 2.x); Codex has it behind a feature
+ * flag that is off by default; Cursor, VS Code and Gemini CLI still open with
+ * `initialize`. So this class is **dual-era**: it answers `initialize` for the
+ * clients that ask for it, `server/discover` for the ones that do not, and the
+ * same tool surface either way. Which era a request belongs to is read from
  * the request itself, never remembered - which costs nothing here, because
  * CourseForge had no session state to keep in the first place. A PHP
  * application that answers each POST and forgets it was always the shape the
@@ -33,8 +36,13 @@ use Throwable;
  *
  * The differences that actually change bytes on the wire:
  *
- *   - a modern result carries `resultType`, and a cacheable list also carries
- *     `ttlMs` and `cacheScope`;
+ *   - a modern result carries `resultType` and names this server in its
+ *     `_meta`, and a cacheable list also carries `ttlMs` and `cacheScope`;
+ *   - a modern request must carry its envelope - `_meta` with the version and
+ *     the client's capabilities, and the `MCP-Protocol-Version`, `Mcp-Method`
+ *     and (for a named call) `Mcp-Name` headers - and is refused with a 400
+ *     when it does not. A legacy request carries none of that and is never
+ *     asked for it;
  *   - a modern unknown method is HTTP 404, a legacy one is HTTP 200 with a
  *     JSON-RPC error - the legacy client would treat a 404 as a dead server;
  *   - `serverInfo` moved into `_meta`;
@@ -62,6 +70,14 @@ final class Server
 
     /** How long a client may cache `tools/list`. Ten minutes: the surface only changes on an update. */
     private const LIST_TTL_MS = 600000;
+
+    /** The `_meta` keys the modern revision reserves, written once. */
+    private const META_VERSION = 'io.modelcontextprotocol/protocolVersion';
+    private const META_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities';
+    private const META_SERVER = 'io.modelcontextprotocol/serverInfo';
+
+    /** The methods whose `params.name` or `params.uri` is mirrored into `Mcp-Name`. */
+    private const NAMED_METHODS = ['tools/call', 'resources/read', 'prompts/get'];
 
     /**
      * The tools an account that owes a password change may still call: who am
@@ -96,7 +112,10 @@ final class Server
         // A DNS-rebinding defence the spec asks for by name: a page on another
         // origin must not be able to drive this endpoint from a browser.
         if (!self::originAllowed()) {
-            self::send(['error' => 'Origin not allowed.'], 403);
+            // The body may be a JSON-RPC error with no id, which the transport
+            // section names as the one shape a client can parse here; anything
+            // else is an HTML-shaped surprise to a client that only reads JSON.
+            self::send(['jsonrpc' => '2.0', 'error' => ['code' => -32600, 'message' => 'Origin not allowed.']], 403);
         }
 
         if ($method === 'OPTIONS') {
@@ -132,8 +151,6 @@ final class Server
             self::send(self::error(null, -32600, 'Batched JSON-RPC requests are not supported here.'), 400);
         }
 
-        $id = $message['id'] ?? null;
-
         // Everything below comes out of a decoded request and has been checked
         // by nobody. A (string) cast on an array emits "Array to string
         // conversion" into the log and yields the word "Array", which was then
@@ -142,23 +159,50 @@ final class Server
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
         $meta = is_array($params['_meta'] ?? null) ? $params['_meta'] : [];
 
-        self::$modern = self::isModern($rpc, $meta);
-        self::$canElicit = self::$modern && self::declaresElicitation($meta);
-
         // A notification carries no id and expects no answer at all - which is
-        // why this stands in front of the two checks below that answer with an
+        // why this stands in front of every check below that answers with an
         // error. Behind them, a stale routing header or an unsupported version
         // string on a fire-and-forget notification produced a JSON-RPC error
-        // object in reply to a message the protocol says never gets one.
-        if ($id === null && str_starts_with($rpc, 'notifications/')) {
+        // object in reply to a message the protocol says never gets one. The
+        // 2026-07-28 transport also exempts notification POSTs from its header
+        // requirements, so a notification is accepted whichever era sent it.
+        if (self::isNotification($message, $rpc)) {
+            if ($rpc === '') {
+                // No method and no id is not a message of any kind. The
+                // transport allows an error body with no id for exactly this.
+                self::send(['jsonrpc' => '2.0', 'error' => ['code' => -32600, 'message' => 'Invalid Request.']], 400);
+            }
             http_response_code(202);
             exit;
         }
 
-        // Only checked when the header is actually present. The rule exists so
-        // that a proxy routing on the header and a server acting on the body
-        // cannot be made to disagree; a client that sends no header creates no
-        // such disagreement, and refusing it would break every legacy client.
+        // MCP narrows JSON-RPC here: a request id is a string or an integer and
+        // is never null. Anything else cannot be echoed back meaningfully, so
+        // the refusal carries no id of its own.
+        $id = $message['id'];
+        if (!is_int($id) && !is_string($id)) {
+            self::send(self::error(null, -32600, 'A request id must be a string or an integer.'), 400);
+        }
+        if ($rpc === '') {
+            self::send(self::error($id, -32600, 'The request names no method.'), 400);
+        }
+
+        self::$modern = self::isModern($rpc, $meta);
+        self::$canElicit = self::$modern && self::declaresElicitation($meta);
+
+        // A modern request has to arrive with its envelope; a legacy one never
+        // had one to send. See assertModernEnvelope for why the first is
+        // refused rather than guessed at.
+        if (self::$modern) {
+            self::assertModernEnvelope($id, $rpc, $meta);
+        }
+
+        // For a legacy request, only checked when the header is actually
+        // present. The rule exists so that a proxy routing on the header and a
+        // server acting on the body cannot be made to disagree; a legacy client
+        // sends no such header, creates no such disagreement, and refusing it
+        // would break every one of them. A modern request has already been
+        // made to carry them.
         self::assertHeadersMatch($id, $rpc, $params);
 
         if (!self::versionAccepted($meta)) {
@@ -193,9 +237,12 @@ final class Server
         }
 
         if ($result === null) {
-            // The one answer that has to be right, because it is the first
-            // thing a dual-era client tries. A modern client reads 404 as
-            // "not this era, fall back"; a legacy client reads any 4xx as a
+            // The one answer that has to be right, because it is what a
+            // dual-era client's probe can land on. The modern transport
+            // requires a 404 here, and the JSON-RPC -32601 inside it is what
+            // tells a modern client "a modern server without this method"
+            // rather than "a legacy server with no endpoint here" - a bare 404
+            // would send it falling back. A legacy client reads any 4xx as a
             // dead server and gives up, so it gets a 200 with the error in it.
             self::send(
                 self::error($id, -32601, 'Method "' . $rpc . '" is not implemented.'),
@@ -222,7 +269,7 @@ final class Server
                 'supportedVersions' => self::SUPPORTED,
                 'capabilities' => self::capabilities(),
                 'instructions' => self::instructions($context),
-                '_meta' => ['io.modelcontextprotocol/serverInfo' => self::serverInfo()],
+                '_meta' => [self::META_SERVER => self::serverInfo()],
             ] + self::cacheHints()),
 
             // Legacy. Answered with the client's own revision when we speak it.
@@ -233,9 +280,11 @@ final class Server
                 'instructions' => self::instructions($context),
             ],
 
-            // The keep-alive. An empty PHP array would serialise as `[]`, and
-            // clients validate the result as an object - so it has to be a real
-            // empty object.
+            // The legacy keep-alive. An empty PHP array would serialise as `[]`,
+            // and clients validate the result as an object - so it has to be a
+            // real empty object. Revision 2026-07-28 removed `ping`; a modern
+            // client has no reason to send it, and answering one anyway costs
+            // nothing and breaks nobody, so it is not turned into a 404.
             'ping' => self::$modern ? self::complete([]) : new \stdClass(),
 
             'tools/list' => self::complete(
@@ -290,8 +339,18 @@ final class Server
         $name = self::text($params['name'] ?? null);
         $arguments = is_array($params['arguments'] ?? null) ? $params['arguments'] : [];
 
+        // A call with no name, or naming a tool this connection cannot see, is
+        // a malformed request rather than a tool that failed: every revision of
+        // the specification lists "unknown tool" under protocol errors, answered
+        // as a JSON-RPC error with -32602. Thrown rather than returned so that
+        // handle() renders it the way it renders every other -32602. The words
+        // are the ones Tools::call() uses, and a hidden tool is still reported
+        // as unknown rather than forbidden, for the reason given there.
         if ($name === '') {
-            return self::toolResult(['text' => 'No tool name was given.', 'data' => null], true);
+            throw HttpException::unprocessable('No tool name was given.');
+        }
+        if (!Tools::available($context['actor'], $name, $context['scopes'])) {
+            throw HttpException::unprocessable(Tools::unknown($name));
         }
 
         /* The same rule the front controller applies to every HTTP route, in
@@ -397,11 +456,14 @@ final class Server
     /**
      * A tool that stopped to ask, rendered for whichever client is listening.
      *
-     * The elicitation branch is only taken when the client declared it can put
-     * a question to somebody. Everybody else - which is every client installed
-     * today - gets the sentence naming the argument to supply, as an ordinary
-     * tool error. That is not a degraded path; it is the behaviour these tools
-     * had before MRTR, kept deliberately.
+     * The elicitation branch is only taken when the client declared, on this
+     * modern request, that it can put a form to somebody. Everybody else -
+     * every legacy client, and a modern one that declared no elicitation or
+     * URL mode only - gets the sentence naming the argument to supply, as an
+     * ordinary tool error. That is not a degraded path; it is the behaviour
+     * these tools had before MRTR, kept deliberately. It is also why no
+     * MissingRequiredClientCapabilityError (-32021) is ever sent: nothing here
+     * *requires* the capability, it only uses it when it is there.
      *
      * @param array{actor:Actor,client_id:int,client_name:string,scopes:string[]} $context
      * @param array<string,mixed> $arguments
@@ -449,8 +511,15 @@ final class Server
         // The structured copy is what a client that understands it will read;
         // the text block is the same data and is what everything else reads.
         // Sending both is what the specification asks for.
-        if (!$isError && $result['data'] !== null) {
-            $payload['structuredContent'] = $result['data'];
+        //
+        // Only ever an object. 2026-07-28 loosened `structuredContent` to any
+        // JSON value, but 2025-06-18 and 2025-11-25 type it as an object, and a
+        // client on those revisions validating the result rejects the whole
+        // call - text and all - over a list or a bare `[]`. A handler that
+        // returns a list, or nothing, still has its JSON in the text block.
+        $data = $result['data'];
+        if (!$isError && is_array($data) && $data !== [] && !array_is_list($data)) {
+            $payload['structuredContent'] = $data;
         }
         return $payload;
     }
@@ -479,18 +548,25 @@ final class Server
     }
 
     /**
-     * The revision this request says it speaks, from wherever it said it.
+     * Whether a decoded message is a notification, which gets no answer.
      *
-     * Two places carry it - `params._meta` in the modern revision, the
-     * `MCP-Protocol-Version` header over HTTP - and `_meta` wins because a
-     * request that carries both means the one it wrote inside itself. One
-     * helper rather than three copies of the fallback, because the three used
-     * to disagree: the two that decided the answer read both places and the one
-     * that reported it read only the first, so a rejected header came back as
-     * an empty string.
+     * JSON-RPC's rule is the absence of an `id` member, whatever the method:
+     * a `tools/call` sent without one is a notification too, and running it
+     * would do work nobody can be told the outcome of. An explicit `id: null`
+     * is not allowed on an MCP request at all; on a `notifications/...`
+     * method it is read as the notification it obviously is, which is what
+     * this endpoint always did.
      *
-     * @param array<string,mixed> $meta
+     * @param array<string,mixed> $message
      */
+    private static function isNotification(array $message, string $rpc): bool
+    {
+        if (!array_key_exists('id', $message)) {
+            return true;
+        }
+        return $message['id'] === null && str_starts_with($rpc, 'notifications/');
+    }
+
     /**
      * A string from the request, or '' for anything that is not one.
      *
@@ -503,31 +579,148 @@ final class Server
         return is_string($value) ? trim($value) : '';
     }
 
+    /**
+     * Whether this request's client said it can show its user a form.
+     *
+     * Read from the capabilities a modern client states per request. Absent
+     * means no, and so does anything that is not an object - guessing
+     * generously here would mean asking a client a question it cannot show,
+     * which reads to the user as a hang.
+     *
+     * The object is not always empty. Since 2025-11-25 it names its modes:
+     * `{}` is the old spelling of form-only, `{"form": {}}` and
+     * `{"form": {}, "url": {}}` include form, and `{"url": {}}` is a client
+     * that can open a link but cannot show a form. A server must not send a
+     * mode the client did not declare, and every question CourseForge asks is
+     * a form, so the last of those is a no.
+     *
+     * @param array<string,mixed> $meta
+     */
     private static function declaresElicitation(array $meta): bool
     {
-        $capabilities = $meta['io.modelcontextprotocol/clientCapabilities'] ?? null;
+        $capabilities = $meta[self::META_CAPABILITIES] ?? null;
         if (!is_array($capabilities)) {
             return false;
         }
 
-        // Present-and-an-object is the declaration; the object itself carries
-        // no flags today. Absent means no, and so does anything that is not an
-        // object - guessing generously here would mean asking a client a
-        // question it cannot show, which reads to the user as a hang.
-        return is_array($capabilities['elicitation'] ?? null);
+        $elicitation = $capabilities['elicitation'] ?? null;
+        if (!is_array($elicitation)) {
+            return false;
+        }
+        if (array_key_exists('form', $elicitation)) {
+            return is_array($elicitation['form']);
+        }
+        return !array_key_exists('url', $elicitation);
     }
 
+    /**
+     * The revision this request says it speaks, from wherever it said it.
+     *
+     * Two places carry it - `params._meta` in the modern revision, the
+     * `MCP-Protocol-Version` header over HTTP - and `_meta` wins because a
+     * request that carries both means the one it wrote inside itself. (On a
+     * modern request the two must also agree, which assertModernEnvelope
+     * enforces; this only decides which one to read.) One helper rather than
+     * three copies of the fallback, because the three used to disagree: the
+     * two that decided the answer read both places and the one that reported
+     * it read only the first, so a rejected header came back as an empty
+     * string.
+     *
+     * @param array<string,mixed> $meta
+     */
     private static function requestedVersion(array $meta): string
     {
-        $version = trim(self::text($meta['io.modelcontextprotocol/protocolVersion'] ?? null));
+        $version = self::text($meta[self::META_VERSION] ?? null);
         return $version !== '' ? $version : trim(self::header('MCP_PROTOCOL_VERSION') ?? '');
+    }
+
+    /**
+     * Refuses a modern request that arrived without its envelope.
+     *
+     * Revision 2026-07-28 makes every request self-describing, and says what
+     * to do when one is not:
+     *
+     *   - `params._meta` must carry the protocol version and the client's
+     *     capabilities. A request missing either is malformed: -32602 with a
+     *     400. Capabilities are not decoration here - whether a question may be
+     *     put to the user is read from them, and a request that states none
+     *     cannot be told apart from one that states "nothing".
+     *   - The `MCP-Protocol-Version`, `Mcp-Method` and, for a named call,
+     *     `Mcp-Name` headers are REQUIRED, and the version header must equal
+     *     the version in `_meta`. Missing or disagreeing is a HeaderMismatch:
+     *     -32020 with a 400. The point of the headers is that a proxy can route
+     *     on them; a request a proxy could have routed one way while this
+     *     server ran it another is exactly what the check is for.
+     *
+     * Only modern requests are held to this. A legacy client never sent an
+     * envelope, and the dual-era promise is that it never has to. The SDKs
+     * that speak 2026-07-28 send all of it; the reference TypeScript server
+     * refuses a request without it in the same way.
+     *
+     * @param array<string,mixed> $meta
+     */
+    private static function assertModernEnvelope(mixed $id, string $rpc, array $meta): void
+    {
+        $version = self::text($meta[self::META_VERSION] ?? null);
+        $missing = [];
+        if ($version === '') {
+            $missing[] = self::META_VERSION;
+        }
+        if (!is_array($meta[self::META_CAPABILITIES] ?? null)) {
+            $missing[] = self::META_CAPABILITIES;
+        }
+        if ($missing !== []) {
+            self::send(self::error(
+                $id,
+                -32602,
+                'This request is missing ' . implode(' and ', $missing) . ' in params._meta. Revision '
+                    . self::MODERN . ' requires both on every request.'
+            ), 400);
+        }
+
+        $header = self::header('MCP_PROTOCOL_VERSION');
+        if ($header === null) {
+            self::send(self::error(
+                $id,
+                -32020,
+                'The MCP-Protocol-Version header is missing. Revision ' . self::MODERN
+                    . ' requires it on every request, matching params._meta.'
+            ), 400);
+        }
+        if (trim($header) !== $version) {
+            self::send(self::error(
+                $id,
+                -32020,
+                'Header mismatch: MCP-Protocol-Version is "' . trim($header) . '" but params._meta says "'
+                    . $version . '".'
+            ), 400);
+        }
+
+        if (self::header('MCP_METHOD') === null) {
+            self::send(self::error(
+                $id,
+                -32020,
+                'The Mcp-Method header is missing. Revision ' . self::MODERN . ' requires it on every request.'
+            ), 400);
+        }
+        if (in_array($rpc, self::NAMED_METHODS, true) && self::header('MCP_NAME') === null) {
+            self::send(self::error(
+                $id,
+                -32020,
+                'The Mcp-Name header is missing. Revision ' . self::MODERN . ' requires it on ' . $rpc . '.'
+            ), 400);
+        }
     }
 
     /**
      * A result in the shape the current era expects.
      *
      * `resultType` is required on every modern result and meaningless to a
-     * legacy client, which is the whole of the difference.
+     * legacy client, which is most of the difference. The rest is identity:
+     * with no `initialize` there is no one moment at which a modern server says
+     * who it is, so the specification asks for `serverInfo` in every result's
+     * `_meta` (a SHOULD) - cheap, and what a client logs when something goes
+     * wrong.
      *
      * @param array<string,mixed> $result
      * @return array<string,mixed>
@@ -541,6 +734,11 @@ final class Server
             unset($result['resultType'], $result['inputRequests'], $result['requestState']);
             return $result;
         }
+
+        // Merged, not replaced: server/discover already carries the same key,
+        // and a tool may one day carry a `_meta` of its own.
+        $own = is_array($result['_meta'] ?? null) ? $result['_meta'] : [];
+        $result['_meta'] = [self::META_SERVER => self::serverInfo()] + $own;
 
         // A result that already said what it is says it. PHP's + keeps the
         // LEFT operand for duplicate keys, so writing 'complete' unconditionally
@@ -610,7 +808,7 @@ final class Server
             self::send(self::error($id, -32020, 'The Mcp-Method header does not match the request body.'), 400);
         }
 
-        if (!in_array($rpc, ['tools/call', 'resources/read', 'prompts/get'], true)) {
+        if (!in_array($rpc, self::NAMED_METHODS, true)) {
             return;
         }
         $name = self::routingHeader($id, 'MCP_NAME', 'Mcp-Name');
@@ -692,8 +890,9 @@ final class Server
     /**
      * What the server tells a model about itself.
      *
-     * Claude Code truncates this at two kilobytes and uses it to decide when to
-     * go looking for these tools, so the useful part goes first and the whole
+     * Claude Code cuts server instructions at 4,096 characters (2,048 before
+     * v2.1.296) and, with tool search on, uses them to decide when to go
+     * looking for these tools, so the useful part goes first and the whole
      * thing stays short. It names the two ways a course gets written, because
      * choosing between them is the one decision a model has to make here that
      * it cannot work out from a tool description.
@@ -768,11 +967,17 @@ final class Server
      * The token, from wherever the client could put it.
      *
      * `Authorization: Bearer` is the right answer and what `claude mcp add
-     * --header` sends. The query string is there because the Claude desktop
-     * app's "add a custom connector" form takes a URL and nothing else, and a
-     * connector that cannot be added is worse than one whose secret is in a URL
-     * - but it is a genuine trade-off, not a free convenience: a URL ends up in
-     * browser history and server logs, and the documentation says so.
+     * --header` sends. The query string is there because a Claude custom
+     * connector (claude.ai and the desktop app) can send a fixed header only
+     * through "Request headers", a beta that many organisations do not have
+     * (claude.com/docs/connectors/building/authentication, checked
+     * 2026-11-30); without it the form takes a URL and nothing else, and a
+     * connector that cannot be added is worse than one whose secret is in a
+     * URL. It is a genuine trade-off, not a free convenience: a URL ends up in
+     * browser history and server logs, the MCP authorization specification
+     * forbids query-string tokens for the OAuth tokens it governs, and
+     * Anthropic's connector guidance says not to accept them. The header is
+     * always read first, and the documentation says all of this.
      */
     private static function presentedToken(): string
     {

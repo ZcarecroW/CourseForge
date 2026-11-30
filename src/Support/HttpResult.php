@@ -6,13 +6,89 @@ namespace CourseForge\Support;
 /** Result of one outbound HTTP call – a non-2xx status is data, never an exception. */
 final class HttpResult
 {
+    /**
+     * @param array<string,string> $headers the headers of the final response,
+     *        names lower-cased - see Http::collectHeader(). Last and optional,
+     *        so every result built before there were headers still builds.
+     */
     public function __construct(
         public readonly int $status,
         public readonly string $raw,
         public readonly mixed $data,
         public readonly string $error,
         public readonly int $errno,
+        public readonly array $headers = [],
     ) {
+    }
+
+    /** One response header, named in any case; null when the answer did not carry it. */
+    public function header(string $name): ?string
+    {
+        return $this->headers[strtolower($name)] ?? null;
+    }
+
+    /**
+     * How many seconds the server asked to be left alone for, from its
+     * Retry-After header; null when it did not say, or said something that is
+     * neither of the two forms the header has.
+     *
+     * Retry-After is a number of seconds or an HTTP date (RFC 9110, 10.2.3).
+     * A date is measured against the response's own Date header when there is
+     * one, rather than against this machine's clock: both come from the
+     * server's clock, so a host whose time is a few minutes out still waits as
+     * long as it was asked to, rather than minutes longer or not at all. A
+     * date already past is zero.
+     */
+    public function retryAfter(): ?int
+    {
+        $value = trim((string)$this->header('retry-after'));
+        if ($value === '') {
+            return null;
+        }
+        if (preg_match('/^\d{1,10}$/', $value) === 1) {
+            return (int)$value;
+        }
+        $at = self::httpDate($value);
+        if ($at === null) {
+            return null;
+        }
+        $reference = self::httpDate((string)$this->header('date')) ?? time();
+        return max(0, $at - $reference);
+    }
+
+    /**
+     * An HTTP date as a timestamp, in any of the three forms RFC 9110 obliges a
+     * recipient to read: the IMF-fixdate everybody sends, and the RFC 850 and
+     * asctime forms older software still does. Null for anything else.
+     *
+     * Read with fixed formats rather than strtotime(), which takes "tomorrow"
+     * or "+1 week" just as happily, and a header that is not a date is not a
+     * wait: the caller falls back to its own.
+     */
+    private static function httpDate(string $value): ?int
+    {
+        // asctime pads a one-digit day with a second space. The day of the
+        // week is taken off before parsing: it says nothing the date does not,
+        // and PHP reads a day name as "move to that weekday", so one that did
+        // not match its date would shift the wait by up to six days.
+        $value = trim((string)preg_replace('/\s+/', ' ', $value));
+        $value = (string)preg_replace('/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,? /i', '', $value);
+        if ($value === '') {
+            return null;
+        }
+        $utc = new \DateTimeZone('UTC');
+        foreach (['d M Y H:i:s \G\M\T', 'd-M-y H:i:s \G\M\T', 'M j H:i:s Y'] as $format) {
+            $date = \DateTimeImmutable::createFromFormat('!' . $format, $value, $utc);
+            // false when nothing went wrong from PHP 8.2 on, an array of counts
+            // before it - and a warning means a value that rolled over, such as
+            // the 31st of a month with thirty days, which is not a date either.
+            $problems = \DateTimeImmutable::getLastErrors();
+            $clean = $problems === false || ($problems['warning_count'] === 0 && $problems['error_count'] === 0);
+            if ($date !== false && $clean) {
+                return $date->getTimestamp();
+            }
+        }
+        return null;
     }
 
     /**
