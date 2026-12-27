@@ -1,5 +1,5 @@
 import { reactive, computed, watch, ref } from 'vue';
-import { state, openCourse, loadProjects, declareUnsaved } from '@/core/store.js';
+import { state, openCourse, courseProfiles, loadProjects, declareUnsaved } from '@/core/store.js';
 import { del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { formatDateTime } from '@/core/format.js';
@@ -22,43 +22,25 @@ export const SettingsTab = {
       auto_tags: false, tag_pool: '', tag_pool_strict: false,
     });
 
-    const sync = () => {
-      const p = project.value;
-      if (!p) return;
-      form.name = p.name;
-      form.topic = p.topic;
-      form.profile_id = p.profile_id;
-      form.auto_tags = p.auto_tags;
-      form.tag_pool = p.tag_pool;
-      form.tag_pool_strict = p.tag_pool_strict;
-    };
-    watch(() => project.value?.id, sync, { immediate: true });
+    const FIELDS = Object.keys(form);
 
-    /* The Structure tab edits the same prompt, and keep-alive means this form is
-       still mounted and still holding its own copy of it while that happens.
-       Only that one field is re-seeded, never the whole form, because sync()
-       would take an unsaved course name or tag pool down with it. Without this
-       the box here kept whatever it was opened with, "unsaved" lit up over a
-       change nobody made, and Save changes pushed the stale prompt back over the
-       one just saved next door.
+    /* Everything here is also changed somewhere else: the prompt on the
+       Structure tab, the name by the first outline, any of it by a connected
+       client - and keep-alive means this form is still mounted and holding its
+       own copy while that happens. Each field follows what is stored as long as
+       nobody has typed into it, one by one, so that an unsaved tag pool does
+       not go because the name arrived. Without this "unsaved" lit up over
+       changes nobody had made, and Save pushed the old values back: a course
+       that had just got its title from the outline was called "Untitled course"
+       again. */
+    watch(() => ({ id: project.value.id, ...Object.fromEntries(FIELDS.map((field) => [field, project.value[field]])) }), (now, before) => {
+      for (const field of FIELDS) {
+        if (now.id !== before?.id || form[field] === before[field]) form[field] = now[field];
+      }
+    }, { immediate: true });
 
-       `wasStored` is the prompt as it was before this change, so an incoming
-       one is taken only while the box still holds it - untyped-in, in other
-       words. Somebody who has edited this field keeps what they wrote and the
-       badge goes on saying it differs; a prompt saved elsewhere is not a reason
-       to throw away the sentence they are halfway through. Course switching
-       does not come through here at all - sync() above owns that. */
-    watch(() => project.value?.topic ?? '', (stored, wasStored) => {
-      if (form.topic === wasStored) form.topic = stored;
-    });
-
-    const changed = computed(() => {
-      const p = project.value;
-      if (!p) return false;
-      return form.name !== p.name || form.topic !== p.topic || form.profile_id !== p.profile_id
-        || form.auto_tags !== p.auto_tags
-        || form.tag_pool !== p.tag_pool || form.tag_pool_strict !== p.tag_pool_strict;
-    });
+    const edited = () => FIELDS.filter((field) => form[field] !== project.value[field]);
+    const changed = computed(() => project.value.id !== 0 && edited().length > 0);
 
     // Leaving the course asks about settings that were changed and not saved.
     declareUnsaved(() => (changed.value ? 'unsaved course settings' : ''));
@@ -74,19 +56,29 @@ export const SettingsTab = {
        name, prompt and tag pool that had just been typed - the Publish tab's
        save already made the same distinction. */
     const save = async () => {
-      const saved = await saveSettings({ ...form });
-      if (saved) sync();
+      const sent = Object.fromEntries(edited().map((field) => [field, form[field]]));
+      if (!await saveSettings(sent)) return;
+      // As the server stored it, unless somebody has typed on meanwhile.
+      for (const field of Object.keys(sent)) {
+        if (form[field] === sent[field]) form[field] = project.value[field];
+      }
     };
 
-    const remove = () => attempt(async () => {
-      const { notes = [] } = await del(`projects/${project.value.id}`);
-      confirmDelete.value = false;
-      state.project = null;
-      state.view = 'projects';
-      await loadProjects();
-      toast.success('Course deleted.');
-      notes.forEach((note) => toast.info(note, 15000));
-    }, 'Delete course');
+    const removing = ref(false);
+    const remove = () => (removing.value ? undefined : attempt(async () => {
+      removing.value = true;
+      try {
+        const { notes = [] } = await del(`projects/${project.value.id}`);
+        confirmDelete.value = false;
+        state.project = null;
+        state.view = 'projects';
+        await loadProjects();
+        toast.success('Course deleted.');
+        notes.forEach((note) => toast.info(note, 15000));
+      } finally {
+        removing.value = false;
+      }
+    }, 'Delete course'));
 
     // Vue's parser closes an interpolation at the first `}}`, so the literal
     // marker example is data rather than template text.
@@ -113,7 +105,7 @@ export const SettingsTab = {
     };
 
     return {
-      state, project, form, changed, save, busy, confirmDelete, remove, destinations,
+      state, project, courseProfiles, form, changed, save, busy, confirmDelete, remove, removing, destinations,
       tagAdd, tagRemove, tagInherit, tagToggle, tagMarker, formatDateTime,
       typography, previewTypography, applyTypography, typographyCount,
     };
@@ -150,7 +142,7 @@ export const SettingsTab = {
                 <label for="course-profile" class="row gap-2"><app-icon name="sliders" :size="13"/> Profile</label>
                 <select id="course-profile" v-model="form.profile_id">
                   <option :value="null">— none —</option>
-                  <option v-for="profile in state.profiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
+                  <option v-for="profile in courseProfiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
                 </select>
                 <p class="hint">Supplies the AI account, the models, the language, the content defaults and the prompt overrides.</p>
               </div>
@@ -347,7 +339,7 @@ export const SettingsTab = {
       <p class="t-sm"><strong>{{ project.name }}</strong> and its {{ project.stats.pages }} page(s) will be removed.</p>
       <template #footer>
         <button class="btn" @click="confirmDelete = false">Cancel</button>
-        <button class="btn btn--danger" @click="remove"><app-icon name="trash" :size="14"/> Delete</button>
+        <button class="btn btn--danger" :disabled="removing" @click="remove"><app-icon name="trash" :size="14"/> Delete</button>
       </template>
     </app-modal>`,
 };

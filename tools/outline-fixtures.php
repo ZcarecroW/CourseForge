@@ -54,6 +54,8 @@ function outlineFixtures(): array
         'a byte order mark' => "\u{FEFF}# Book\n\n1. Chapter\n   1. Page\n",
         'template syntax in a scope or a description is text' => "# Book\n\nHow to write {{ name }}\n\n1. Chapter\n   Ends with {{ msg }}\n   1. Interpolation\n      Text with {{ msg }}\n   2. Escaped\n      Binding \\{{value}}\n",
         'tags that carry signs of their own' => "# Book\n\n1. Chapter {{C#, F#, JavaScript (ES6), (Basics), #hash}}\n   1. Page {{前端，框架、组件}}\n",
+        'numbers in another script are numbers' => "# كتاب\n\n١. الفصل الأول\n   ١. الصفحة الأولى\n      نطاقها\n   ٢. الصفحة الثانية\n२. दूसरा अध्याय\n   १) पन्ना {{टैग}}\n",
+        'an indentation of spaces that do not break' => "# Book\n\n1. Chapter\n\u{00A0}\u{00A0}\u{00A0}Its goal.\u{00A0}\n\u{00A0}\u{00A0}\u{00A0}1. Page one\n\u{00A0} \u{00A0} \u{00A0} its scope\n\u{202F}\u{202F}\u{202F}2. Page\u{00A0}two !\n",
         'a title that ends in a dash keeps it' => "# Book\n\n1. Chapter\n   1. Blood type A-\n      {{Medicine}}\n      What it can receive.\n   2. Intro:\n",
     ];
 }

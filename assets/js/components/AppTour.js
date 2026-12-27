@@ -31,6 +31,7 @@ import {
   tour, currentStep, stepCount, stopTour, nextStep, prevStep, goToStep, tourChapters, currentChapter,
 } from '@/core/tour.js';
 import AppIcon from '@/components/AppIcon.js';
+import { focusableIn } from '@/components/AppModal.js';
 
 const PAD = 8;       // the spotlight's margin around the thing it lights
 const GAP = 18;      // between the spotlight and the card, room for the pointer
@@ -258,13 +259,26 @@ export const AppTour = {
 
     /* ------------------------------------------------------------ events */
 
+    /* The tour covers the page, so the keyboard stays on its card. Tab used to
+       walk on into the page behind it, where Enter pressed whatever it had
+       reached. */
+    const keepInside = (event) => {
+      const stops = cardEl.value ? focusableIn(cardEl.value) : [];
+      const at = stops.indexOf(document.activeElement);
+      const edge = event.shiftKey ? 0 : stops.length - 1;
+      if (at > -1 && at !== edge) return;
+      event.preventDefault();
+      (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
+    };
+
     const onKey = (event) => {
       if (!tour.active) return;
-      if (event.key === 'Escape') { event.preventDefault(); finish(); }
+      if (event.key === 'Tab') keepInside(event);
+      else if (event.key === 'Escape') { event.preventDefault(); finish(); }
       else if (event.key === 'ArrowRight' || event.key === 'Enter') {
         // Enter on a focused button already presses it; acting on it here too
         // would move two steps at once.
-        if (event.key === 'Enter' && event.target?.closest?.('button')) return;
+        if (event.key === 'Enter' && cardEl.value?.contains(event.target) && event.target.closest('button')) return;
         event.preventDefault();
         forward();
       } else if (event.key === 'ArrowLeft') { event.preventDefault(); prevStep(); }

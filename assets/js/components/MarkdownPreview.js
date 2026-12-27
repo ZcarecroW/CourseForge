@@ -192,7 +192,7 @@ export const MarkdownPreview = {
   template: `
     <div class="pane__body view-pad cf-preview cf-reader" ref="scroller" @scroll.passive="onScroll"
          :class="{ 'is-wrap': codeWrap, 'is-numbered': codeNumbers }">
-      <div v-show="hasContent" class="prose" ref="body" v-html="html"></div>
+      <div v-show="hasContent" class="prose" dir="auto" ref="body" v-html="html"></div>
       <empty-state v-if="!hasContent" icon="file-text" :title="emptyTitle" :hint="emptyHint"/>
     </div>`,
 };

@@ -135,13 +135,16 @@ export const DetailsTab = {
     const research = computed(() => project.value.research ?? { text: '', freshness: 'none stored', source: '' });
 
     // A local copy, because the box is edited over several keystrokes and the
-    // stored value is only replaced when Save is pressed. Re-seeded when the
-    // server sends a different text - which is what happens when a connected
-    // client researches the course while this tab is open, and is also why the
-    // editor is locked while a save of our own is in flight: the answer to it
-    // arrives through this watcher and would land on top of the keystroke.
+    // stored value is only replaced when Save is pressed. It follows what is
+    // stored - a connected client researches the course, or designing the
+    // outline does - as long as nobody has typed into it. What somebody typed
+    // stays, and they are told that there is something newer.
     const draft = ref(research.value.text ?? '');
-    watch(() => research.value.text, (stored) => { draft.value = stored ?? ''; });
+    const newer = ref(false);
+    watch(() => ({ id: project.value.id, text: research.value.text ?? '' }), (now, before) => {
+      if (now.id !== before.id || draft.value === before.text) draft.value = now.text;
+      else if (now.text !== before.text && draft.value !== now.text) newer.value = true;
+    });
 
     const dirty = computed(() => draft.value !== (research.value.text ?? ''));
 
@@ -170,12 +173,13 @@ export const DetailsTab = {
     const save = async () => {
       saving.value = true;
       try {
-        await saveResearch(draft.value);
+        // As it was stored, which may be shorter than what was sent.
+        if (await saveResearch(draft.value)) revert();
       } finally {
         saving.value = false;
       }
     };
-    const revert = () => { draft.value = research.value.text ?? ''; };
+    const revert = () => { draft.value = research.value.text ?? ''; newer.value = false; };
 
     /** Has the outline model search the web and write the briefing. */
     const researching = ref(false);
@@ -219,7 +223,7 @@ export const DetailsTab = {
     return {
       state, project, busy, onChange, overrides, clearOverride, showInherited, autoLinksOn, linkStats, plural,
       profileDecides, parentLabel, inheritLabel, openProfileDefaults, currentProfile,
-      level, inheritedLevel, decidedByHand, openPage, researching, startResearch,
+      level, inheritedLevel, decidedByHand, openPage, researching, startResearch, newer,
       researchOn, research, draft, dirty, tooLong, sourceLabel, save, revert, saving,
       researchView, researchEditor, researchPreview,
       syncEnabled: sync.enabled, toggleSync: sync.toggle, claim: sync.claim,
@@ -417,6 +421,10 @@ export const DetailsTab = {
               </div>
             </div>
 
+            <p v-if="newer && dirty" class="note-strip note-strip--warning">
+              <app-icon name="alert" :size="14" class="c-warning"/>
+              <span>Other findings were stored here while you were typing. Saving replaces them with yours; <strong>Revert</strong> shows them.</span>
+            </p>
             <p v-if="tooLong" class="t-sm c-danger">
               That is longer than the server stores. Shorten it, or it will be cut at a line boundary on save.
             </p>

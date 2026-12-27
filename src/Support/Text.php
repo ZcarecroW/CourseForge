@@ -128,7 +128,9 @@ final class Text
         // Marks as well as letters: the vowels of Hindi, Bengali or Tamil are
         // signs on the letter before them, and so are those of Arabic and
         // Hebrew where they are written. Without them every one ended a word.
-        $pattern = '/[' . $cjk . ']|(?:(?![' . $cjk . '])[\p{L}\p{N}])(?:(?![' . $cjk . '])[\p{L}\p{M}\p{N}\'’\-])*/u';
+        // And only letters and numerals of the first three: newer versions of
+        // PCRE count what is used with a script to it, down to its full stop.
+        $pattern = '/(?=[\p{L}\p{N}])[' . $cjk . ']|(?:(?![' . $cjk . '])[\p{L}\p{N}])(?:(?![' . $cjk . '])[\p{L}\p{M}\p{N}\'’\-])*/u';
 
         return preg_match_all($pattern, $value) ?: 0;
     }

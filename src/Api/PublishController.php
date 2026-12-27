@@ -107,6 +107,25 @@ final class PublishController
             throw HttpException::unprocessable('Field "targets" must be a list of destinations.');
         }
 
+        // The list replaces the one that is stored, and taking a wiki off it
+        // forgets the book made there. So a wiki somebody added elsewhere since
+        // this screen was opened must not go because the screen never saw it.
+        if ($request->has('known')) {
+            $seen = array_map('strval', array_filter($request->arr('known'), 'is_scalar'));
+            $unseen = array_filter(
+                Targets::all($projectId),
+                static fn(array $target): bool => !in_array((string)$target['instance_id'], $seen, true)
+            );
+            if ($unseen !== []) {
+                throw new HttpException(
+                    'A destination was added to this course somewhere else since you opened this screen. It is on the list '
+                    . 'now. Look at the list and save again - nothing has been stored yet.',
+                    409,
+                    ['conflict' => true]
+                );
+            }
+        }
+
         // Every instance named has to be one the course's profile defines,
         // because that is where the credentials for it are - unless the course
         // already publishes to it. A profile that has stopped defining an

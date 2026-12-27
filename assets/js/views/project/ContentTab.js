@@ -10,7 +10,8 @@ import { toast, attempt } from '@/core/toast.js';
 import { useFuzzy } from '@/core/fuzzy.js';
 import { useScrollSync } from '@/core/scrollsync.js';
 import { closeOnEscape } from '@/core/drawer.js';
-import { compactNumber, plural, relativeTime } from '@/core/format.js';
+import { compactNumber, plural, relativeTime, docs } from '@/core/format.js';
+import { words } from '@/core/outline.js';
 import {
   busy, patchDetails, tagAdd, tagRemove, tagInherit, tagToggle, inheritedTags, saveChapter,
   fixTypography, typographyCount,
@@ -96,6 +97,10 @@ export const ContentTab = {
         || draft.extra_context !== (loaded.value.extra_context ?? '');
     });
 
+    /** The title or the text, that is: what a rewrite replaces and does not take along. */
+    const textDirty = computed(() => dirty.value
+      && (draft.title !== loaded.value.title || draft.content !== (loaded.value.content ?? '')));
+
     const chapterDirty = computed(() => {
       const chapter = selection.type === 'chapter' ? selectedChapter.value : null;
       if (!chapter) return false;
@@ -163,24 +168,35 @@ export const ContentTab = {
      * waited for. mergePage stays outside it, because fresher data about a page
      * is worth keeping in the tree whichever page is now open.
      */
+    const isOpen = (pageId) => selection.type === 'page' && selection.id === pageId;
+
+    /** Puts a page as the server has it into the editor. */
+    const show = (page) => {
+      loaded.value = page;
+      draft.title = page?.title ?? '';
+      draft.scope = page?.scope ?? '';
+      draft.content = page?.content ?? '';
+      draft.extra_context = page?.extra_context ?? '';
+    };
+
+    /** Why the page that is selected could not be fetched. */
+    const loadError = ref('');
+
     async function loadPage(pageId) {
       loadingPage.value = true;
+      loadError.value = '';
       try {
         const data = await get(`projects/${project.value.id}/pages/${pageId}`);
         mergePage(data.page);
-
-        if (selection.type !== 'page' || selection.id !== pageId) return;
-
-        loaded.value = data.page;
-        draft.title = data.page.title;
-        draft.scope = data.page.scope ?? '';
-        draft.content = data.page.content ?? '';
-        draft.extra_context = data.page.extra_context ?? '';
+        if (isOpen(pageId)) show(data.page);
+      } catch (error) {
+        if (isOpen(pageId) && !loaded.value) loadError.value = error.message;
+        throw error;
       } finally {
         // Only the request still being waited for owns the spinner: an
         // overtaken one turning it off would clear it while its replacement
         // is still in flight.
-        if (selection.type === 'page' && selection.id === pageId) loadingPage.value = false;
+        if (isOpen(pageId)) loadingPage.value = false;
       }
     }
 
@@ -189,16 +205,21 @@ export const ContentTab = {
     // another chapter or any page was picked - while the guard on leaving the
     // course already counted it as unsaved work.
     const selectPage = (page) => {
+      if (savingPage.value) { afterSave = () => selectPage(page); return; }
       if (dirty.value || chapterDirty.value) { confirmDiscard.value = { type: 'page', id: page.id }; return; }
       selection.type = 'page';
       selection.id = page.id;
       pageFeedback.value = '';
+      // Nothing of the page before stays standing under this one's name. When
+      // the request failed, its text did, and a save sent it here.
+      show(null);
       outlineOpen.value = false;
       attempt(() => loadPage(page.id), 'Load page');
     };
 
     const selectChapter = (chapter) => {
       if (selection.type === 'chapter' && selection.id === chapter.id) return;
+      if (savingPage.value) { afterSave = () => selectChapter(chapter); return; }
       if (dirty.value || chapterDirty.value) { confirmDiscard.value = { type: 'chapter', id: chapter.id }; return; }
       selection.type = 'chapter';
       selection.id = chapter.id;
@@ -282,8 +303,14 @@ export const ContentTab = {
     /** Up while the server holds a newer text than the one that was edited. */
     const conflict = ref(false);
 
+    /** What somebody asked for while a page was being saved: another page, or to save once more. */
+    let afterSave = null;
+
     const savePage = ({ overwrite = false } = {}) => attempt(async () => {
       if (!selectedPage.value || !dirty.value) return;
+      // One at a time. The second one carried the fingerprint from before the
+      // first, and the server took it for somebody else's text.
+      if (savingPage.value) { afterSave ??= () => savePage(); return; }
       savingPage.value = true;
       const id = selectedPage.value.id;
       const before = loaded.value;
@@ -308,10 +335,14 @@ export const ContentTab = {
           if (field in body && draft[field] === body[field]) draft[field] = data.page[field] ?? '';
         }
       } catch (error) {
+        afterSave = null;
         if (error?.payload?.conflict !== true) throw error;
         conflict.value = true;
       } finally {
         savingPage.value = false;
+        const next = afterSave;
+        afterSave = null;
+        if (next) nextTick(next);
       }
     }, 'Save page');
 
@@ -324,15 +355,32 @@ export const ContentTab = {
     const saveChapterEdits = async () => {
       const chapter = selectedChapter.value;
       if (!chapter || !chapterDirty.value) return;
-      await saveChapter(chapter.id, { title: chapterDraft.title, description: chapterDraft.description });
+      // What was edited and nothing else, for the reason given at savePage().
+      const sent = Object.fromEntries(['title', 'description']
+        .filter((field) => chapterDraft[field] !== chapter[field])
+        .map((field) => [field, chapterDraft[field]]));
+      if (!await saveChapter(chapter.id, sent)) return;
+      // The server tidies a title. A space behind it stayed in the box, and the
+      // chapter was "unsaved" for good.
+      if (selection.type !== 'chapter' || selection.id !== chapter.id) return;
+      for (const field of Object.keys(sent)) {
+        if (chapterDraft[field] === sent[field]) chapterDraft[field] = selectedChapter.value?.[field] ?? '';
+      }
     };
 
     /* -- generation ------------------------------------------------------ */
-    const gen = reactive({ running: false, stop: false, done: 0, total: 0, errors: 0, waiting: 0, mode: 'missing', limit: 5 });
+    const gen = reactive({ running: false, stop: false, reason: '', done: 0, total: 0, errors: 0, waiting: 0, mode: 'missing', limit: 5 });
 
     /** How often a page is tried again in this tab while its provider is too busy to answer. */
     const BUSY_TRIES = 5;
     const confirmRegenerateAll = ref(false);
+
+    /**
+     * Whether something stands in the editor that the server does not have.
+     * `sent` is what went along with a request and will come back in its answer.
+     */
+    const typedInto = (pageId, sent = {}) => isOpen(pageId) && loaded.value?.id === pageId
+      && Object.keys(draft).some((field) => draft[field] !== (sent[field] ?? loaded.value[field] ?? ''));
 
     async function generateOne(pageId, { extra, feedback, scope } = {}) {
       const before = allPages.value.find((p) => p.id === pageId)?.status ?? 'pending';
@@ -356,13 +404,10 @@ export const ContentTab = {
         throw error;
       }
       mergePage(data.page);
-      if (selection.type === 'page' && selection.id === pageId) {
-        loaded.value = data.page;
-        draft.title = data.page.title;
-        draft.scope = data.page.scope ?? '';
-        draft.content = data.page.content ?? '';
-        draft.extra_context = data.page.extra_context ?? '';
-      }
+      // What somebody typed while the page was being written exists nowhere
+      // else. The new text is stored, so it can wait; they are asked.
+      if (typedInto(pageId, { extra_context: extra, scope })) conflict.value = true;
+      else if (isOpen(pageId)) show(data.page);
       return data.page;
     }
 
@@ -370,26 +415,28 @@ export const ContentTab = {
     const regenerating = ref(false);
 
     const regeneratePage = () => attempt(async () => {
-      if (!selectedPage.value || regenerating.value) return;
+      if (!selectedPage.value || regenerating.value || !loaded.value || textDirty.value) return;
       if (selectedPage.value.status === 'queued') {
         toast.error('This page is waiting in a batch. Cancel the batch first, or wait for it to arrive.');
         return;
       }
       const pageId = selectedPage.value.id;
+      const feedback = pageFeedback.value;
       regenerating.value = true;
       try {
         const scopeChanged = draft.scope !== (loaded.value?.scope ?? '');
         await generateOne(pageId, {
           extra: draft.extra_context,
           scope: scopeChanged ? draft.scope : undefined,
-          feedback: pageFeedback.value.trim(),
+          feedback: feedback.trim(),
         });
         // A new scope is a new line in the outline the Structure tab shows.
         if (scopeChanged) await refreshProject();
       } finally {
         regenerating.value = false;
       }
-      pageFeedback.value = '';
+      // Only what this page was told: the box may hold a word for another one by now.
+      if (isOpen(pageId) && pageFeedback.value === feedback) pageFeedback.value = '';
       toast.success('Page written.');
     }, 'Generate page');
 
@@ -400,8 +447,12 @@ export const ContentTab = {
       checking.value = true;
       try {
         const { page, result } = await post(`projects/${project.value.id}/pages/${id}/review`);
+        const typed = typedInto(id);
         mergePage(page);
-        if (selection.type === 'page' && selection.id === id) await loadPage(id);
+        // With nothing corrected there is still only one version, and what was
+        // typed meanwhile is an ordinary unsaved edit.
+        if (typed) conflict.value = result.changes.length > 0;
+        else if (isOpen(id)) await loadPage(id);
         toast.success(result.changes.length ? `${plural(result.changes.length, 'passage')} corrected.` : 'Nothing had to change.');
       } finally {
         checking.value = false;
@@ -428,6 +479,7 @@ export const ContentTab = {
       gen.running = true;
       state.generating = true;
       gen.stop = false;
+      gen.reason = '';
       gen.done = 0;
       gen.errors = 0;
       gen.total = ids.length;
@@ -460,6 +512,13 @@ export const ContentTab = {
       // wait that grows. Without it a rate limit failed one page after another
       // until the list was empty.
       const tries = new Map();
+
+      // A wrong key, an empty account, a model that is not there: whatever stops
+      // one page stops them all, and forty red messages say no more than one.
+      let sameReason = '';
+      let inARow = 0;
+      const SAME_REASON = 3;
+
       const wait = async (seconds) => {
         gen.waiting += 1;
         for (let left = seconds; left > 0 && going(); left -= 1) {
@@ -473,9 +532,18 @@ export const ContentTab = {
         while (going() && (line.length || lines.length)) {
           if (!line.length) line = lines.shift();
           const id = line.shift();
+          const was = allPages.value.find((p) => p.id === id)?.status ?? 'pending';
           try {
             await generateOne(id);
+            inARow = 0;
           } catch (error) {
+            // The session ended. The page is as it was, and the rest waits for
+            // whoever signs in again.
+            if (error.status === 401) {
+              gen.stop = true;
+              markPageStatus(id, was);
+              continue;
+            }
             // An answer that got lost on its way may have been given, and paid
             // for. Asking again is for a person to decide.
             const asked = error?.payload?.uncertain ? null : error?.payload?.retry_after;
@@ -485,11 +553,19 @@ export const ContentTab = {
               line.unshift(id);
               markPageStatus(id, 'generating');
               await wait(Math.min(600, Math.max(asked, 20 * 2 ** tried)));
-              if (going()) continue;
-              markPageStatus(id, 'error');
+              // Stopped while it waited: it stays what the refusal made it, and
+              // "Retry the failed pages" finds it.
+              if (!going()) markPageStatus(id, 'error');
+              continue;
             }
             gen.errors += 1;
-            toast.error(`Page failed: ${error.message}`);
+            inARow = error.message === sameReason ? inARow + 1 : 1;
+            if (inARow === 1) toast.error(`Page failed: ${error.message}`);
+            sameReason = error.message;
+            if (inARow >= SAME_REASON && !gen.stop && (line.length || lines.length)) {
+              gen.stop = true;
+              gen.reason = sameReason;
+            }
           }
           gen.done += 1;
         }
@@ -502,7 +578,8 @@ export const ContentTab = {
       await attempt(refreshProject, 'Reload');
 
       const written = gen.done - gen.errors;
-      if (gen.stop) toast.info(`Generation stopped after ${gen.done} of ${gen.total} page(s).`);
+      if (gen.reason) toast.error(`Stopped: page after page failed for the same reason. ${gen.reason}${written ? ` ${plural(written, 'page')} had been written by then.` : ''}`, 20000);
+      else if (gen.stop) toast.info(`Generation stopped after ${gen.done} of ${gen.total} page(s).`);
       else if (gen.errors) toast.error(`Finished with ${plural(gen.errors, 'error')}. ${plural(written, 'page')} written.`);
       else toast.success(`${plural(written, 'page')} written.`);
     }
@@ -562,6 +639,22 @@ export const ContentTab = {
       sendSelection(mode);
     };
 
+    /* What the selected pages would use, asked before they are written. The
+       server builds the real prompts and measures them; nothing is sent. */
+    const estimate = ref(null);
+    const estimating = ref(false);
+    const askEstimate = () => attempt(async () => {
+      const ids = queue();
+      if (!ids.length) { toast.info('There is nothing to write with this selection.'); return; }
+      estimating.value = true;
+      try {
+        const { estimate: answer } = await post(`projects/${project.value.id}/runs/estimate`, { pages: ids });
+        estimate.value = answer;
+      } finally {
+        estimating.value = false;
+      }
+    }, 'Estimate');
+
     const backgroundAnyway = () => {
       const mode = confirmBackground.value;
       confirmBackground.value = null;
@@ -605,7 +698,7 @@ export const ContentTab = {
       nextTick(sync.realign);
     });
 
-    const wordCount = computed(() => (draft.content.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length);
+    const wordCount = computed(() => words(draft.content));
     /* One push at a time. The push is synchronous and takes as long as the
        wiki does; a second click sent a second push alongside it, and a page
        that had never been published was created twice in BookStack. */
@@ -691,6 +784,11 @@ export const ContentTab = {
     });
     onActivated(() => window.addEventListener('keydown', onKey));
     onDeactivated(() => window.removeEventListener('keydown', onKey));
+
+    // What can be written, and how, depends on the profile, and the profile is
+    // chosen on another tab of this course.
+    watch(() => project.value.profile_id, () => attempt(loadRuns, 'Load runs'));
+
     let unmounted = false;
     onBeforeUnmount(() => {
       unmounted = true;
@@ -703,7 +801,7 @@ export const ContentTab = {
 
     return {
       state, project, allPages, busy, selection, selectedPage, selectedChapter, draft, chapterDraft,
-      dirty, chapterDirty, loadingPage, savingPage, pageFeedback, viewMode, inspectorTab,
+      dirty, textDirty, loaded, loadError, loadPage, chapterDirty, loadingPage, savingPage, pageFeedback, viewMode, inspectorTab,
       outlineOpen, inspectorOpen, search, filter, tree, filtering, isCollapsed, toggleChapter,
       collapseAll, pageDotClass, selectPage, selectChapter, savePage, saveChapterEdits,
       gen, startGeneration, stopGeneration, regeneratePage, regenerating, confirmRegenerateAll, runQueue,
@@ -712,7 +810,8 @@ export const ContentTab = {
       confirmBackground, backgroundAnyway, writeHereInstead,
       onDetailChange, detailTarget, detailEntity, tagAdd, tagRemove, tagInherit, tagToggle, inheritedTags,
       wordCount, pushing, pushPage, pushChapter, typesetPage, typesetChapter, confirmDiscard, discardAndGo,
-      conflict, keepMine, takeTheirs,
+      conflict, keepMine, takeTheirs, attempt,
+      estimate, estimating, askEstimate, docs,
       concurrency, compactNumber, checking, checkPage, review, relativeTime, plural,
       editor, previewPane, editorKey,
       syncEnabled: sync.enabled, toggleSync: sync.toggle, claim: sync.claim,
@@ -827,6 +926,9 @@ export const ContentTab = {
                     class="btn btn--ghost btn--sm btn--block" @click="startGeneration">
               or write them now, in this tab
             </button>
+            <button v-if="state.project && state.project.profile_id" class="btn btn--ghost btn--sm btn--block" :disabled="estimating" @click="askEstimate">
+              <app-icon v-if="estimating" name="refresh" :size="12" spin/> {{ estimating ? 'Measuring…' : 'How much will this use?' }}
+            </button>
           </template>
           <button v-else class="btn btn--block" :disabled="gen.stop" @click="stopGeneration">
             <app-icon name="pause" :size="14"/> {{ gen.stop ? 'Finishing…' : 'Stop' }}
@@ -892,7 +994,8 @@ export const ContentTab = {
             <button class="btn btn--ghost btn--sm btn--icon none outline-toggle" title="Show the outline" aria-label="Show the outline"
                     @click="outlineOpen = true"><app-icon name="menu" :size="15"/></button>
 
-            <input v-model="draft.title" class="grow" style="max-width:520px" placeholder="Page title" aria-label="Page title">
+            <input v-model="draft.title" class="grow" style="max-width:520px" placeholder="Page title" aria-label="Page title"
+                   dir="auto" :disabled="!loaded">
             <span v-if="dirty" class="badge badge--warning none">unsaved</span>
             <span v-if="loadingPage" class="badge none">loading…</span>
 
@@ -921,14 +1024,21 @@ export const ContentTab = {
 
           <div v-if="selectedPage.error" class="pane__head" style="background:var(--danger-soft);border:0" role="alert">
             <app-icon name="alert-circle" :size="14" class="c-danger none"/>
-            <span class="t-xs c-danger truncate">{{ selectedPage.error }}</span>
+            <span class="t-xs c-danger grow" style="overflow-wrap:anywhere">{{ selectedPage.error }}</span>
           </div>
 
-          <div class="split" :class="{ 'split--both': viewMode === 'split' }">
+          <div v-if="loadError" class="pane__body">
+            <empty-state icon="alert-circle" title="This page could not be fetched" :hint="loadError">
+              <button class="btn" @click="attempt(() => loadPage(selection.id), 'Load page')">
+                <app-icon name="refresh" :size="14"/> Try again
+              </button>
+            </empty-state>
+          </div>
+          <div v-else class="split" :class="{ 'split--both': viewMode === 'split' }">
             <div v-if="viewMode !== 'preview'" class="split__half"
                  @pointerdown="claim('editor')" @wheel.passive="claim('editor')"
                  @focusin="claim('editor')" @keydown="claim('editor')">
-              <markdown-editor ref="editor" v-model="draft.content" :reset-key="editorKey"
+              <markdown-editor ref="editor" v-model="draft.content" :reset-key="editorKey" :readonly="!loaded"
                                placeholder="Nothing written yet. Type the page here, or open the context tab on the right and press Write this page."
                                @scroll="fromEditor"/>
             </div>
@@ -981,12 +1091,12 @@ export const ContentTab = {
           <div class="pane__body view-pad container-narrow col gap-4">
             <div class="form-row">
               <label for="chapter-title" class="row gap-2"><app-icon name="pencil" :size="13"/> Chapter title</label>
-              <input id="chapter-title" v-model="chapterDraft.title">
+              <input id="chapter-title" v-model="chapterDraft.title" dir="auto">
               <p class="hint">Renaming rewrites the outline. Page content stays attached to its own title.</p>
             </div>
             <div class="form-row">
               <label for="chapter-goal" class="row gap-2"><app-icon name="target" :size="13"/> Chapter goal</label>
-              <textarea id="chapter-goal" v-model="chapterDraft.description" rows="4"></textarea>
+              <textarea id="chapter-goal" v-model="chapterDraft.description" rows="4" dir="auto"></textarea>
               <p class="hint">Sent to the AI with every page of this chapter, and published as the chapter description.</p>
             </div>
 
@@ -1100,7 +1210,7 @@ export const ContentTab = {
               <template v-if="selection.type === 'page'">
                 <div class="form-row">
                   <label for="page-scope" class="row gap-2"><app-icon name="target" :size="13"/> What this page alone teaches</label>
-                  <input id="page-scope" v-model="draft.scope" type="text"
+                  <input id="page-scope" v-model="draft.scope" type="text" dir="auto" :disabled="!loaded"
                          placeholder="Concepts this page owns, separated by semicolons">
                   <p class="hint">
                     The page's scope, the line under its title in the outline. Every page is written knowing every other
@@ -1110,21 +1220,23 @@ export const ContentTab = {
 
                 <div class="form-row">
                   <label for="page-context" class="row gap-2"><app-icon name="pen" :size="13"/> Extra context for this page</label>
-                  <textarea id="page-context" v-model="draft.extra_context" rows="6" class="mono" spellcheck="false"
+                  <textarea id="page-context" v-model="draft.extra_context" rows="6" class="mono" spellcheck="false" dir="auto" :disabled="!loaded"
                             placeholder="Facts, snippets or requirements the AI must respect on this page."></textarea>
                   <p class="hint">Outranks the model's own assumptions. Saved with the page.</p>
                 </div>
 
                 <div class="form-row">
                   <label for="page-feedback" class="row gap-2"><app-icon name="sparkles" :size="13"/> Feedback for a rewrite</label>
-                  <textarea id="page-feedback" v-model="pageFeedback" rows="4"
+                  <textarea id="page-feedback" v-model="pageFeedback" rows="4" dir="auto"
                             placeholder="More examples, shorter intro, focus on PhpStorm…"></textarea>
-                  <button class="btn btn--primary btn--block mt-2" :disabled="gen.running || regenerating"
+                  <button class="btn btn--primary btn--block mt-2" :disabled="gen.running || regenerating || !loaded || textDirty"
+                          :title="textDirty ? 'Save your changes first: a rewrite replaces the text' : ''"
                           @click="regeneratePage">
                     <app-icon :name="regenerating ? 'refresh' : 'sparkles'" :size="14" :spin="regenerating"/>
                     {{ regenerating ? 'Writing…' : (selectedPage.has_content ? 'Rewrite this page' : 'Write this page') }}
                   </button>
-                  <p class="hint">Leaving the box empty writes the page from scratch.</p>
+                  <p v-if="textDirty" class="hint c-warning">You have changed this page. Save it first, or the rewrite would replace what you wrote.</p>
+                  <p v-else class="hint">Leaving the box empty writes the page from scratch.</p>
                 </div>
 
                 <div class="divider"></div>
@@ -1201,18 +1313,37 @@ export const ContentTab = {
       </template>
     </app-modal>
 
-    <app-modal v-if="conflict" title="This page was changed somewhere else" icon="alert" @close="conflict = false">
+    <app-modal v-if="conflict" title="There are two versions of this page now" icon="alert" @close="conflict = false">
       <p class="t-sm">
-        After you opened it, the page was written again - by a background run, a connected client or in
-        another tab. Nothing has been overwritten yet.
+        While you were changing it, the page was written again - by the AI, a connected client or in another
+        tab. What you typed is still in the editor, and the other version is stored. Neither has been lost.
       </p>
       <p class="hint mt-2">
-        To combine the two, cancel, copy your text, and load the other version.
+        To combine the two, go on editing, copy your text, and load the other version.
       </p>
       <template #footer>
-        <button class="btn" @click="conflict = false">Cancel</button>
+        <button class="btn" @click="conflict = false">Go on editing</button>
         <button class="btn" @click="takeTheirs">Load the other version</button>
         <button class="btn btn--danger" @click="keepMine">Save mine over it</button>
+      </template>
+    </app-modal>
+
+    <app-modal v-if="estimate" title="What this will use" icon="activity" @close="estimate = null">
+      <p class="t-sm">
+        <strong>{{ plural(estimate.pages, 'page') }}</strong> with <strong>{{ estimate.model }}</strong>:
+        about <strong>{{ compactNumber(estimate.tokens.output) }}</strong> tokens written
+        and <strong>{{ compactNumber(estimate.tokens.input) }}</strong> read.
+        <template v-if="estimate.batched">Through the batch queue, at about half the price.</template>
+      </p>
+      <ul v-if="estimate.extras.lines.length" class="col gap-2 t-sm mt-3" style="padding-left:18px">
+        <li v-for="line in estimate.extras.lines" :key="line">{{ line }}</li>
+      </ul>
+      <p class="hint mt-3">
+        Measured on the real instructions, not a quotation. CourseForge does not know what your account pays: multiply
+        the tokens by the prices of your provider. <a :href="docs('costs')" target="_blank" rel="noopener noreferrer">Examples in dollars</a>
+      </p>
+      <template #footer>
+        <button class="btn btn--primary" @click="estimate = null">Close</button>
       </template>
     </app-modal>
 

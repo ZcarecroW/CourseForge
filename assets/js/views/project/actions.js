@@ -138,8 +138,13 @@ export const saveResearch = (research) => run(async () => {
   return result;
 }, 'Save research');
 
-/** Has the profile's outline model research the course. Takes a while: it searches the web. */
-export const runResearch = () => run(async () => {
+/**
+ * Has the profile's outline model research the course. Takes a while: it
+ * searches the web. Not one of the actions above that keep every control of
+ * every course disabled while they last - the panel it is started from has a
+ * flag of its own.
+ */
+export const runResearch = () => attempt(async () => {
   const result = applyProject(await post(`projects/${projectId()}/research`));
   toast.success('The course was researched.');
   return result;
@@ -161,11 +166,19 @@ export const saveSettings = (fields, { silent = false } = {}) => run(async () =>
  * shelf everywhere a single answer is wanted. A destination that stays on the
  * list keeps the book it made; one taken off it is forgotten, book and all -
  * which is why the caller confirms before removing.
+ *
+ * `known` are the instances the screen was showing. The server refuses to drop
+ * one that is not among them, and `onConflict` is where the caller hears of it.
  */
-export const saveTargets = (targets, { silent = false } = {}) => run(async () => {
-  const result = applyProject(await put(`projects/${projectId()}/targets`, { targets }));
-  if (!silent) toast.success('Destinations saved.');
-  return result;
+export const saveTargets = (targets, { known = null, onConflict = null } = {}) => run(async () => {
+  try {
+    const result = applyProject(await put(`projects/${projectId()}/targets`, { targets, ...(known ? { known } : {}) }));
+    toast.success('Destinations saved.');
+    return result;
+  } catch (error) {
+    if (error?.payload?.conflict === true) await onConflict?.();
+    throw error;
+  }
 }, 'Save destinations');
 
 /* --------------------------------------------------------------- typography */

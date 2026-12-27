@@ -17,6 +17,7 @@ if (PHP_SAPI !== 'cli') {
  */
 
 use CourseForge\Domain\Structure;
+use CourseForge\Support\Text;
 
 require_once CF_ROOT . '/tools/outline-fixtures.php';
 
@@ -64,5 +65,13 @@ test('writing an outline and reading it back changes no title', static function 
                 [$read[0]['title'], $read[0]['pages'][0]['title'], $read[0]['tags'], $read[0]['pages'][0]['tags'], $read[0]['pages'][0]['scope']],
                 'as a chapter and as a page' . ($tags === [] ? '' : ', with tags') . ': ' . $title);
         }
+    }
+});
+
+test('the words of a text are counted the way the editor counts them', static function (): void {
+    $counts = json_decode((string)file_get_contents(CF_ROOT . '/tools/word-counts.json'), true);
+    ok(is_array($counts) && count($counts) > 5, 'tools/word-counts.json holds the texts both sides are asked about');
+    foreach ($counts as [$text, $count]) {
+        same($count, Text::words($text), 'words in "' . $text . '"');
     }
 });

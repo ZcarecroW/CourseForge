@@ -53,6 +53,9 @@ export function uid() {
  */
 export const clone = (value) => (value === undefined || value === null ? null : JSON.parse(JSON.stringify(value)));
 
+/** The documentation, for people who use CourseForge. `docs('costs')` is one page of it. */
+export const docs = (page = '') => `https://zcarecrow.github.io/CourseForge/${page ? `${page}/` : ''}`;
+
 export const LANGUAGES = [
   'English', 'German', 'French', 'Spanish', 'Italian', 'Portuguese', 'Dutch',
   'Polish', 'Czech', 'Swedish', 'Norwegian', 'Danish', 'Finnish', 'Greek',

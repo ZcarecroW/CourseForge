@@ -23,8 +23,8 @@ const TITLE_MAX_WORDS = 10;
 /** Longer than this, and ending in a Chinese or Japanese full stop, a list item is a sentence. */
 const SENTENCE_MIN_CHARS = 25;
 
-const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
-const WORD = new RegExp(`[${CJK}]|(?:(?![${CJK}])[\\p{L}\\p{N}])(?:(?![${CJK}])[\\p{L}\\p{M}\\p{N}'’-])*`, 'gu');
+const CJK = '\\p{Script_Extensions=Han}\\p{Script_Extensions=Hiragana}\\p{Script_Extensions=Katakana}';
+const WORD = new RegExp(`(?=[\\p{L}\\p{N}])[${CJK}]|(?:(?![${CJK}])[\\p{L}\\p{N}])(?:(?![${CJK}])[\\p{L}\\p{M}\\p{N}'’-])*`, 'gu');
 
 /** Word count that behaves on non-ASCII text - the same rule as Text::words(). */
 export const words = (text) => (String(text ?? '').match(WORD) ?? []).length;
@@ -171,7 +171,8 @@ export function parseOutline(markdown) {
 
   text.split('\n').forEach((line, index) => {
     const number = index + offset;
-    const raw = line.replace(/\s+$/u, '');
+    // Indented with spaces that do not break, as text copied from a web page is.
+    const raw = line.replace(/^[ \u00A0\u2007\u202F]+/u, (margin) => ' '.repeat(margin.length)).replace(/\s+$/u, '');
     const trimmed = raw.trim();
     if (trimmed === '') {
       blank = true;
@@ -181,7 +182,7 @@ export function parseOutline(markdown) {
     blank = false;
 
     // A tag marker on its own line belongs to the entity written above it.
-    const marker = /^(?:[-*+]\s+|\d+[.)]\s+)?\{\{([^{}]*)\}\}$/u.exec(trimmed);
+    const marker = /^(?:[-*+]\s+|\p{Nd}+[.)]\s+)?\{\{([^{}]*)\}\}$/u.exec(trimmed);
     if (marker) {
       attachTags(state, splitList(marker[1]));
       return;
@@ -199,7 +200,8 @@ export function parseOutline(markdown) {
     }
 
     const indent = raw.length - raw.replace(/^ +/, '').length;
-    const orderedMatch = /^(\d+)[.)]\s+(.*)$/u.exec(trimmed);
+    // Any script's digits: an outline in Arabic or Hindi may number with its own.
+    const orderedMatch = /^(\p{Nd}+)[.)]\s+(.*)$/u.exec(trimmed);
     let ordered = orderedMatch !== null;
     const bulletMatch = ordered ? null : /^[-*+]\s+(.*)$/u.exec(trimmed);
     let bullet = bulletMatch !== null;

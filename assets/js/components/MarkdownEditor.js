@@ -104,6 +104,32 @@ const marker = (regexp, className) => {
   }, { decorations: (plugin) => plugin.decorations });
 };
 
+/**
+ * A line of Hebrew or Arabic runs from the right, and the lines around it stay
+ * as they are. `dir="auto"` lets the line decide by its own text; only lines
+ * that hold such letters get it, so everybody else pays nothing.
+ */
+const rightToLeft = Decoration.line({ attributes: { dir: 'auto' } });
+const lineDirection = ViewPlugin.fromClass(class {
+  constructor(view) { this.decorations = this.find(view); }
+
+  update(update) {
+    if (update.docChanged || update.viewportChanged) this.decorations = this.find(update.view);
+  }
+
+  find(view) {
+    const found = [];
+    for (const { from, to } of view.visibleRanges) {
+      for (let at = from; at <= to;) {
+        const line = view.state.doc.lineAt(at);
+        if (/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/.test(line.text)) found.push(rightToLeft.range(line.from));
+        at = line.to + 1;
+      }
+    }
+    return Decoration.set(found, true);
+  }
+}, { decorations: (plugin) => plugin.decorations });
+
 /** `(🔗 Exact Title)` — a cross reference the publisher turns into a real link. */
 // One level of parentheses inside the title, as AutoLinker reads it: a title
 // such as "Arrays (Teil 1)" is a whole marker, not one cut at its first ")".
@@ -350,6 +376,8 @@ export const MarkdownEditor = {
       EditorState.allowMultipleSelections.of(true),
       EditorState.tabSize.of(2),
       EditorView.lineWrapping,
+      EditorView.perLineTextDirection.of(true),
+      lineDirection,
       EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-label': props.label }),
       editing.of(lock(props.readonly)),
       // The line the cursor is on is highlighted, and while text is selected

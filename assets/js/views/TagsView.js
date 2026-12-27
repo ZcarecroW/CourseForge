@@ -1,4 +1,4 @@
-import { ref, reactive, computed, watch } from 'vue';
+import { ref, reactive, computed, watch, nextTick } from 'vue';
 import { state, loadTags } from '@/core/store.js';
 import { post, put, del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
@@ -54,6 +54,10 @@ export const TagsView = {
     /** A caret in the header, so the current sort is visible and reversible. */
     const caret = (key) => (sortKey.value === key ? (sortDir.value === 'asc' ? ' ▲' : ' ▼') : '');
 
+    const ariaSort = (key) => (sortKey.value === key ? (sortDir.value === 'asc' ? 'ascending' : 'descending') : 'none');
+
+    const reload = () => attempt(loadTags, 'Reload tags');
+
     const sortBy = (key) => {
       if (sortKey.value === key) sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc';
       else { sortKey.value = key; sortDir.value = key === 'usage_count' ? 'desc' : 'asc'; }
@@ -77,13 +81,21 @@ export const TagsView = {
       editingId.value = tag.id;
       edit.name = tag.name;
       edit.value = tag.value || '';
+      nextTick(() => document.getElementById('tag-edit-name')?.focus());
+    };
+
+    /* The boxes and their buttons go, and the keyboard would start again at
+       the top of the page: it goes back to where it came from. */
+    const endEdit = (tag) => {
+      editingId.value = null;
+      nextTick(() => document.getElementById(`tag-edit-${tag.id}`)?.focus());
     };
 
     const save = (tag) => run(async () => {
       if (!edit.name.trim()) { toast.error('A tag needs a name.'); return; }
       const data = await put(`tags/${tag.id}`, { name: edit.name.trim(), value: edit.value.trim() });
       state.tags = data.tags ?? state.tags;
-      editingId.value = null;
+      endEdit(tag);
       toast.success('Tag saved.');
     }, 'Save tag');
 
@@ -98,7 +110,7 @@ export const TagsView = {
     return {
       state, search, perPage, page, pageCount, visible, sorted,
       draft, editingId, edit, busy, confirmDelete,
-      create, startEdit, save, remove, sortBy, caret, loadTags,
+      create, startEdit, endEdit, save, remove, sortBy, caret, ariaSort, reload,
       formatDate, plural,
     };
   },
@@ -106,7 +118,7 @@ export const TagsView = {
     <view-header title="Tags" icon="tag" subtitle="The tags a course carries into BookStack, and where each one is used">
       <template #actions>
         <span class="badge hide-sm">{{ plural(state.tags.length, 'tag') }}</span>
-        <button class="btn btn--ghost btn--icon" title="Reload" aria-label="Reload the tags" @click="loadTags">
+        <button class="btn btn--ghost btn--icon" title="Reload" aria-label="Reload the tags" @click="reload">
           <app-icon name="refresh" :size="15"/>
         </button>
       </template>
@@ -161,24 +173,24 @@ export const TagsView = {
             <table class="table">
               <thead>
                 <tr>
-                  <th style="cursor:pointer" @click="sortBy('name')">Name{{ caret('name') }}</th>
-                  <th style="cursor:pointer" @click="sortBy('value')">Value{{ caret('value') }}</th>
-                  <th class="table__num" style="cursor:pointer;width:90px" @click="sortBy('usage_count')">Used{{ caret('usage_count') }}</th>
-                  <th style="cursor:pointer;width:120px" @click="sortBy('updated_at')">Updated{{ caret('updated_at') }}</th>
-                  <th style="width:140px"></th>
+                  <th :aria-sort="ariaSort('name')"><button type="button" class="table__sort" @click="sortBy('name')">Name{{ caret('name') }}</button></th>
+                  <th :aria-sort="ariaSort('value')"><button type="button" class="table__sort" @click="sortBy('value')">Value{{ caret('value') }}</button></th>
+                  <th class="table__num" style="width:90px" :aria-sort="ariaSort('usage_count')"><button type="button" class="table__sort" @click="sortBy('usage_count')">Used{{ caret('usage_count') }}</button></th>
+                  <th style="width:120px" :aria-sort="ariaSort('updated_at')"><button type="button" class="table__sort" @click="sortBy('updated_at')">Updated{{ caret('updated_at') }}</button></th>
+                  <td style="width:140px"></td>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="tag in visible" :key="tag.id">
                   <template v-if="editingId === tag.id">
-                    <td><input v-model="edit.name" @keydown.enter="save(tag)" @keydown.esc="editingId = null"></td>
-                    <td><input v-model="edit.value" @keydown.enter="save(tag)" @keydown.esc="editingId = null"></td>
+                    <td><input id="tag-edit-name" v-model="edit.name" :aria-label="'Name of ' + tag.name" @keydown.enter="save(tag)" @keydown.esc="endEdit(tag)"></td>
+                    <td><input v-model="edit.value" :aria-label="'Value of ' + tag.name" @keydown.enter="save(tag)" @keydown.esc="endEdit(tag)"></td>
                     <td class="table__num nums dim">{{ tag.usage_count }}</td>
                     <td class="t-xs dim">{{ formatDate(tag.updated_at) }}</td>
                     <td>
                       <div class="row gap-1 end">
                         <button class="btn btn--success btn--sm" :disabled="busy" @click="save(tag)">Save</button>
-                        <button class="btn btn--sm" @click="editingId = null">Cancel</button>
+                        <button class="btn btn--sm" @click="endEdit(tag)">Cancel</button>
                       </div>
                     </td>
                   </template>
@@ -189,8 +201,8 @@ export const TagsView = {
                     <td class="t-xs dim">{{ formatDate(tag.updated_at) }}</td>
                     <td>
                       <div class="row gap-1 end">
-                        <button class="btn btn--ghost btn--sm btn--icon" title="Edit" :aria-label="'Edit ' + tag.name"
-                                @click="startEdit(tag)">
+                        <button :id="'tag-edit-' + tag.id" class="btn btn--ghost btn--sm btn--icon" title="Edit"
+                                :aria-label="'Edit ' + tag.name" @click="startEdit(tag)">
                           <app-icon name="pencil" :size="13"/>
                         </button>
                         <button class="btn btn--ghost btn--sm btn--icon" title="Delete" :aria-label="'Delete ' + tag.name"

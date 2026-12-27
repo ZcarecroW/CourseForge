@@ -417,6 +417,7 @@ test('a longer fence keeps a shorter one inside it as code', static function ():
 
 test('Chinese and Japanese count by character, everything with spaces by word', static function (): void {
     same(6, Text::words('这是一个句子'), 'six characters of Chinese are six words');
+    same(6, Text::words('这是一个句子。、「」'), 'and its punctuation is none, whatever the version of PCRE');
     same(8, Text::words('日本語のテキスト'), 'and so is Japanese');
     same(3, Text::words('한국어 문장 입니다'), 'Korean keeps its spaces');
     same(4, Text::words("It's a well-known fact"), 'and English is unchanged');

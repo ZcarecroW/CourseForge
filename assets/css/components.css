@@ -381,6 +381,10 @@ button.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 
 /* -- tables ---------------------------------------------------------------- */
 .table { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
+/* A heading that sorts is a button that looks like a heading. */
+.table__sort { all: unset; box-sizing: border-box; cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.table__sort:hover { color: var(--text); }
+.table__sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--r-xs); }
 .table th {
   padding: 9px var(--s-4);
   text-align: left;
@@ -457,7 +461,7 @@ button.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .modal--wide { max-width: 720px; }
 .modal__head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-5) var(--s-5) 0; }
 .modal__body { padding: var(--s-4) var(--s-5); }
-.modal__foot { display: flex; justify-content: flex-end; gap: var(--s-2); padding: 0 var(--s-5) var(--s-5); }
+.modal__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); padding: 0 var(--s-5) var(--s-5); }
 
 /* -- toasts ---------------------------------------------------------------- */
 .toasts {

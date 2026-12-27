@@ -226,13 +226,20 @@ export async function enhance(root, { theme = resolvedTheme.value, alive = () =>
   // again, and a block already inside its header is finished — dressing it
   // twice would nest one figure inside another.
   for (const block of root.querySelectorAll('pre.cf-code')) {
-    if (block.closest('.cf-block')) continue;
-    const code = block.textContent.replace(/\n$/, '');
-    const plan = planBlock(code, block.dataset.info ?? '');
-    const figure = dress(block, code, plan);
-    if (!plan.id) continue;
-    jobs.push(highlightCode(code, plan.id).then((markup) => {
-      if (alive() && markup) swapCode(figure, markup);
+    let figure = block.closest('.cf-block');
+    if (!figure) {
+      const code = block.textContent.replace(/\n$/, '');
+      const plan = planBlock(code, block.dataset.info ?? '');
+      figure = dress(block, code, plan);
+      figure.cfGrammar = plan.id || '';
+    }
+    // Dressed is not coloured: when the theme changes while a grammar is on
+    // its way, the pass that asked for it is overtaken and drops the answer.
+    if (!figure.cfGrammar) continue;
+    jobs.push(highlightCode(figure.cfCode, figure.cfGrammar).then((markup) => {
+      if (!alive() || !markup) return;
+      swapCode(figure, markup);
+      figure.cfGrammar = '';
     }));
   }
   describeToggles(root);

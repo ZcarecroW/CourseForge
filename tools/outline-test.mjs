@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-import { parseOutline, diffOutline } from '../assets/js/core/outline.js';
+import { parseOutline, diffOutline, words } from '../assets/js/core/outline.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = JSON.parse(readFileSync(join(here, 'outline-fixtures.json'), 'utf8'));
@@ -66,5 +66,10 @@ const matches = JSON.parse(readFileSync(join(here, 'outline-matches.json'), 'utf
 for (const fixture of fixtures) compare(fixture.name, fixture.expected, shape(parseOutline(fixture.markdown)));
 for (const match of matches) compare(match.name, match.expected, matched(match));
 
-console.log(`\n${fixtures.length + matches.length - failed} passed, ${failed} failed`);
+// The editor counts the words of a page while it is typed, the server when it
+// is saved, and two numbers for one text say that one of them is wrong.
+const counts = JSON.parse(readFileSync(join(here, 'word-counts.json'), 'utf8'));
+for (const [text, count] of counts) compare(`words in "${text}"`, count, words(text));
+
+console.log(`\n${fixtures.length + matches.length + counts.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

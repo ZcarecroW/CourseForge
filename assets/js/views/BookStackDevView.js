@@ -221,9 +221,21 @@ export const BookStackDevView = {
       return looks.value.find((look) => look.id === id) ?? null;
     };
 
+    /* The box keeps what was typed into it, and the look the addresses that are
+       in it. Drawn back from the addresses, every key tidied the text away: an
+       empty line is no address, so Enter was taken back the moment it was
+       pressed, and a second address could only be pasted. */
+    const addressesIn = (text) => String(text).split('\n').map((s) => s.trim()).filter(Boolean);
+    const typedOrigins = ref('');
     const originsText = computed({
-      get: () => (draft.value?.origins ?? []).join('\n'),
-      set: (text) => { if (draft.value) draft.value.origins = String(text).split('\n').map((s) => s.trim()).filter(Boolean); },
+      get: () => {
+        const stored = (draft.value?.origins ?? []).join('\n');
+        return addressesIn(typedOrigins.value).join('\n') === stored ? typedOrigins.value : stored;
+      },
+      set: (text) => {
+        typedOrigins.value = String(text);
+        if (draft.value) draft.value.origins = addressesIn(text);
+      },
     });
 
     /** Every address the link will answer for once this draft is saved. */

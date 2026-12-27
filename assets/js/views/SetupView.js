@@ -33,8 +33,9 @@
 import { ref, reactive, computed, onMounted } from 'vue';
 import { state, loadSetup, loadWorkspace, minPassword } from '@/core/store.js';
 import { api, setCsrf } from '@/core/api.js';
-import { toast } from '@/core/toast.js';
+import { toast, attempt } from '@/core/toast.js';
 import { resolvedTheme, toggleTheme } from '@/core/theme.js';
+import { docs } from '@/core/format.js';
 import AppIcon from '@/components/AppIcon.js';
 
 /** The code is six groups of four, from an alphabet with no ambiguous letters. */
@@ -275,10 +276,10 @@ export const SetupView = {
           form.password = '';
           form.confirm = '';
           attempted.value = false;
-          await loadWorkspace();
           toast.success(redeeming.value
             ? `Welcome, ${state.user.display_name}. Your account is ready.`
             : `Welcome, ${state.user.display_name}. This installation is yours.`);
+          await attempt(loadWorkspace, 'Load your courses');
           return;
         }
 
@@ -313,7 +314,7 @@ export const SetupView = {
       state, form, info, error, busy, revealed, minPassword, attempted, redeeming,
       codeField, userField, displayField, passField, confirmField,
       problems, shows,
-      onCodeInput, copyPath, backToSignIn, submit, resolvedTheme, toggleTheme,
+      onCodeInput, copyPath, backToSignIn, submit, resolvedTheme, toggleTheme, docs,
     };
   },
   template: `
@@ -342,6 +343,7 @@ export const SetupView = {
             <p class="t-sm dim" style="max-width:52ch">
               There are no accounts on this installation yet. Fill this in once and you will have an
               administrator account, signed in and ready to write courses.
+              <a :href="docs('installation')" target="_blank" rel="noopener noreferrer">What this screen wants, with a picture</a>
             </p>
           </template>
         </div>
@@ -382,8 +384,8 @@ export const SetupView = {
             </p>
 
             <p v-else class="hint c-warning">
-              No invite is currently open. Restart the web server and reload this page - CourseForge writes a
-              fresh code whenever it finds an installation with no accounts.
+              No invite code is open. Reload this page: CourseForge writes a new one whenever it finds an
+              installation without accounts.
             </p>
           </section>
 

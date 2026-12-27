@@ -19,11 +19,11 @@
  * database is not a stolen connection.
  */
 import { ref, reactive, computed, nextTick, onMounted } from 'vue';
-import { isAdmin } from '@/core/store.js';
+import { isAdmin, declareUnsaved } from '@/core/store.js';
 import { get, post, put, del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { MCP_CLIENTS } from '@/core/mcpclients.js';
-import { relativeTime, formatDate, plural } from '@/core/format.js';
+import { relativeTime, formatDate, plural, docs } from '@/core/format.js';
 
 import AppIcon from '@/components/AppIcon.js';
 import AppModal from '@/components/AppModal.js';
@@ -181,10 +181,11 @@ export const ConnectView = {
         const data = await get('connect');
         if (mine !== currentRead) return;
         Object.assign(connect, data.connect ?? {});
-        // Everything on, every time the catalogue arrives: a connection made
-        // without a thought should be able to do what its owner can do, and
-        // narrowing it is the deliberate act.
-        selectAll();
+        // Everything on when the catalogue arrives: a connection made without
+        // a thought should be able to do what its owner can do, and narrowing
+        // it is the deliberate act. Once - a reload ticked every group again
+        // that somebody had just taken off.
+        if (first) selectAll();
         status.value = 'ready';
         stale.value = false;
       } catch (error) {
@@ -200,6 +201,9 @@ export const ConnectView = {
 
     onMounted(load);
 
+    // The key on show exists nowhere else, and leaving is all it takes to lose it.
+    declareUnsaved(() => (fresh.value ? 'the key of a new connection, which cannot be shown again' : ''));
+
     /* ------------------------------------------------------------- writing */
 
     const create = () => attempt(async () => {
@@ -210,6 +214,12 @@ export const ConnectView = {
       // uncopied and unknown to the person who is supposed to revoke it. The
       // flag has to be read where the work happens, not only where it is drawn.
       if (busy.value) return;
+      // Nor while the last one is waiting to be copied: the button is grey
+      // then, but Enter in the name box is not the button.
+      if (fresh.value) {
+        toast.info('Copy the key of the connection you have just made first. It is shown only once.');
+        return;
+      }
 
       if (chosen.size === 0) {
         // An empty list is how the server spells "everything this account may
@@ -378,7 +388,7 @@ export const ConnectView = {
       load, create, startEdit, saveEdit, remove,
       labelFor, spendsFor, grants, inertScopes, expiry, command, urlWithToken, copy,
       client, clientList, recipe,
-      TTL_CHOICES, relativeTime, formatDate, plural,
+      TTL_CHOICES, relativeTime, formatDate, plural, docs,
     };
   },
   template: `
@@ -445,23 +455,15 @@ export const ConnectView = {
             <h3 class="card__title">Let an AI client work on your courses</h3>
           </div>
           <p class="hint">
-            CourseForge can hand a connected client the same brief it would send a model itself - the course
-            outline, the page's place in it, the content details resolved for that page - and take the
-            finished page back. The writing then happens inside that client, on whatever plan it runs on,
-            and CourseForge never sees an API key. That is still the cheapest way to write a course, and it
-            is what a Claude Pro or Max subscription, or a ChatGPT plan behind Codex, buys you here.
+            An AI app you already use - Claude, Codex, Cursor and others - can write your courses here. It asks
+            CourseForge what a page has to teach, writes it as part of your subscription, and stores it.
+            CourseForge needs no API key for that and spends nothing.
           </p>
           <p class="hint">
-            In 4.0 a connection can do far more than that: create courses, start generation runs that carry
-            on for a day after you close the client, publish into BookStack, and - if you are an
-            administrator - reach accounts, settings and updates. Which of those it may do is decided below,
-            once, when you create it.
-          </p>
-          <p class="hint">
-            The endpoint is ordinary streamable HTTP with a bearer token, so any client that speaks the
-            Model Context Protocol can drive it - Claude Code and the Claude desktop app, OpenAI's Codex
-            CLI, Cursor, VS Code, Gemini CLI, and anything else that can send one header. Create a
-            connection below and it will give you the exact configuration for whichever of them you use.
+            It can do everything else the browser can as well: create courses, publish them, start runs that
+            use the AI account of your profile and - for an administrator - manage accounts, settings and
+            updates. How much of that it may do is decided below, once, when you create the connection.
+            <a :href="docs('mcp')" target="_blank" rel="noopener noreferrer">Step by step, with pictures</a>
           </p>
           <div class="divider"></div>
           <p v-if="connect.url" class="hint">
@@ -472,10 +474,8 @@ export const ConnectView = {
             appears here once this screen has managed to load.
           </p>
           <p class="hint">
-            It answers both generations of the protocol, so you do not have to know which one your client
-            speaks. Clients on the older revisions - still most of them - get the <code>initialize</code>
-            handshake they expect; clients on the stateless <code>2026-07-28</code> revision, such as a
-            current Claude Code, get that instead. The tools are identical either way.
+            For the technically curious: this is the Model Context Protocol over ordinary HTTP with a bearer
+            token, in both its generations. Any client that speaks it and can send one header will do.
           </p>
         </section>
 

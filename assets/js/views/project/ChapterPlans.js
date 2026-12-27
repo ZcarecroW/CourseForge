@@ -8,7 +8,7 @@
  * correct a course.
  */
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
-import { openCourse, currentProfile } from '@/core/store.js';
+import { openCourse, currentProfile, declareUnsaved } from '@/core/store.js';
 import { get, post, put } from '@/core/api.js';
 import { attempt, toast } from '@/core/toast.js';
 import { plural } from '@/core/format.js';
@@ -91,24 +91,54 @@ export const ChapterPlans = {
       open.value = { chapter, stored: plan, draft: plan, feedback: '' };
     }, 'Open plan');
 
+    /**
+     * Puts a plan the server answered with into the editor it belongs to.
+     *
+     * A rewrite takes a minute, and the editor may be closed by then or hold
+     * another chapter's plan. It was put in all the same, and Save stored it
+     * for that other chapter.
+     */
+    const receive = (chapter, plan) => {
+      if (open.value?.chapter.chapter_id !== chapter.chapter_id) return;
+      open.value = { ...open.value, stored: plan, draft: plan, feedback: '' };
+    };
+
     const save = () => attempt(async () => {
-      const data = await put(path(open.value.chapter.chapter_id), { plan: open.value.draft });
+      const { chapter, draft } = open.value;
+      const data = await put(path(chapter.chapter_id), { plan: draft });
       chapters.value = data.chapters;
-      open.value = data.plan ? { ...open.value, stored: data.plan, draft: data.plan } : null;
       toast.success(data.plan ? 'Plan saved.' : 'Plan removed.');
+      if (open.value?.chapter.chapter_id !== chapter.chapter_id) return;
+      if (!data.plan) open.value = null;
+      // What was typed while it was being saved is unsaved again.
+      else open.value = { ...open.value, stored: data.plan, draft: open.value.draft === draft ? data.plan : open.value.draft };
     }, 'Save plan');
 
     const revise = () => attempt(async () => {
-      const plan = await make(open.value.chapter, open.value.feedback);
-      open.value = { ...open.value, stored: plan, draft: plan, feedback: '' };
-      toast.success('The plan was rewritten.');
+      const { chapter, feedback } = open.value;
+      const plan = await make(chapter, feedback);
+      receive(chapter, plan);
+      toast.success(`The plan of chapter ${chapter.number} was rewritten.`);
     }, 'Rewrite plan');
 
     const dirty = computed(() => open.value !== null && open.value.draft !== open.value.stored);
+    declareUnsaved(() => (dirty.value ? `unsaved edits to the plan of chapter ${open.value.chapter.number}` : ''));
+
+    /** Up while closing the editor would lose what was typed into it. */
+    const discarding = ref(false);
+    const close = () => {
+      if (dirty.value) { discarding.value = true; return; }
+      open.value = null;
+    };
+    const discard = () => { discarding.value = false; open.value = null; };
+
+    /** The chapter whose plan is about to be replaced by a new one. */
+    const again = ref(null);
+    const planAgain = () => { const chapter = again.value; again.value = null; planOne(chapter); };
 
     return {
       chapters, loaded, working, planning, stop, open, wanted, missing, planned, outdated, dirty,
-      planOne, planAll, show, save, revise, currentProfile, plural, MAX,
+      planOne, planAll, show, save, revise, close, discarding, discard, again, planAgain, currentProfile, plural, MAX,
     };
   },
   template: `
@@ -158,7 +188,7 @@ export const ChapterPlans = {
                     </button>
                     <button v-if="chapter.pages && currentProfile" class="btn btn--sm" :disabled="working > 0 || planning"
                             :title="chapter.planned ? 'Replaces the plan with a new one' : 'One request on the outline model'"
-                            @click="planOne(chapter)">
+                            @click="chapter.planned ? (again = chapter) : planOne(chapter)">
                       <app-icon name="sparkles" :size="12"/> {{ chapter.planned ? 'Again' : 'Plan' }}
                     </button>
                   </div>
@@ -180,7 +210,7 @@ export const ChapterPlans = {
         </div>
       </div>
 
-      <app-modal v-if="open" :title="'Plan of chapter ' + open.chapter.number + ': ' + open.chapter.title" icon="sitemap" wide @close="open = null">
+      <app-modal v-if="open" :title="'Plan of chapter ' + open.chapter.number + ': ' + open.chapter.title" icon="sitemap" wide @close="close">
         <div class="col gap-3">
           <p class="hint">
             Every page of the chapter is sent this text and writes the part headed with its own title. Keep the
@@ -194,7 +224,7 @@ export const ChapterPlans = {
             <span class="hint" :class="{ 'c-danger': open.draft.length > MAX }">{{ open.draft.length.toLocaleString() }} / {{ MAX.toLocaleString() }} characters</span>
           </div>
           <div v-if="currentProfile" class="row gap-2">
-            <input v-model="open.feedback" class="grow" type="text" aria-label="What to change in the plan"
+            <input v-model="open.feedback" class="grow" type="text" aria-label="What to change in the plan" dir="auto"
                    placeholder="What should be different? The model rewrites the plan." :disabled="working > 0">
             <button class="btn btn--sm" :disabled="!open.feedback.trim() || working > 0 || dirty" @click="revise">
               <app-icon :name="working ? 'refresh' : 'sparkles'" :size="12" :spin="working > 0"/> Rewrite
@@ -202,10 +232,29 @@ export const ChapterPlans = {
           </div>
         </div>
         <template #footer>
-          <button class="btn" @click="open = null">Close</button>
+          <button class="btn" @click="close">Close</button>
           <button class="btn btn--primary" :disabled="!dirty || open.draft.length > MAX || working > 0" @click="save">
             <app-icon :name="open.draft.trim() ? 'save' : 'trash'" :size="14"/> {{ open.draft.trim() ? 'Save plan' : 'Remove plan' }}
           </button>
+        </template>
+      </app-modal>
+
+      <app-modal v-if="discarding" title="Close without saving the plan?" icon="alert" @close="discarding = false">
+        <p class="t-sm">What you have changed in the plan has not been saved.</p>
+        <template #footer>
+          <button class="btn" @click="discarding = false">Keep editing</button>
+          <button class="btn btn--danger" @click="discard">Close and discard</button>
+        </template>
+      </app-modal>
+
+      <app-modal v-if="again" :title="'Plan chapter ' + again.number + ' again?'" icon="alert" @close="again = null">
+        <p class="t-sm">
+          The model makes a new plan, and it replaces the one there is, with everything somebody changed in it by hand.
+          To change only a part, choose <strong>Read and edit</strong> instead.
+        </p>
+        <template #footer>
+          <button class="btn" @click="again = null">Cancel</button>
+          <button class="btn btn--primary" @click="planAgain"><app-icon name="sparkles" :size="14"/> Plan again</button>
         </template>
       </app-modal>
     </section>`,

@@ -10,8 +10,8 @@
  * what a task said is written down as it is said, and shown here whenever the
  * tab is opened - including the pushes that happened while nobody was looking.
  */
-import { ref, reactive, computed, watch, onActivated, onDeactivated, onMounted, onBeforeUnmount } from 'vue';
-import { state, openCourse, bookstackInstances, declareUnsaved } from '@/core/store.js';
+import { ref, reactive, computed, watch, onActivated, onMounted, onBeforeUnmount } from 'vue';
+import { state, openCourse, bookstackInstances, declareUnsaved, refreshProject } from '@/core/store.js';
 import { post } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { plural, relativeTime, formatDateTime } from '@/core/format.js';
@@ -75,13 +75,15 @@ export const PublishTab = {
       if (!changed.value) sync();
     }, { deep: true });
 
-    /* The tasks and the log live on the server; this tab watches them while it
-       is on screen. keep-alive keeps the component around between tabs, so the
-       watching starts and stops with activation rather than with mounting. */
+    /* The tasks and the log live on the server. This tab watches them from the
+       first time it is opened until the course is left, and asks at once each
+       time somebody comes back to it. */
     const start = () => attempt(loadTasks, 'Load the publish log');
     onMounted(start);
     onActivated(start);
-    onDeactivated(stopTasksPolling);
+    // Not when another tab of the course is opened: without a scheduler it is
+    // this one that works the push, slice by slice, and it said "keep this tab
+    // open" of the browser's tab, not of its own.
     onBeforeUnmount(stopTasksPolling);
     watch(() => project.value?.id, (id, was) => { if (id && was && id !== was) start(); });
 
@@ -236,7 +238,20 @@ export const PublishTab = {
         shelf_id: t.shelf_id ?? null,
         shelf_name: t.shelf_name ?? '',
         enabled: t.enabled !== false,
-      })));
+      })), {
+        known: (project.value?.targets ?? []).map((t) => t.instance_id),
+        // Somebody else has added a wiki. It goes on this list as well, so
+        // that saving again keeps it, or takes it off on purpose.
+        onConflict: async () => {
+          const before = new Set((project.value?.targets ?? []).map((t) => t.instance_id));
+          await refreshProject();
+          for (const target of project.value?.targets ?? []) {
+            if (before.has(target.instance_id)) continue;
+            targets.value = targets.value.filter((t) => t.id || t.instance_id !== target.instance_id);
+            targets.value.push({ ...target });
+          }
+        },
+      });
       if (saved) sync();
     };
 

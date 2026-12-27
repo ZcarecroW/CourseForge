@@ -47,6 +47,7 @@ final class Projects
         $rows = Db::rows(
             "SELECT p.id, p.name, p.topic, p.profile_id, p.book_id, p.book_url, p.shelf_name,
                     p.settings, p.updated_at, p.created_at, p.username,
+                    (SELECT name FROM profiles WHERE id = p.profile_id) AS profile_name,
                     (SELECT COUNT(*) FROM chapters WHERE project_id = p.id) AS chapter_count,
                     (SELECT COUNT(*) FROM pages    WHERE project_id = p.id) AS page_count,
                     (SELECT COUNT(*) FROM pages    WHERE project_id = p.id AND " . Pages::hasText() . ") AS generated_count,
@@ -67,6 +68,7 @@ final class Projects
                 'topic' => (string)$row['topic'],
                 'owner' => (string)$row['username'],
                 'profile_id' => $row['profile_id'] !== null ? (int)$row['profile_id'] : null,
+                'profile_name' => (string)($row['profile_name'] ?? ''),
                 'book_id' => $row['book_id'] !== null ? (int)$row['book_id'] : null,
                 'book_url' => (string)$row['book_url'],
                 'shelf_name' => (string)$row['shelf_name'],
@@ -794,6 +796,10 @@ final class Projects
             'name' => (string)$project['name'],
             'topic' => (string)$project['topic'],
             'profile_id' => $project['profile_id'] !== null ? (int)$project['profile_id'] : null,
+            // The owner's, not the reader's: an administrator who opens the
+            // course has a profile list of their own, and this one is not on it.
+            'profile' => $project['profile_id'] !== null ? Profiles::card($username, (int)$project['profile_id']) : null,
+            'profiles' => Profiles::names($username),
             'structure_md' => (string)$project['structure_md'],
             'book_title' => (string)$project['book_title'],
             'book_desc' => (string)$project['book_desc'],

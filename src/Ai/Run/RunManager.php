@@ -422,8 +422,10 @@ final class RunManager
             'configured' => self::cronConfigured(),
             'last_at' => $last,
             'seconds_ago' => $ago,
-            // Asked to run every minute; five is generous enough not to cry wolf.
-            'healthy' => $last > 0 && $ago < 300,
+            // Asked to run every minute. Many hosts call every five at most, and
+            // never to the second: at five minutes sharp such a scheduler was
+            // absent for a moment before every call.
+            'healthy' => $last > 0 && $ago < 400,
             'now' => time(),
         ];
     }

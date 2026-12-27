@@ -43,7 +43,14 @@
 
 .prose p { margin-block: 0.9em; }
 
-.prose ul, .prose ol { margin-block: 0.9em; padding-left: 1.5em; }
+/* The page decides by its own text which way it runs, and every paragraph once
+   more for itself: a sentence in English on a page in Arabic. Code, diagrams and
+   formulas read from the left in every language. */
+.prose :is(p, li, h1, h2, h3, h4, h5, h6, th, td, dt, dd, summary, figcaption) { unicode-bidi: plaintext; }
+.prose :is(pre, .cf-block, .cf-diagram, .cf-math) { direction: ltr; unicode-bidi: isolate; }
+.prose :is(pre, .cf-block) { text-align: left; }
+
+.prose ul, .prose ol { margin-block: 0.9em; padding-inline-start: 1.5em; }
 .prose li { margin-block: 0.35em; }
 .prose li::marker { color: var(--text-faint); }
 .prose ul ul, .prose ol ol, .prose ul ol, .prose ol ul { margin-block: 0.35em; }
@@ -101,8 +108,9 @@
 .prose blockquote {
   margin-block: 1.1em;
   padding: 0.7em 1.1em;
-  border-left: 3px solid var(--accent);
-  border-radius: 0 var(--r-md) var(--r-md) 0;
+  border-inline-start: 3px solid var(--accent);
+  border-start-end-radius: var(--r-md);
+  border-end-end-radius: var(--r-md);
   background: var(--surface-2);
   color: var(--text-muted);
 }
@@ -121,7 +129,7 @@
 .prose th, .prose td {
   padding: 7px 12px;
   border: 1px solid var(--border);
-  text-align: left;
+  text-align: start;
 }
 .prose th { background: var(--surface-2); font-weight: 620; }
 .prose tbody tr:nth-child(even) { background: var(--surface-2); }

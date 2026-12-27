@@ -31,7 +31,7 @@
  * edits nobody has saved. See generationBlocks() and declareUnsaved().
  */
 import { reactive, computed, onBeforeUnmount } from 'vue';
-import { api, get, setCsrf, setUnauthorizedHandler, setPasswordDueHandler } from '@/core/api.js';
+import { api, get, setCsrf, setUnauthorizedHandler, setPasswordDueHandler, setDemotedHandler } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 
 export const state = reactive({
@@ -40,6 +40,9 @@ export const state = reactive({
   user: null,
   lockedFor: 0,
   app: { name: 'CourseForge', version: '' },
+
+  /** The session is gone while the screen holds unsaved work: the shell asks for the password over it. */
+  sessionEnded: false,
 
   /* first run - true until the very first account exists */
   needsSetup: false,
@@ -137,7 +140,7 @@ export const state = reactive({
  */
 export const EMPTY_PROJECT = Object.freeze({
   id: 0, name: '', topic: '', structure_md: '', book_title: '', book_desc: '',
-  profile_id: null, bs_instance_id: '', shelf_id: null, shelf_name: '', targets: [],
+  profile_id: null, profile: null, profiles: [], bs_instance_id: '', shelf_id: null, shelf_name: '', targets: [],
   book_id: null, book_url: '', auto_tags: false, tag_pool: '', tag_pool_strict: false,
   dirty: false, created_at: 0, updated_at: 0, tags: [], effective_tags: [],
   details: { own: { features: {}, params: {} }, inherited: { features: {}, params: {} }, effective: { features: {}, params: {} } },
@@ -195,9 +198,18 @@ export function applySecurity(payload) {
  */
 export const inviteOpen = computed(() => state.setupInfo.invite_open === true);
 
-export const currentProfile = computed(() =>
-  state.profiles.find((p) => p.id === state.project?.profile_id) ?? null
-);
+/**
+ * The profile the open course is written with, as far as its screens need it.
+ *
+ * It comes with the course. The list of profiles here is this account's own as
+ * it was at sign-in: an administrator in somebody else's course was told it had
+ * no profile, and one made in another tab was missing as well.
+ */
+export const currentProfile = computed(() => state.project?.profile
+  ?? state.profiles.find((p) => p.id === state.project?.profile_id) ?? null);
+
+/** What the open course can be written with: its owner's profiles. */
+export const courseProfiles = computed(() => state.project?.profiles ?? state.profiles);
 
 export const bookstackInstances = computed(() => currentProfile.value?.data.bookstack ?? []);
 
@@ -444,17 +456,18 @@ export function declareUnsaved(probe) {
   });
 }
 
-/** What would be lost right now, as a phrase, or '' when nothing would be. */
+/** What would be lost right now, as a phrase naming all of it, or '' when nothing would be. */
 export function unsavedWork() {
+  const found = [];
   for (const probe of unsavedProbes) {
     try {
       const summary = String(probe() ?? '').trim();
-      if (summary) return summary;
+      if (summary) found.push(summary);
     } catch {
       // A probe that throws must never be able to trap somebody on a screen.
     }
   }
-  return '';
+  return found.length > 1 ? `${found.slice(0, -1).join(', ')} and ${found.at(-1)}` : (found[0] ?? '');
 }
 
 /**
@@ -463,7 +476,9 @@ export function unsavedWork() {
  * place that knows whether there is anything to ask about.
  */
 window.addEventListener('beforeunload', (event) => {
-  if (!unsavedWork()) return;
+  // Pages being written in this tab stop with it, and that is as easily done
+  // by mistake as losing a text.
+  if (!unsavedWork() && !state.generating) return;
   event.preventDefault();
   // Chrome still wants the legacy assignment before it shows its own prompt.
   event.returnValue = '';
@@ -648,8 +663,23 @@ export async function signOut() {
   await loadSetup();
 }
 
+/**
+ * The same person signs in again, over the screen they were on.
+ *
+ * Throws with the server's words when it does not work, so that the dialog can
+ * show them and stay.
+ */
+export async function signInAgain(password) {
+  const data = await api('session', { method: 'POST', body: { username: state.user.username, password }, soft: true });
+  setCsrf(data?.csrf);
+  if (data?.ok !== true) throw new Error(data?.error || 'Sign in failed.');
+  state.user = data.user;
+  state.sessionEnded = false;
+}
+
 function resetSession() {
   state.user = null;
+  state.sessionEnded = false;
   state.project = null;
   state.leaving = null;
   // Whoever arrives at the sign-in screen next starts at the sign-in form.
@@ -683,9 +713,23 @@ function resetSession() {
  */
 setUnauthorizedHandler(() => {
   if (!state.user) return false;
+  // Not while the screen holds something that exists nowhere else. Any request
+  // can be the one that is refused, also one nobody sent - a run being polled
+  // in the background - and the sign-in form in place of the editor took the
+  // page somebody was typing with it.
+  if (state.sessionEnded) return true;
+  if (unsavedWork() || state.generating) {
+    state.sessionEnded = true;
+    return true;
+  }
   resetSession();
   toast.error('Your session expired. Please sign in again.');
   return true;
+});
+
+/** Who am I now? Asked after a refusal, so that the navigation stops offering what is refused. */
+setDemotedHandler(() => {
+  if (isAdmin.value) loadSession().catch(() => {});
 });
 
 /** The dialog that asks for a new password opens by itself once this is true. */

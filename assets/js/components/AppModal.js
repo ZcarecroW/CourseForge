@@ -55,7 +55,8 @@ const canFocus = (el) =>
   && !el.closest('[inert]')
   && (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0);
 
-const focusableIn = (root) => Array.from(root.querySelectorAll(FOCUSABLE)).filter(canFocus);
+/** Everything the Tab key can stop at inside `root`, in order. The tour uses it as well. */
+export const focusableIn = (root) => Array.from(root.querySelectorAll(FOCUSABLE)).filter(canFocus);
 
 /**
  * The dialogs that are open, innermost last.
@@ -132,7 +133,14 @@ export const AppModal = {
 
     function onKeydown(event) {
       if (event.key === 'Escape') {
-        emit('close');
+        // Whatever inside had a use for the key - an editor closing its search
+        // box, a list folding up - has said so. And so does the dialog: it is
+        // gone before the key has travelled on, and the drawer underneath,
+        // finding no dialog open, would close along with it.
+        if (!event.defaultPrevented) {
+          event.preventDefault();
+          emit('close');
+        }
         return;
       }
       if (event.key !== 'Tab' || !panel.value) return;
@@ -162,6 +170,13 @@ export const AppModal = {
         first.focus();
       }
     }
+
+    /* A click beside the dialog closes it. One that was only let go of there
+       does not: that is somebody selecting text and drawing past the edge, and
+       the browser reports it as a click on what the two ends have in common. */
+    let pressedOutside = false;
+    const onPress = (event) => { pressedOutside = event.target === scrim.value; };
+    const onClick = (event) => { if (pressedOutside && event.target === scrim.value) emit('close'); };
 
     onMounted(async () => {
       entry.scrim = scrim.value;
@@ -197,10 +212,10 @@ export const AppModal = {
       ? 'warning'
       : 'accent'));
 
-    return { scrim, panel, titleId, onKeydown, tone };
+    return { scrim, panel, titleId, onKeydown, onPress, onClick, tone };
   },
   template: `
-    <div class="modal-scrim" ref="scrim" @click.self="$emit('close')" @keydown="onKeydown">
+    <div class="modal-scrim" ref="scrim" @pointerdown="onPress" @click="onClick" @keydown="onKeydown">
       <div class="modal" :class="{ 'modal--wide': wide }" ref="panel" tabindex="-1"
            role="dialog" aria-modal="true" :aria-labelledby="title ? titleId : null">
         <div v-if="title" class="modal__head">

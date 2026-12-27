@@ -55,6 +55,13 @@ final class ProfileController
         // A profile is the one row in this application that holds secrets, so
         // it is the last one that should be destroyed by omission.
         $stored = Profiles::require($owner, $id);
+        if ($request->has('revision') && $request->str('revision') !== Profiles::revision($stored)) {
+            throw new HttpException(
+                'This profile was changed somewhere else since you opened it. Nothing has been stored.',
+                409,
+                ['conflict' => true]
+            );
+        }
 
         $name = $request->has('name') ? $request->str('name') : (string)$stored['name'];
         if ($name === '') {

@@ -24,12 +24,13 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue';
 import {
   state, isSignedIn, isAdmin, minPassword, mustChangePassword, secretsLocked, ADMIN_VIEWS,
-  loadSetup, loadSession, loadWorkspace, workspaceSettled, probeUpdate, go, stayPut, signOut, unsavedWork,
+  loadSetup, loadSession, loadWorkspace, workspaceSettled, probeUpdate, go, stayPut, signOut, signInAgain, unsavedWork,
 } from '@/core/store.js';
 import { toast, attempt, toasts, dismiss } from '@/core/toast.js';
+import { docs } from '@/core/format.js';
 import { post, put } from '@/core/api.js';
 import { resolvedTheme, setTheme, themePreference } from '@/core/theme.js';
-import { tour, startTour } from '@/core/tour.js';
+import { tour, startTour, stopTour } from '@/core/tour.js';
 
 import AppIcon from '@/components/AppIcon.js';
 import AppModal, { anyDialogOpen } from '@/components/AppModal.js';
@@ -167,6 +168,7 @@ export const App = {
     const account = reactive({
       displayName: '', old: '', next: '', confirm: '', savingName: false, savingPassword: false,
     });
+    const again = reactive({ password: '', error: '', busy: false });
 
     onMounted(async () => {
       await attempt(async () => {
@@ -188,7 +190,7 @@ export const App = {
        a dialog does. A dialog on top of it answers Escape first, because that
        is the layer somebody is looking at. */
     const onEscape = (event) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (!state.sidebarOpen || anyDialogOpen()) return;
       state.sidebarOpen = false;
     };
@@ -234,6 +236,16 @@ export const App = {
       (name) => { document.title = name; },
       { immediate: true },
     );
+
+    /* What one person had open is not the next one's: a dialog with their
+       passwords typed into it, a drawer, half a tour. */
+    watch(() => state.user?.username ?? '', () => {
+      showAccount.value = false;
+      Object.assign(account, { displayName: '', old: '', next: '', confirm: '' });
+      Object.assign(again, { password: '', error: '' });
+      state.sidebarOpen = false;
+      stopTour();
+    });
 
     /* An account handed its password by an administrator has to choose its own
        before it can do anything else. */
@@ -393,7 +405,7 @@ export const App = {
        profile or setting went with the click, and a generation running in
        the tab was orphaned mid-request. */
     const logout = () => {
-      if (state.generating) {
+      if (state.generating && !state.sessionEnded) {
         toast.error('Wait for the generation to finish, or stop it first.');
         return undefined;
       }
@@ -410,6 +422,23 @@ export const App = {
       showAccount.value = false;
     }, 'Sign out');
 
+    /* The session ended under unsaved work. The screen stays where it is, and
+       the password is asked for on top of it. */
+    const continueSession = async () => {
+      if (again.busy || !again.password) return;
+      again.busy = true;
+      again.error = '';
+      try {
+        await signInAgain(again.password);
+        again.password = '';
+        toast.success('You are signed in again. Nothing was lost - save when you are ready.');
+      } catch (error) {
+        again.error = error.message;
+      } finally {
+        again.busy = false;
+      }
+    };
+
     return {
       state, isSignedIn, isAdmin, minPassword, mustChangePassword,
       activeView, navItems, adminItems, updateAvailable, roleLabel, go, installationName,
@@ -417,7 +446,8 @@ export const App = {
       leavingFor, leaveAnyway, stayPut, signingOut,
       toasts, dismiss,
       showAccount, account, openAccount, closeAccount, saveDisplayName, changePassword, logout,
-      resolvedTheme, setTheme, themePref, THEMES, initials,
+      again, continueSession, signOutNow,
+      resolvedTheme, setTheme, themePref, THEMES, initials, docs,
       toastIcon: (type) => ({ success: 'check-circle', error: 'alert-circle' }[type] ?? 'info'),
     };
   },
@@ -502,7 +532,9 @@ export const App = {
             <app-icon name="log-out" :size="17"/>
             <span class="grow truncate">Sign out</span>
           </button>
-          <p class="t-2xs faint" style="padding:0 10px">v{{ state.app.version }}</p>
+          <p class="t-2xs faint" style="padding:0 10px">
+            v{{ state.app.version }} · <a :href="docs()" target="_blank" rel="noopener noreferrer">Documentation</a>
+          </p>
         </div>
       </aside>
 
@@ -600,6 +632,38 @@ export const App = {
                   @click="changePassword">
             <app-icon :name="account.savingPassword ? 'refresh' : 'key'" :size="14" :spin="account.savingPassword"/>
             {{ account.savingPassword ? 'Saving…' : 'Change password' }}
+          </button>
+        </template>
+      </app-modal>
+
+      <!-- No title, for the reason given above: there is nothing to go back to
+           without a session. -->
+      <app-modal v-if="state.sessionEnded">
+        <form id="sign-in-again" class="col gap-4" @submit.prevent="continueSession">
+          <div class="note-strip note-strip--warning">
+            <app-icon name="lock" :size="16" class="c-warning"/>
+            <div class="col gap-1">
+              <h3 class="t-md">Your session has ended</h3>
+              <p class="hint">
+                What you have not saved yet is still here. Enter your password, and you go on where you were.
+              </p>
+            </div>
+          </div>
+          <input type="text" name="username" autocomplete="username" :value="state.user.username" readonly hidden>
+          <div class="form-row">
+            <label for="again-pass">Password of <strong>{{ state.user.username }}</strong></label>
+            <input id="again-pass" v-model="again.password" type="password" autocomplete="current-password">
+          </div>
+          <p v-if="again.error" class="note-strip note-strip--danger" role="alert">
+            <app-icon name="alert-circle" :size="14" class="c-danger"/><span>{{ again.error }}</span>
+          </p>
+        </form>
+        <template #footer>
+          <button class="btn btn--ghost" @click="signOutNow">
+            <app-icon name="log-out" :size="14"/> Sign out and discard it
+          </button>
+          <button type="submit" form="sign-in-again" class="btn btn--primary" :disabled="again.busy || !again.password">
+            <app-icon :name="again.busy ? 'refresh' : 'log-in'" :size="14" :spin="again.busy"/> Go on
           </button>
         </template>
       </app-modal>

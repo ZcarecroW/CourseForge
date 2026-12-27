@@ -125,7 +125,7 @@ export const UpdatesView = {
       watching = setInterval(() => {
         loadUpdate().then(loadHistory).catch(() => { /* being replaced; the next round will tell */ });
       }, 8000);
-    });
+    }, { immediate: true });
     onBeforeUnmount(() => clearInterval(watching));
 
     /**
@@ -147,10 +147,15 @@ export const UpdatesView = {
     };
 
     onMounted(() => attempt(async () => {
-      await loadUpdate();
-      await loadHistory();
-      await ensureScheduler();
-      loading.value = false;
+      try {
+        await loadUpdate();
+        await loadHistory();
+        await ensureScheduler();
+      } finally {
+        // Also when it did not work: the headline then says that nothing is
+        // known yet, and "Check now" is there to try again.
+        loading.value = false;
+      }
     }, 'Load updates'));
 
     /* -------------------------------------------------------------- reading */
@@ -811,7 +816,7 @@ export const UpdatesView = {
           Nothing was left half-installed: the update puts the previous files back the moment anything goes
           wrong. The log above is the full record, and the same log stays in the history table.
         </p>
-        <p v-else class="hint">
+        <p v-else-if="!job.lost" class="hint">
           This was refused before anything was touched, so no file on the server was changed and there is no
           log to read. Fix what the message above describes and try again.
         </p>

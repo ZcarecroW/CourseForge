@@ -908,6 +908,78 @@
         }
     },
     {
+        "name": "numbers in another script are numbers",
+        "markdown": "# كتاب\n\n١. الفصل الأول\n   ١. الصفحة الأولى\n      نطاقها\n   ٢. الصفحة الثانية\n२. दूसरा अध्याय\n   १) पन्ना {{टैग}}\n",
+        "expected": {
+            "title": "كتاب",
+            "description": "",
+            "tags": [],
+            "chapters": [
+                {
+                    "title": "الفصل الأول",
+                    "description": "",
+                    "tags": [],
+                    "pages": [
+                        {
+                            "title": "الصفحة الأولى",
+                            "tags": [],
+                            "scope": "نطاقها"
+                        },
+                        {
+                            "title": "الصفحة الثانية",
+                            "tags": [],
+                            "scope": ""
+                        }
+                    ]
+                },
+                {
+                    "title": "दूसरा अध्याय",
+                    "description": "",
+                    "tags": [],
+                    "pages": [
+                        {
+                            "title": "पन्ना",
+                            "tags": [
+                                "टैग"
+                            ],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "an indentation of spaces that do not break",
+        "markdown": "# Book\n\n1. Chapter\n   Its goal. \n   1. Page one\n      its scope\n   2. Page two !\n",
+        "expected": {
+            "title": "Book",
+            "description": "",
+            "tags": [],
+            "chapters": [
+                {
+                    "title": "Chapter",
+                    "description": "Its goal.",
+                    "tags": [],
+                    "pages": [
+                        {
+                            "title": "Page one",
+                            "tags": [],
+                            "scope": "its scope"
+                        },
+                        {
+                            "title": "Page two !",
+                            "tags": [],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
         "name": "a title that ends in a dash keeps it",
         "markdown": "# Book\n\n1. Chapter\n   1. Blood type A-\n      {{Medicine}}\n      What it can receive.\n   2. Intro:\n",
         "expected": {

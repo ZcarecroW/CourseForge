@@ -301,7 +301,9 @@ export const SecurityView = {
                   {{ relativeTime(ack.at) }} against a verdict of "{{ ack.verdict }}".
                   <button class="btn btn--ghost btn--sm" style="padding:0 4px" :disabled="busy" @click="revoke">withdraw that</button>
                 </template>
-                <template v-else>The server refused every private file it was asked for.</template>
+                <template v-else>
+                  The server refused every private file it was asked for.
+                </template>
               </span>
             </div>
           </div>

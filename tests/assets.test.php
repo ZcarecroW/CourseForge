@@ -172,3 +172,16 @@ test('tools/assets.php agrees that index.html is already correct', function (): 
     exec($command . ' 2>&1', $output, $status);
     same(0, $status, 'php tools/assets.php --check is clean: ' . implode(' ', $output));
 });
+
+test('less motion does not mean that every change is a transition', function (): void {
+    // `transition-duration: 0.01ms` on everything is the usual way to honour the
+    // system setting, and it makes a transition of every change of every
+    // element. Mermaid sets a size and measures it at once, so it read the old
+    // one, and its diagrams came out at a tenth of their size.
+    foreach (glob(CF_ROOT . '/assets/css/*.css') ?: [] as $file) {
+        preg_match_all('/@media\s*\(prefers-reduced-motion: reduce\)\s*\{(.*?)\n\}/s', (string)file_get_contents($file), $rules);
+        foreach ($rules[1] as $rule) {
+            ok(!str_contains($rule, 'transition-duration'), basename($file) . ' takes transitions away instead of shortening them');
+        }
+    }
+});

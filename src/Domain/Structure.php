@@ -119,7 +119,14 @@ final class Structure
         $pageIndent = 0;         // how far the last page entry was indented; its scope sits deeper
 
         foreach (explode("\n", $markdown) as $line) {
-            $raw = rtrim($line);
+            // Indented with spaces that do not break, as text copied from a web
+            // page is: they are as wide as the others and count the same.
+            $line = preg_replace_callback(
+                '/^[ \x{00A0}\x{2007}\x{202F}]+/u',
+                static fn(array $margin): string => str_repeat(' ', mb_strlen($margin[0])),
+                $line
+            ) ?? $line;
+            $raw = preg_replace('/\s+$/u', '', $line) ?? rtrim($line);
             $trimmed = trim($raw);
             if ($trimmed === '') {
                 $blank = true;

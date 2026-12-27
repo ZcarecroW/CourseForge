@@ -50,9 +50,9 @@ use Throwable;
  * The third: the batch queue is not OpenAI's. It has lived at /api/v1/batches
  * in the published API since 2026-09-25 (it began as an undocumented beta under
  * /api/beta), takes its requests inline, hands the results back inside the
- * status response, cannot search the web and has no way to be cancelled - only
- * deleted once it has finished. All of that is in OpenRouterInlineBatch, and
- * the inherited file-upload lane is replaced whole.
+ * status response, cannot search the web and can be cancelled only for some of
+ * the vendors behind it. All of that is in OpenRouterInlineBatch, and the
+ * inherited file-upload lane is replaced whole.
  */
 final class OpenRouterProvider extends OpenAiCompatibleProvider implements SearchCapable
 {

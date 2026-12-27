@@ -37,6 +37,7 @@ final class Db
         // when that is missing, which is not the same thing: PHP creates the
         // directory itself on a fresh install, and what it creates is empty.
         DataDirectory::ensure();
+        self::createForUsAlone();
 
         $pdo = new PDO('sqlite:' . self::file(), null, null, [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -50,6 +51,26 @@ final class Db
         self::$pdo = $pdo;
         self::migrate($pdo);
         return $pdo;
+    }
+
+    /**
+     * A new database is nobody's business but ours and our group's.
+     *
+     * SQLite creates its file for everybody to read, as far as the umask lets
+     * it, and on a shared machine everybody is every other customer. This file
+     * holds the keys in plain text. Only a file that does not exist yet: what
+     * somebody has set on theirs is theirs. The -wal and -shm files beside it
+     * are given the same permissions by SQLite.
+     */
+    private static function createForUsAlone(): void
+    {
+        // Exclusively: of two first requests, the second must not empty what
+        // the first has begun to fill.
+        $handle = is_file(self::file()) ? false : @fopen(self::file(), 'x');
+        if ($handle !== false) {
+            fclose($handle);
+            @chmod(self::file(), 0660);
+        }
     }
 
     /** @param array<int,mixed> $args */

@@ -9,8 +9,8 @@
  * else's course is marked as theirs, and the filter narrows the list to one
  * account when only one account is the point.
  */
-import { ref, reactive, computed, watch } from 'vue';
-import { state, isAdmin, loadProjects, openProject, go } from '@/core/store.js';
+import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue';
+import { state, isAdmin, loadCatalogue, loadProfiles, loadProjects, openProject, go } from '@/core/store.js';
 import { post, del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { useFuzzy } from '@/core/fuzzy.js';
@@ -95,6 +95,16 @@ export const ProjectsView = {
       if (ownerFilter.value && !names.includes(ownerFilter.value)) ownerFilter.value = '';
     });
 
+    let left = false;
+    onBeforeUnmount(() => { left = true; });
+
+    /* What a new course starts from may have been changed since sign-in: the
+       installation's level under Settings, a profile in another tab. */
+    const startCreate = () => {
+      showCreate.value = true;
+      attempt(() => Promise.all([loadCatalogue(), loadProfiles()]), 'Load the defaults');
+    };
+
     const create = () => attempt(async () => {
       if (!draft.topic.trim()) {
         toast.error('Describe the course you want to build.');
@@ -113,6 +123,12 @@ export const ProjectsView = {
         draft.quality_level = '';
         showCreate.value = false;
         await loadProjects();
+        // Somebody who has gone to another screen meanwhile is doing something
+        // there, and the new course does not take them away from it.
+        if (left) {
+          toast.success(`"${data.project.name}" is created. You find it under Courses.`);
+          return;
+        }
         state.project = data.project;
         state.view = 'project';
         state.projectTab = 'structure';
@@ -155,7 +171,7 @@ export const ProjectsView = {
       }
     }, 'Delete course');
 
-    const profileName = (id) => state.profiles.find((p) => p.id === id)?.name ?? 'no profile';
+    const profileName = (project) => project.profile_name || 'no profile';
 
     /**
      * One word and one colour for where a course stands, so the list can be
@@ -182,19 +198,27 @@ export const ProjectsView = {
     // rejected fetch - a session that expired while the list sat on screen -
     // reach Vue's error handler as an unhandled rejection. The recovery is the
     // same either way; this makes it a toast instead of a console stack trace.
-    const open = (id) => attempt(() => openProject(id), 'Open course');
+    const open = (id) => attempt(async () => {
+      try {
+        await openProject(id);
+      } catch (error) {
+        // Deleted somewhere else: the list that still offers it is out of date.
+        if (error.status === 404) loadProjects().catch(() => {});
+        throw error;
+      }
+    }, 'Open course');
 
     return {
       state, isAdmin, search, sort, projects, showCreate, creating, draft, inheritedLevel, confirmDelete,
       ownerFilter, owners, showOwners, isForeign, deleting, deleteScope,
-      create, remove, open, profileName, standing, subtitle, STEPS, go,
+      startCreate, create, remove, open, profileName, standing, subtitle, STEPS, go,
       relativeTime, percent, plural, excerpt,
     };
   },
   template: `
     <view-header title="Courses" icon="book" :subtitle="subtitle">
       <template #actions>
-        <button class="btn btn--primary" @click="showCreate = true">
+        <button class="btn btn--primary" @click="startCreate">
           <app-icon name="plus" :size="15"/> New course
         </button>
       </template>
@@ -287,7 +311,7 @@ export const ProjectsView = {
               </div>
 
               <div class="row between t-2xs faint">
-                <span class="truncate row gap-1"><app-icon name="sliders" :size="10"/> {{ profileName(project.profile_id) }}</span>
+                <span class="truncate row gap-1"><app-icon name="sliders" :size="10"/> {{ profileName(project) }}</span>
                 <span class="none row gap-1"><app-icon name="clock" :size="10"/> {{ relativeTime(project.updated_at) }}</span>
               </div>
 
@@ -307,7 +331,7 @@ export const ProjectsView = {
         <template v-else>
           <empty-state icon="book" title="No courses yet"
                        hint="A course starts with one sentence: what should be taught, to whom, and up to which level. Here is the whole road from that sentence to a published book.">
-            <button class="btn btn--primary mt-2" @click="showCreate = true">
+            <button class="btn btn--primary mt-2" @click="startCreate">
               <app-icon name="plus" :size="15"/> Create your first course
             </button>
           </empty-state>

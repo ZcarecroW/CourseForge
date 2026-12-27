@@ -293,6 +293,12 @@ final class ProjectController
         return ['project' => Projects::tree($owner, $id)] + $result;
     }
 
+    /** Two texts are the same whatever ends their lines. */
+    private static function sameText(string $one, string $other): bool
+    {
+        return str_replace("\r\n", "\n", $one) === str_replace("\r\n", "\n", $other);
+    }
+
     /**
      * Parses the edited Markdown into chapters and pages.
      *
@@ -314,10 +320,23 @@ final class ProjectController
             throw HttpException::unprocessable('The structure must not be empty.');
         }
 
+        // The outline the edits began with. If the stored one is another by now,
+        // applying would undo what somebody else did to it - a chapter added in
+        // another tab, a page renamed - without a word.
+        if ($request->has('base') && self::sameText($request->raw('base'), (string)$project['structure_md']) === false) {
+            throw new HttpException(
+                'The outline was changed somewhere else since you began editing it. Nothing has been applied.',
+                409,
+                ['conflict' => true, 'structure_md' => (string)$project['structure_md']]
+            );
+        }
+
         $result = Projects::applyStructure($project, $markdown, $request->bool('confirm_removals'));
         return [
             'project' => Projects::tree($owner, $id),
             'removed' => ['pages' => $result['removed_pages'], 'chapters' => $result['removed_chapters']],
+            // A plan goes with its chapter, and it was researched and paid for.
+            'lost_plans' => $result['lost_plans'],
             // Published before and gone from the outline now. The wiki keeps
             // them until somebody deletes them there.
             'left_in_wiki' => $result['left_in_wiki'],

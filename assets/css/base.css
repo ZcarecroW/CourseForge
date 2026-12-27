@@ -34,6 +34,9 @@ h4 { font-size: var(--t-md); }
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { color: var(--accent-hover); text-decoration: underline; }
+/* Within a sentence the colour alone does not say that it is a link. */
+p a:not(.btn) { text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--accent-line); }
+p a:not(.btn):hover { text-decoration-color: currentColor; }
 
 img { display: block; max-width: 100%; }
 
@@ -283,6 +286,11 @@ label { display: block; }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Not a very short duration, as is often seen: `transition-property` is
+       `all` where nothing else is said, so any duration makes every change of
+       every element a transition. Whoever sets a size and measures it at once
+       then reads the old one - Mermaid does, and drew its diagrams a tenth of
+       their size. */
+    transition: none !important;
   }
 }

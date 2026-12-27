@@ -16,6 +16,7 @@ const ENDPOINT = 'api/index.php';
 let csrf = '';
 let onUnauthorized = () => {};
 let onPasswordDue = () => {};
+let onDemoted = () => {};
 
 export function setCsrf(token) {
   if (typeof token === 'string' && token) csrf = token;
@@ -43,6 +44,15 @@ export function setUnauthorizedHandler(handler) {
  */
 export function setPasswordDueHandler(handler) {
   onPasswordDue = typeof handler === 'function' ? handler : () => false;
+}
+
+/**
+ * Registered once by the store. A refusal on an administrator's route means
+ * that the account is none any more, and the navigation still offers those
+ * screens until somebody asks who it is.
+ */
+export function setDemotedHandler(handler) {
+  onDemoted = typeof handler === 'function' ? handler : () => {};
 }
 
 /**
@@ -153,6 +163,8 @@ export async function api(path, { method = 'GET', body = null, soft = false, ret
   }
   if (status === 403 && payload?.must_change_password === true) {
     announced = onPasswordDue() === true;
+  } else if (status === 403 && path.startsWith('admin/')) {
+    onDemoted();
   }
 
   if (soft) return payload;

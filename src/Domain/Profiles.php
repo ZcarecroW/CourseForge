@@ -132,6 +132,41 @@ final class Profiles
         }, $rows);
     }
 
+    /** What there is to choose from, without what is in it. @return array<int,array{id:int,name:string}> */
+    public static function names(string $username): array
+    {
+        return array_map(
+            static fn(array $row): array => ['id' => (int)$row['id'], 'name' => (string)$row['name']],
+            Db::rows('SELECT id, name FROM profiles WHERE username = ? ORDER BY name COLLATE NOCASE', [$username])
+        );
+    }
+
+    /**
+     * As much of a profile as the screens of a course show: its name, its pace
+     * and its wikis. Nothing of the accounts, and no secret whether set or not.
+     *
+     * @return array{id:int,name:string,data:array{concurrency:int,bookstack:array<int,array{id:string,name:string,base_url:string}>}}|null
+     */
+    public static function card(string $username, int $id): ?array
+    {
+        $profile = self::find($username, $id);
+        if ($profile === null) {
+            return null;
+        }
+        return [
+            'id' => $id,
+            'name' => (string)$profile['name'],
+            'data' => [
+                'concurrency' => (int)($profile['data']['concurrency'] ?? 2),
+                'bookstack' => array_map(static fn(array $entry): array => [
+                    'id' => (string)($entry['id'] ?? ''),
+                    'name' => (string)($entry['name'] ?? ''),
+                    'base_url' => (string)($entry['base_url'] ?? ''),
+                ], array_values(array_filter((array)($profile['data']['bookstack'] ?? []), 'is_array'))),
+            ],
+        ];
+    }
+
     /** @return array<string,mixed>|null */
     public static function find(string $username, int $id): ?array
     {
@@ -301,6 +336,7 @@ final class Profiles
      */
     public static function redact(array $profile): array
     {
+        $profile['revision'] = self::revision($profile);
         foreach (self::SECRETS as $group => $field) {
             foreach ((array)($profile['data'][$group] ?? []) as $i => $entry) {
                 $profile['data'][$group][$i][$field] = '';
@@ -442,7 +478,7 @@ final class Profiles
             foreach ((array)($stored[$group] ?? []) as $entry) {
                 $previous[(string)($entry['id'] ?? '')] = [
                     'secret' => (string)($entry[$field] ?? ''),
-                    'base_url' => rtrim(trim((string)($entry['base_url'] ?? '')), '/'),
+                    'address' => self::addressOf($entry),
                 ];
             }
             foreach ((array)($data[$group] ?? []) as $i => $entry) {
@@ -455,8 +491,7 @@ final class Profiles
                 // key to wherever the new address points, which is how a
                 // credential leaves through the one field that never shows it.
                 $was = $previous[(string)($entry['id'] ?? '')] ?? null;
-                $sameAddress = $was !== null
-                    && rtrim(trim((string)($entry['base_url'] ?? '')), '/') === $was['base_url'];
+                $sameAddress = $was !== null && self::addressOf((array)$entry) === $was['address'];
                 $data[$group][$i][$field] = $sameAddress ? $was['secret'] : '';
             }
         }
@@ -472,6 +507,37 @@ final class Profiles
         }
 
         return $data;
+    }
+
+    /**
+     * Where a stored secret goes. An account with no address of its own goes to
+     * its provider's, so there the provider is the address: changing it from
+     * one company to another handed the first one's key to the second.
+     *
+     * @param array<string,mixed> $entry
+     */
+    private static function addressOf(array $entry): string
+    {
+        $url = rtrim(trim((string)($entry['base_url'] ?? '')), '/');
+        return $url !== '' ? $url : (string)($entry['kind'] ?? '') . ':' . (string)($entry['preset_key'] ?? '');
+    }
+
+    /**
+     * What a profile looks like right now, in a few letters.
+     *
+     * A screen hands it back when it saves, and one that was opened before
+     * somebody else's save is told so instead of undoing it. What the probe
+     * finds out about an account is not an edit and leaves it alone.
+     *
+     * @param array<string,mixed> $profile
+     */
+    public static function revision(array $profile): string
+    {
+        $data = (array)($profile['data'] ?? []);
+        foreach ((array)($data['ai'] ?? []) as $i => $entry) {
+            unset($data['ai'][$i]['batch_probe']);
+        }
+        return substr(hash('sha256', (string)($profile['name'] ?? '') . "\n" . self::encode($data)), 0, 16);
     }
 
     /**
@@ -584,7 +650,10 @@ final class Profiles
             $models[$slot] = [
                 'ai_id' => (string)($incoming['ai_id'] ?? ''),
                 'model' => trim((string)($incoming['model'] ?? '')),
-                'temperature' => max(0.0, min(2.0, (float)($incoming['temperature'] ?? 0.7))),
+                // An emptied box is no temperature, and not the coldest one.
+                'temperature' => is_numeric($incoming['temperature'] ?? null)
+                    ? max(0.0, min(2.0, (float)$incoming['temperature']))
+                    : 0.7,
                 'max_tokens' => Text::whole($incoming['max_tokens'] ?? 0, 0, 10_000_000, 0),
             ];
         }

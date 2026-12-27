@@ -19,7 +19,7 @@
  * Content tab's inspector is.
  */
 import { ref, computed, watch, nextTick, defineAsyncComponent } from 'vue';
-import { state, openCourse, applyProject, declareUnsaved } from '@/core/store.js';
+import { state, openCourse, applyProject, refreshProject, declareUnsaved } from '@/core/store.js';
 import { post, put } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { plural } from '@/core/format.js';
@@ -53,6 +53,8 @@ export const StructureTab = {
     const project = openCourse;
     const topic = ref(project.value?.topic ?? '');
     const markdown = ref(project.value?.structure_md ?? '');
+    /** The stored outline the text in the editor started from. */
+    const base = ref(markdown.value);
     const feedback = ref('');
     const generating = ref(false);
     const applying = ref(false);
@@ -68,6 +70,12 @@ export const StructureTab = {
        written pages, which is handed back rather than applied. */
     const atRisk = ref([]);
 
+    /** Up while the stored outline is another one than the edits began with. */
+    const conflict = ref(null);
+
+    /** Up while a design was asked for that would replace edits nobody has applied. */
+    const replacing = ref(null);
+
     /* Published pages and chapters the outline just let go of. CourseForge
        never deletes anything in a wiki and has forgotten them by now, so this
        dialog is the one place they are named. */
@@ -78,6 +86,9 @@ export const StructureTab = {
       const at = key.indexOf('\u0000');
       return [key.slice(0, at), key.slice(at + 1)];
     };
+
+    /** The editor shows the stored outline, and edits start from it. */
+    const adopt = (stored) => { markdown.value = stored; base.value = stored; };
 
     // Watched as one string rather than as an array, because an array getter
     // returns a fresh value every time the effect re-runs and the callback then
@@ -94,8 +105,7 @@ export const StructureTab = {
       () => `${project.value?.id ?? 0}\u0000${project.value?.structure_md ?? ''}`,
       (key, previous) => {
         const [id, stored] = parts(key);
-        const [wasId, wasStored] = parts(previous);
-        if (id !== wasId || markdown.value === wasStored) markdown.value = stored;
+        if (id !== parts(previous)[0] || markdown.value === base.value) adopt(stored);
       }
     );
 
@@ -125,6 +135,9 @@ export const StructureTab = {
 
     // Leaving the course asks about an outline that was edited and not applied.
     declareUnsaved(() => {
+      // Its answer may need a decision before it can be applied, and by then
+      // there would be nobody here to make it.
+      if (generating.value) return 'an outline the AI is still working on';
       if (dirty.value) return 'an edited outline that has not been applied';
       if (topicDirty.value) return 'an unsaved course prompt';
       return '';
@@ -151,7 +164,10 @@ export const StructureTab = {
       if (titles?.length) toast.info(`The chapter plan of ${titles.map((title) => `“${title}”`).join(', ')} went with ${titles.length === 1 ? 'the chapter' : 'the chapters'}.`);
     };
 
-    const generate = (refine) => attempt(async () => {
+    const generate = (refine, { discard = false } = {}) => attempt(async () => {
+      // The model works from the stored outline and never sees these edits.
+      if (dirty.value && !discard) { replacing.value = { refine }; return; }
+      replacing.value = null;
       generating.value = true;
       try {
         const body = { topic: topic.value };
@@ -164,6 +180,7 @@ export const StructureTab = {
         // goes into the editor, and the dialog asks about the pages; applying
         // it from there costs nothing.
         if (data.applied === false) {
+          base.value = project.value?.structure_md ?? '';
           markdown.value = data.structure_md ?? markdown.value;
           atRisk.value = data.at_risk ?? [];
           if (!atRisk.value.length) toast.error(`${data.reason} It is in the editor: look at it, and apply it from there if you want it.`);
@@ -173,7 +190,7 @@ export const StructureTab = {
         // watcher above adopts a stored outline only while nothing has been
         // typed, which kept edits made before the generation on screen - marked
         // unapplied, ready to put the old outline back over the new one.
-        if (data.project?.id === project.value?.id) markdown.value = project.value.structure_md ?? '';
+        if (data.project?.id === project.value?.id) adopt(project.value.structure_md ?? '');
         leftInWiki.value = data.left_in_wiki ?? [];
         sayLostPlans(data.lost_plans);
         designOpen.value = false;
@@ -189,12 +206,17 @@ export const StructureTab = {
        rather than a guard of its own that could drift away from it. */
     const apply = (confirmed = false) => attempt(async () => {
       applying.value = true;
+      conflict.value = null;
+      const sent = markdown.value;
       try {
         const data = applyProject(await put(`projects/${project.value.id}/structure`, {
-          structure_md: markdown.value,
+          structure_md: sent,
           confirm_removals: confirmed,
+          base: base.value,
         }));
         atRisk.value = [];
+        base.value = project.value?.structure_md ?? '';
+        if (markdown.value === sent) markdown.value = base.value;
         leftInWiki.value = data.left_in_wiki ?? [];
         const removed = data.removed ?? {};
         const note = removed.pages || removed.chapters
@@ -208,6 +230,11 @@ export const StructureTab = {
         const pages = error?.payload?.at_risk;
         if (Array.isArray(pages) && pages.length) {
           atRisk.value = pages;
+          return;
+        }
+        if (error?.payload?.conflict === true) {
+          atRisk.value = [];
+          conflict.value = { stored: error.payload.structure_md ?? '' };
           return;
         }
         throw error;
@@ -236,10 +263,26 @@ export const StructureTab = {
     const saveTopic = () => saveSettings({ topic: topic.value }, { silent: true })
       .then((saved) => { if (saved) toast.success('Course prompt saved.'); });
 
-    const revert = () => { markdown.value = project.value?.structure_md ?? ''; };
+    const revert = () => adopt(project.value?.structure_md ?? '');
+
+    /** Gives up the edits for the outline that is stored now. */
+    const takeTheirs = () => {
+      conflict.value = null;
+      attempt(async () => {
+        await refreshProject();
+        revert();
+      }, 'Load the outline');
+    };
+    const applyMine = () => {
+      // What is stored now is known and will be replaced; anything newer than
+      // that is asked about again.
+      base.value = conflict.value?.stored ?? '';
+      apply(false);
+    };
 
     return {
       state, project, topic, markdown, feedback, generating, applying, planning, atRisk, leftInWiki, viewMode, designOpen,
+      conflict, replacing, takeTheirs, applyMine,
       dirty, topicDirty, hasStructure, canRefine, appliedPages, unscoped, plural,
       generate, apply, planScopes, saveTopic, revert,
       editor, preview,
@@ -272,12 +315,12 @@ export const StructureTab = {
                     @click="toggleSync">
               <app-icon :name="syncEnabled ? 'arrow-down-up' : 'arrow-down-up-off'" :size="14"/>
             </button>
-            <button class="btn btn--sm" :disabled="!dirty" @click="revert" title="Put the stored outline back">
+            <button class="btn btn--sm" :disabled="!dirty || generating" @click="revert" title="Put the stored outline back">
               <app-icon name="undo" :size="12"/> Revert
             </button>
             <!-- apply(false), never bare apply: a method reference is handed the
                  click event, which would arrive here as "yes, delete them". -->
-            <button class="btn btn--success btn--sm" :disabled="applying || !markdown.trim()" @click="apply(false)"
+            <button class="btn btn--success btn--sm" :disabled="applying || generating || !markdown.trim()" @click="apply(false)"
                     title="Parse the outline into chapters and pages, matched by title">
               <app-icon v-if="applying" name="refresh" :size="13" spin/><app-icon v-else name="check" :size="13"/>
               Apply
@@ -294,7 +337,7 @@ export const StructureTab = {
             <!-- Keyed on the course, like every other document in the
                  application: a different course is a different document, and
                  undo must not reach back into the one before it. -->
-            <markdown-editor ref="editor" v-model="markdown" :reset-key="project.id" :markers="false" outline
+            <markdown-editor ref="editor" v-model="markdown" :reset-key="project.id" :markers="false" outline :readonly="generating"
                              label="The outline, as strict Markdown"
                              placeholder="# Course title&#10;&#10;A short description of the whole course.&#10;&#10;1. First chapter&#10;   What the learner can do after it.&#10;   1. First page&#10;      What this page alone teaches; concept; concept&#10;   2. Second page&#10;      Its scope"
                              @scroll="fromEditor"/>
@@ -332,7 +375,7 @@ export const StructureTab = {
               <span class="eyebrow grow">Course prompt</span>
               <span v-if="topicDirty" class="badge badge--warning">unsaved</span>
             </div>
-            <textarea v-model="topic" rows="5" aria-label="Course prompt"
+            <textarea v-model="topic" rows="5" aria-label="Course prompt" dir="auto"
                       placeholder="Vue.js – complete course from beginner to professional"></textarea>
             <div class="row gap-2">
               <button class="btn btn--primary grow" :disabled="generating || !topic.trim()" @click="generate(false)">
@@ -355,7 +398,7 @@ export const StructureTab = {
               <span class="tile tile--sm none"><app-icon name="pencil" :size="14"/></span>
               <span class="eyebrow grow">Request changes</span>
             </div>
-            <textarea v-model="feedback" rows="4" aria-label="Changes to request" :disabled="!hasStructure"
+            <textarea v-model="feedback" rows="4" aria-label="Changes to request" :disabled="!hasStructure" dir="auto"
                       :placeholder="hasStructure
                         ? 'Add a chapter about testing, merge chapters 4 and 5, split the routing page…'
                         : 'Once there is an outline, ask for changes to it here.'"></textarea>
@@ -379,16 +422,19 @@ export const StructureTab = {
               knowing every other page's scope, so it leaves a concept to the page that owns it instead of teaching it twice.
             </p>
             <div class="row gap-2">
-              <button class="btn btn--primary grow" :disabled="planning || generating || !appliedPages.length || !unscoped"
+              <button class="btn btn--primary grow" :disabled="planning || generating || dirty || !appliedPages.length || !unscoped"
                       @click="planScopes(false)">
                 <app-icon :name="planning ? 'refresh' : 'sparkles'" :size="14" :spin="planning"/>
                 {{ planning ? 'Planning…' : 'Plan missing scopes' }}
               </button>
-              <button class="btn none" :disabled="planning || generating || !appliedPages.length"
+              <button class="btn none" :disabled="planning || generating || dirty || !appliedPages.length"
                       title="Plan every page's scope afresh" aria-label="Plan every page's scope afresh"
                       @click="planScopes(true)"><app-icon name="refresh" :size="14"/></button>
             </div>
-            <p class="hint">One request to the outline model for the whole course. New outlines come with scopes already.</p>
+            <p v-if="dirty && appliedPages.length" class="hint c-warning">
+              Apply your edits first: the scopes are written into the stored outline, and applying afterwards would remove them again.
+            </p>
+            <p v-else class="hint">One request to the outline model for the whole course. New outlines come with scopes already.</p>
           </div>
 
           <div class="note-strip">
@@ -420,6 +466,36 @@ export const StructureTab = {
       <p class="hint mt-3">This list is shown once. Open the links now, or note the names.</p>
       <template #footer>
         <button class="btn btn--primary" @click="leftInWiki = []">Got it</button>
+      </template>
+    </app-modal>
+
+    <app-modal v-if="replacing" title="Your edits are not applied yet" icon="alert" @close="replacing = null">
+      <p class="t-sm">
+        The AI works from the outline that is stored and never sees what you have changed in the editor. Its answer
+        replaces your edits.
+      </p>
+      <p class="hint mt-2">To have them count, cancel and press <strong>Apply</strong> first.</p>
+      <template #footer>
+        <button class="btn" @click="replacing = null">Cancel</button>
+        <button class="btn btn--danger" @click="generate(replacing.refine, { discard: true })">
+          {{ replacing.refine ? 'Revise without my edits' : 'Design a new one without them' }}
+        </button>
+      </template>
+    </app-modal>
+
+    <app-modal v-if="conflict" title="The outline was changed somewhere else" icon="alert" @close="conflict = null">
+      <p class="t-sm">
+        Since you began editing, the stored outline has changed: a page was renamed, or a connected app or another tab
+        added something. Nothing has been applied yet, and your text is still in the editor.
+      </p>
+      <p class="hint mt-2">
+        Applying yours puts the course back to what your text says, without those changes. To combine the two, go on
+        editing, copy your text, and load the other version.
+      </p>
+      <template #footer>
+        <button class="btn" @click="conflict = null">Go on editing</button>
+        <button class="btn" @click="takeTheirs">Load the other version</button>
+        <button class="btn btn--danger" @click="applyMine">Apply mine</button>
       </template>
     </app-modal>
 

@@ -370,11 +370,13 @@ export const SettingsView = {
       try {
         const values = {};
         for (const field of dirtyFields.value) values[field.key] = fromDraft(field, draft[field.key]);
+        const sent = { ...draft };
         applySettings(await put('admin/settings', { values }));
         // The address on screen belongs to the token it was asked with, and
         // this one would have been pasted into a host.
         if (CRON_TOKEN in values) revealedCronUrl.value = '';
-        reseed(Object.keys(values));
+        // What was typed while the request was on its way is newer than its answer.
+        reseed(Object.keys(values).filter((key) => draft[key] === sent[key]));
         toast.success(`${plural(Object.keys(values).length, 'setting')} saved.`);
       } finally {
         saving.value = false;
@@ -838,7 +840,7 @@ export const SettingsView = {
             <details>
               <summary class="t-xs dim" style="cursor:pointer">Set the token by hand</summary>
               <div class="form-row mt-3 secret-field" :class="{ 'is-locked': secretsLocked }">
-                <input v-model="draft[CRON_TOKEN]" type="password" class="mono" :disabled="secretsLocked"
+                <input v-model="draft[CRON_TOKEN]" type="password" class="mono" :disabled="secretsLocked" autocomplete="new-password"
                        :placeholder="secretsLocked ? 'locked - see Security' : (scheduler.configured ? '•••••••• stored - leave blank to keep it' : 'Nothing stored')">
                 <secret-lock v-if="secretsLocked" what="cron token"/>
                 <p class="hint">

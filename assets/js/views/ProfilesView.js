@@ -34,7 +34,7 @@ import { post, put, del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { useFuzzy } from '@/core/fuzzy.js';
 import { closeOnEscape } from '@/core/drawer.js';
-import { clone, uid, plural, relativeTime, LANGUAGES } from '@/core/format.js';
+import { clone, uid, plural, relativeTime, docs, LANGUAGES } from '@/core/format.js';
 
 import AppIcon from '@/components/AppIcon.js';
 import SecretLock from '@/components/SecretLock.js';
@@ -216,8 +216,12 @@ export const ProfilesView = {
     const isDirty = computed(() =>
       draft.value !== null && JSON.stringify(draft.value) !== pristine.value);
 
+    /** The state of the profile the edits began with. The server compares it when they are saved. */
+    let revision = '';
+
     const open = (profile) => {
       selectedId.value = profile.id;
+      revision = profile.revision ?? '';
       draft.value = { id: profile.id, name: profile.name, data: clone(profile.data) };
       if (!draft.value.data.prompts || Array.isArray(draft.value.data.prompts)) draft.value.data.prompts = {};
       draft.value.data.details = shapeDetails(draft.value.data.details);
@@ -254,7 +258,7 @@ export const ProfilesView = {
        that course inherits from, on its Content defaults tab, rather than on
        whichever profile happens to be first. The request is read once and
        cleared, so the next visit starts where it always did. */
-    watch(() => state.profiles.length, () => {
+    watch(() => state.profiles, () => {
       const focus = state.profileFocus;
       if (focus) {
         const wanted = state.profiles.find((profile) => profile.id === focus.id);
@@ -265,7 +269,16 @@ export const ProfilesView = {
           return;
         }
       }
-      if (!draft.value && state.profiles.length) open(state.profiles[0]);
+      if (!draft.value) {
+        if (state.profiles.length) open(state.profiles[0]);
+        return;
+      }
+      // The list that was here at sign-in is what this screen opens with, and
+      // a newer one is already on its way. The profile on show follows it as
+      // long as nobody has typed: it stayed as it had been hours ago, and Save
+      // put all of that back.
+      const fresh = state.profiles.find((profile) => profile.id === draft.value.id);
+      if (fresh && !isDirty.value && fresh.revision !== revision) open(fresh);
     }, { immediate: true });
 
     /* ------------------------------------------------- content defaults */
@@ -346,11 +359,25 @@ export const ProfilesView = {
 
     const reload = () => attempt(loadProfiles, 'Reload profiles');
 
-    const save = async (silent = false) => {
-      if (!draft.value) return false;
+    /** Up while the stored profile is another one than the edits began with. */
+    const conflict = ref(false);
+
+    const save = async (silent = false, { overwrite = false } = {}) => {
+      if (!draft.value || saving.value) return false;
       saving.value = true;
+      const sent = JSON.stringify(draft.value);
       const result = await attempt(async () => {
-        await put(`profiles/${draft.value.id}`, { name: draft.value.name, data: draft.value.data });
+        try {
+          await put(`profiles/${draft.value.id}`, {
+            name: draft.value.name,
+            data: draft.value.data,
+            ...(overwrite ? {} : { revision }),
+          });
+        } catch (error) {
+          if (error?.payload?.conflict !== true) throw error;
+          conflict.value = true;
+          return false;
+        }
         await loadProfiles();
         // The look each instance wears is read back off the profiles by the
         // BookStackDev screen, whose list is refreshed quietly here.
@@ -360,7 +387,11 @@ export const ProfilesView = {
         // successful write, so it must not go through the guard that stops
         // you leaving unsaved work - and it resets the snapshot the dirty
         // marker is measured against.
-        if (fresh) open(fresh);                // pick up the redacted secrets
+        // What was typed while the request was on its way stays, unsaved.
+        if (fresh && JSON.stringify(draft.value) !== sent) {
+          pristine.value = sent;
+          revision = fresh.revision ?? '';
+        } else if (fresh) open(fresh);         // pick up the redacted secrets
         if (!silent) toast.success('Profile saved.');
         return true;
       }, 'Save profile');
@@ -368,15 +399,47 @@ export const ProfilesView = {
       return result === true;
     };
 
-    const remove = () => attempt(async () => {
-      await del(`profiles/${draft.value.id}`);
-      draft.value = null;
-      selectedId.value = null;
-      confirmDelete.value = false;
-      await loadProfiles();
-      if (state.profiles.length) select(state.profiles[0]);
-      toast.success('Profile deleted.');
-    }, 'Delete profile');
+    const keepMine = () => { conflict.value = false; save(false, { overwrite: true }); };
+    const takeTheirs = () => {
+      conflict.value = false;
+      attempt(async () => {
+        await loadProfiles();
+        const fresh = state.profiles.find((profile) => profile.id === selectedId.value);
+        if (fresh) open(fresh);
+      }, 'Load the profile');
+    };
+
+    const removing = ref(false);
+    const remove = () => (removing.value ? undefined : attempt(async () => {
+      removing.value = true;
+      try {
+        await del(`profiles/${draft.value.id}`);
+        draft.value = null;
+        selectedId.value = null;
+        confirmDelete.value = false;
+        await loadProfiles();
+        toast.success('Profile deleted.');
+      } finally {
+        removing.value = false;
+      }
+    }, 'Delete profile'));
+
+    /**
+     * Whether the secret stored for an entry will still be there after a save.
+     *
+     * The server keeps one only for the address it was entered for, so that a
+     * key cannot be sent somewhere new by editing the field beside it. The box
+     * went on saying "stored" all the same, and the entry was saved without.
+     */
+    const addressOf = (entry) => trimSlash(entry.base_url) || `${entry.kind ?? ''}:${entry.preset_key ?? ''}`;
+    const isStored = (group, entry, flag) => {
+      if (entry[flag] !== true) return false;
+      const stored = state.profiles.find((profile) => profile.id === draft.value?.id)
+        ?.data[group]?.find((other) => other.id === entry.id);
+      return !stored || addressOf(stored) === addressOf(entry);
+    };
+    const secretStored = (instance) => isStored('bookstack', instance, 'token_secret_set');
+    const keyStored = (account) => isStored('ai', account, 'api_key_set');
 
     /* ------------------------------------------------------ the catalogue */
 
@@ -819,8 +882,8 @@ export const ProfilesView = {
       isBatch, setBatch, batchState, bareModel, batchModelsFor, modelsFetched, slotQueue,
       groups, defaultOf, textOf, isCustom, setPrompt, resetPrompt, resetAllPrompts,
       customCount, slotCount, promptSlotList, promptValues, promptsLoading,
-      toggleGroup, groupOpen, plural, relativeTime,
-      isDirty, discard,
+      toggleGroup, groupOpen, plural, relativeTime, docs,
+      isDirty, discard, conflict, keepMine, takeTheirs, removing, secretStored, keyStored,
     };
   },
   template: `
@@ -927,14 +990,16 @@ export const ProfilesView = {
                     <input v-model="instance.token_id" class="mono" placeholder="Token ID" aria-label="Token ID">
                     <div class="secret-field" :class="{ 'is-locked': secretsLocked }">
                       <input v-model="instance.token_secret" type="password" class="mono" aria-label="Token secret"
-                             :disabled="secretsLocked"
-                             :placeholder="secretsLocked ? 'locked - see Security' : (instance.token_secret_set ? '•••••••• stored' : 'Token secret')">
+                             :disabled="secretsLocked" autocomplete="new-password"
+                             :placeholder="secretsLocked ? 'locked - see Security' : (secretStored(instance) ? '•••••••• stored' : 'Token secret')">
                       <secret-lock v-if="secretsLocked" what="BookStack token"/>
                     </div>
                   </div>
                   <p class="hint">
                     <template v-if="secretsLocked">A token cannot be stored until the server passes the security check{{ instance.token_secret_set ? '; the stored one keeps working' : '' }}.</template>
-                    <template v-else>Leave the secret empty to keep the stored one.</template>
+                    <template v-else-if="secretStored(instance)">Leave the secret empty to keep the stored one.</template>
+                    <span v-else-if="instance.token_secret_set && !instance.token_secret" class="c-warning">The stored secret belongs to the address that was here before. Enter the one of this wiki.</span>
+                    <a v-else :href="docs('connect-bookstack')" target="_blank" rel="noopener noreferrer">Where to find the ID and the secret in BookStack</a>
                   </p>
                   <div class="form-row">
                     <label class="row gap-2"><app-icon name="palette" :size="12"/> Look</label>
@@ -1000,14 +1065,20 @@ export const ProfilesView = {
                       <div class="input-icon secret-field" :class="{ 'is-locked': secretsLocked }">
                         <app-icon name="key" :size="13"/>
                         <input v-model="account.api_key" type="password" class="mono" aria-label="API key"
-                               :disabled="secretsLocked"
-                               :placeholder="secretsLocked ? 'locked - see Security' : (account.api_key_set ? '•••••••• stored' : 'API key')">
+                               :disabled="secretsLocked" autocomplete="new-password"
+                               :placeholder="secretsLocked ? 'locked - see Security' : (keyStored(account) ? '•••••••• stored' : 'API key')">
                         <secret-lock v-if="secretsLocked" what="API key"/>
                       </div>
                       <input v-if="account.kind === 'openai'" v-model="account.organization"
                              class="mono" placeholder="Organization (optional)">
                     </div>
-                    <p v-else class="hint">
+                    <p v-if="needsKey(providerFor(account)) && account.api_key_set && !keyStored(account) && !account.api_key" class="hint c-warning">
+                      The stored key belongs to the provider that was here before, and is not sent to this one. Enter its own.
+                    </p>
+                    <p v-if="needsKey(providerFor(account)) && !keyStored(account) && !secretsLocked" class="hint">
+                      <a :href="docs('ai-account')" target="_blank" rel="noopener noreferrer">How to get a key, and how to limit what it may spend</a>
+                    </p>
+                    <p v-if="!needsKey(providerFor(account))" class="hint">
                       No key needed. This server answers whoever asks it, which is why it must not be
                       reachable from outside your network.
                     </p>
@@ -1371,12 +1442,24 @@ export const ProfilesView = {
       </template>
     </app-modal>
 
+    <app-modal v-if="conflict" title="This profile was changed somewhere else" icon="alert" @close="conflict = false">
+      <p class="t-sm">
+        Since you opened it, the profile was changed in another tab or by a connected app. Nothing has been stored
+        yet, and what you entered is still here.
+      </p>
+      <template #footer>
+        <button class="btn" @click="conflict = false">Go on editing</button>
+        <button class="btn" @click="takeTheirs">Load the other version</button>
+        <button class="btn btn--danger" @click="keepMine">Save mine over it</button>
+      </template>
+    </app-modal>
+
     <app-modal v-if="confirmDelete" title="Delete this profile?" icon="alert" @close="confirmDelete = false">
       <p class="t-sm">Courses using <strong>{{ draft.name }}</strong> keep all their content but lose their profile,
         so you have to pick a new one before generating again.</p>
       <template #footer>
         <button class="btn" @click="confirmDelete = false">Cancel</button>
-        <button class="btn btn--danger" @click="remove"><app-icon name="trash" :size="14"/> Delete</button>
+        <button class="btn btn--danger" :disabled="removing" @click="remove"><app-icon name="trash" :size="14"/> Delete</button>
       </template>
     </app-modal>`,
 };

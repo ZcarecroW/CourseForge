@@ -422,11 +422,11 @@ const FINISH = (admin) => ({
   body: admin
     ? [
       'The usual order on a new installation: Security first, then the scheduler under Settings, then a profile with an AI account and a BookStack instance, then the first course.',
-      'The full documentation - docs.md in the installation - goes deeper on every screen you have just seen.',
+      'The documentation, with a picture of every step, is one click away: the link is at the very bottom of the sidebar, beside the version.',
     ]
     : [
       'The usual order: a profile with an AI account and a BookStack instance, then a course - outline, pages, publish.',
-      'Ask an administrator for anything greyed out, and open this tour again from the sidebar whenever you like.',
+      'Ask an administrator for anything greyed out, and open this tour again from the sidebar whenever you like. The documentation, with a picture of every step, is linked at the very bottom, beside the version.',
     ],
 });
 

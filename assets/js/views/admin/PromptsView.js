@@ -140,10 +140,14 @@ export const PromptsView = {
           prompts[slot.key] = text === slot.default ? '' : text;
         }
         const count = Object.keys(prompts).length;
+        const sent = { ...draft };
         const data = await put('admin/prompts', { prompts });
+        // What was typed while the request was on its way is newer than its answer.
+        const typed = Object.entries(draft).filter(([key, text]) => text !== sent[key]);
         groups.value = data.groups ?? groups.value;
         slots.value = data.slots ?? slots.value;
         seed();
+        for (const [key, text] of typed) draft[key] = text;
         loadIssues();
         toast.success(`${plural(count, 'prompt')} saved.`);
       } finally {

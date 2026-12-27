@@ -89,3 +89,13 @@ test('it can say whether the directory is somewhere a web server would serve', f
     // arrangement the manual recommends and which needs no .htaccess at all.
     ok(!DataDirectory::isUnderDocumentRoot(), 'a data directory outside the install is reported as outside');
 });
+
+test('a new database is not for everybody on the machine to read', function () {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        ok(true, 'skipped: Windows has no such permissions');
+        return;
+    }
+    // On shared hosting the others on the machine are other customers, and the
+    // keys in this file are in plain text. The run made its database itself.
+    same('0660', substr(sprintf('%o', fileperms(CourseForge\Support\Db::file())), -4), 'the owner and the group, nobody else');
+});

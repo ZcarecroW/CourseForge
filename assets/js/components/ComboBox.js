@@ -4,9 +4,11 @@
  * Free typing always wins: the list is a shortcut, never a constraint, which
  * matters for model ids and languages the provider list does not know about.
  */
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { useFuzzy } from '@/core/fuzzy.js';
 import AppIcon from '@/components/AppIcon.js';
+
+let sequence = 0;
 
 export const ComboBox = {
   name: 'ComboBox',
@@ -25,6 +27,7 @@ export const ComboBox = {
     const open = ref(false);
     const active = ref(-1);
     const root = ref(null);
+    const listId = `combo-${++sequence}`;
 
     const query = computed({
       get: () => props.modelValue ?? '',
@@ -49,14 +52,16 @@ export const ComboBox = {
       active.value = -1;
     };
 
-    const move = (delta) => {
+    const move = async (delta) => {
       if (!open.value) {
         open.value = true;
         return;
       }
       const count = results.value.length;
       if (count === 0) return;
-      active.value = (active.value + delta + count) % count;
+      active.value = active.value < 0 && delta < 0 ? count - 1 : (active.value + delta + count) % count;
+      await nextTick();
+      root.value?.querySelector('.popover__item.is-active')?.scrollIntoView({ block: 'nearest' });
     };
 
     const commit = () => {
@@ -79,7 +84,7 @@ export const ComboBox = {
     onMounted(() => document.addEventListener('mousedown', onOutside));
     onBeforeUnmount(() => document.removeEventListener('mousedown', onOutside));
 
-    return { open, active, root, query, results, onInput, pick, move, commit, onEscape };
+    return { open, active, root, query, results, listId, onInput, pick, move, commit, onEscape };
   },
   template: `
     <div class="grow" ref="root" style="position:relative">
@@ -88,16 +93,22 @@ export const ComboBox = {
                   style="position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--text-faint)"/>
         <input :value="query" @input="onInput" @focus="open = true" :disabled="disabled"
                :placeholder="placeholder" :aria-label="label || null" spellcheck="false" autocomplete="off"
+               role="combobox" aria-autocomplete="list" :aria-expanded="open && results.length ? 'true' : 'false'"
+               :aria-controls="listId" :aria-activedescendant="open && active > -1 ? listId + '-' + active : null"
                :style="icon ? 'padding-left:28px' : ''"
                @keydown.down.prevent="move(1)"
                @keydown.up.prevent="move(-1)"
                @keydown.enter.prevent="commit"
+               @keydown.tab="open = false"
                @keydown.esc="onEscape">
       </div>
-      <div v-if="open && results.length" class="popover">
-        <button type="button" v-for="(option, i) in results" :key="option"
+      <!-- Not on the way of the Tab key: the arrows walk the list, and eighty
+           models lay between this field and the next one. -->
+      <div v-if="open && results.length" class="popover" role="listbox" :id="listId">
+        <button type="button" v-for="(option, i) in results" :key="option" tabindex="-1" role="option"
+                :id="listId + '-' + i" :aria-selected="i === active ? 'true' : 'false'"
                 class="popover__item" :class="{ 'is-active': i === active }"
-                @mousedown.prevent="pick(option)" @mouseenter="active = i">
+                @mousedown.prevent @click="pick(option)" @mouseenter="active = i">
           <span class="truncate">{{ option }}</span>
         </button>
       </div>

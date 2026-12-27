@@ -72,7 +72,7 @@ export const MarkdownBlock = {
   },
   template: `
     <div v-if="has" class="cf-reader" :class="{ 'is-wrap': codeWrap, 'is-numbered': codeNumbers }">
-      <div class="prose" :class="{ 'prose--compact': compact }" ref="body" v-html="html"></div>
+      <div class="prose" dir="auto" :class="{ 'prose--compact': compact }" ref="body" v-html="html"></div>
     </div>`,
 };
 

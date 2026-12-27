@@ -15,7 +15,7 @@
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import { state, inviteOpen, loadWorkspace } from '@/core/store.js';
 import { api, setCsrf } from '@/core/api.js';
-import { toast } from '@/core/toast.js';
+import { toast, attempt } from '@/core/toast.js';
 import { resolvedTheme, toggleTheme } from '@/core/theme.js';
 import AppIcon from '@/components/AppIcon.js';
 
@@ -60,8 +60,10 @@ export const LoginView = {
           // Nothing is fetched for an account that still owes a password
           // change; loadWorkspace() knows, and the shell puts the dialog that
           // fixes it on screen.
-          await loadWorkspace();
           toast.success(`Welcome back, ${state.user.display_name}.`);
+          // This form is gone by now, so its own error line cannot say that a
+          // list did not arrive - and "No courses yet" is something else.
+          await attempt(loadWorkspace, 'Load your courses');
         } else {
           error.value = data?.error || 'Sign in failed.';
           locked.value = data?.locked_for || 0;
