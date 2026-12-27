@@ -747,11 +747,14 @@ final class Db
         // rather than because somebody spent it - and this runs on every
         // request, not once, so an invite an administrator revokes today has to
         // be on the list as surely as one superseded in 4.2 does.
-        $pdo->exec(
-            "UPDATE invites SET uses = 1 "
-            . "WHERE uses = 0 AND used_at > 0 "
-            . "AND used_by NOT IN ('', 'superseded', 'file lost', 'revoked')"
-        );
+        //
+        // Asked before it is done. An UPDATE takes the write lock whether or
+        // not it finds a row, and this runs on every request: opening a page of
+        // the application waited for as long as anybody else was writing.
+        $spent = "uses = 0 AND used_at > 0 AND used_by NOT IN ('', 'superseded', 'file lost', 'revoked')";
+        if ($pdo->query('SELECT 1 FROM invites WHERE ' . $spent . ' LIMIT 1')->fetchColumn() !== false) {
+            $pdo->exec('UPDATE invites SET uses = 1 WHERE ' . $spent);
+        }
 
         if (self::schemaVersion($pdo) < 3) {
             self::upgradeToV3($pdo);

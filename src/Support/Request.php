@@ -38,7 +38,7 @@ final class Request
             $path = trim(substr($path, strlen('index.php/')), '/');
         }
         if ($path === '' || $path === 'index.php') {
-            $path = trim((string)($_GET['r'] ?? ''), '/');
+            $path = is_string($_GET['r'] ?? null) ? trim($_GET['r'], '/') : '';
         }
 
         // A body is read whole and decoded, so its size is bounded here rather

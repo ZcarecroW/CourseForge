@@ -604,12 +604,17 @@ final class Projects
         $project = self::require($username, $id);
 
         // Self-heal rows whose generation was killed mid-flight (restart, fatal).
-        Db::run(
-            "UPDATE pages SET status = 'error',
-                    error = 'Generation did not finish (server restart or timeout). Please retry.'
-              WHERE project_id = ? AND status = 'generating' AND updated_at < ?",
-            [$id, time() - max(3600, Config::int('app.ai_timeout_seconds', 1800) * 2)]
-        );
+        // Looked for first: an UPDATE that finds nothing takes the write lock
+        // all the same, and opening a course then waited for whoever was writing.
+        $lost = [$id, time() - max(3600, Config::int('app.ai_timeout_seconds', 1800) * 2)];
+        if (Db::row("SELECT 1 FROM pages WHERE project_id = ? AND status = 'generating' AND updated_at < ? LIMIT 1", $lost) !== null) {
+            Db::run(
+                "UPDATE pages SET status = 'error',
+                        error = 'Generation did not finish (server restart or timeout). Please retry.'
+                  WHERE project_id = ? AND status = 'generating' AND updated_at < ?",
+                $lost
+            );
+        }
 
         $tags = Tags::resolved($id);
         $index = LinkIndex::forProject($id);
