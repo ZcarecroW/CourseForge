@@ -80,9 +80,13 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
      * a listed family still counts.
      */
     private const BATCH_MODELS = [
+        'gemini-helium',
         'gemini-4-neon',
         'gemini-4-hydrogen',
         'gemini-4-carbon',
+        // Deprecated on 2026-12-01; since 2026-12-15 Google routes it to
+        // gemini-4-carbon at Carbon rates, and new projects cannot call it.
+        // Kept for profiles saved before then, like the Flash models below.
         'gemini-4-argon',
         'gemini-3.8-flash',
         // Deprecated on 2026-10-08; Google routes requests that name them to

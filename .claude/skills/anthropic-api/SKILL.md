@@ -25,6 +25,31 @@ Long material lives in `references/`:
 
 ---
 
+## 0. Since 2026-11-30 (checked 2026-12-27 on platform.claude.com)
+
+**Claude Opus 5.6 and Sonnet 5.6** (`claude-opus-5-6`, `claude-sonnet-5-6`,
+released 2026-12-21): 1M context / 128K output, adaptive thinking always on,
+default effort `medium` on both, knowledge to Oct 2026. Opus 5.6 $4 / $20
+(5m write $5, 1h write $8, read $0.20); Sonnet 5.6 $2 / $10 (2.50 / 4 / 0.10).
+Haiku 5.5 and Fable 5.2 stay current. `anthropic-version: 2026-10-21`,
+`web_search_20260318` and `server-side-fallback-2026-07-01` are still the
+newest.
+
+What breaks on 5.6, and where CourseForge stands (code read 2026-12-27):
+
+| 5.6 change | CourseForge |
+|---|---|
+| Opus 5.6 needs 30-day data retention; otherwise 400 (ZDR orgs) | API message passed through; such an account keeps `claude-opus-5-5` |
+| Sending a thinking block back after editing system, tools or earlier messages -> 400 "bound to a different conversation" (an empty thinking block left out counts) | `resumed()` appends the paused content exactly as it arrived (decoded as objects); `post()` reshapes tools only on the opening request - safe |
+| New `stop_reason: schema_enforcement_failed`; nonstandard schema keywords (`nullable`) -> 400 | no structured outputs or strict tools are sent - not affected |
+| `output-300k` batch header has no effect | not sent |
+| Thinking summaries arrive after the reasoning; empty `thinking_delta` about once a second | no streaming - not affected |
+| Writes more concisely; reads more with search tools | watch page length (`min_length`) and the search budget |
+
+`SEED` (the no-listing emergency list) is now haiku-5-5, opus-5-6, sonnet-5-6.
+Server-side fallback from Opus 5.6 can retry on `claude-opus-5-5`; it never
+retries `general_harms` or `reasoning_extraction`.
+
 ## 1. If your training data is older than late 2026, these are wrong
 
 | You may remember | True on 2026-11-30 |

@@ -1,6 +1,6 @@
 ---
 name: codemirror-6
-description: CodeMirror 6 and Lezer as vendored in CourseForge on 2026-11-30 - @codemirror/view 6.44.2, state 6.7.6, language 6.13.1, streamparser 6.0.0, commands 6.11.2, search 6.7.3, autocomplete 6.20.4, lang-markdown 6.5.3, lang-html 6.4.12, lang-css 6.3.1, lang-javascript 6.2.5, lang-php 6.0.2, @lezer/common 1.5.7, highlight 1.2.5, lr 1.4.13, markdown 1.8.2, html 1.3.13, css 1.3.9, javascript 1.5.7, php 1.0.6, style-mod 4.1.5, w3c-keyname 2.2.8, crelt 1.0.7, @marijn/find-cluster-break 1.0.4, legacy-modes 6.5.5 (all npm `latest` that day). Covers the architecture (state, view, transactions, effects, facets, compartments, precedence), decorations, view plugins, state fields, keymaps, theming and style-mod, languages (LanguageSupport, StreamLanguage with the 103 legacy modes, lang-markdown and nested fenced-code parsing, HighlightStyle and tags), autocomplete, search, scrolling and requestMeasure, everything that changed from 6.37 (mid-2025) to 6.44 (EditorView.coveredMargins replacing scrollMargins, block wrappers, showDialog, ViewPlugin arguments, undirectional selections, the @codemirror/streamparser split, EditContext now Android-only, repositories moved to code.haverbeke.berlin) and the pitfalls (an unmapped bare specifier leaves the editor blank, duplicate @codemirror/state instances, IME/composition). Load it for any editor work - assets/js/components/MarkdownEditor.js, assets/js/core/languages.js (MODES table), assets/css/editor.css cm- classes, scroll sync with the preview - for any change to the import map in index.html or to assets/vendor/codemirror/, whenever a task names an @codemirror/* or @lezer/* specifier, style-mod, w3c-keyname or crelt, and before updating the vendored CodeMirror files. Training data from before late 2026 is stale on these versions; re-verify with the Sources section.
+description: CodeMirror 6 and Lezer as vendored in CourseForge on 2026-12-27 - @codemirror/view 6.44.5, state 6.7.6, language 6.13.1, streamparser 6.0.0, commands 6.11.2, search 6.7.3, autocomplete 6.20.4, lang-markdown 6.5.3, lang-html 6.4.12, lang-css 6.3.1, lang-javascript 6.2.5, lang-php 6.0.2, @lezer/common 1.5.7, highlight 1.2.5, lr 1.4.14, markdown 1.8.3, html 1.3.14, css 1.3.9, javascript 1.5.8, php 1.0.6, style-mod 4.1.5, w3c-keyname 2.2.8, crelt 1.0.7, @marijn/find-cluster-break 1.0.4, legacy-modes 6.5.5 (all npm `latest` that day). Covers the architecture (state, view, transactions, effects, facets, compartments, precedence), decorations, view plugins, state fields, keymaps, theming and style-mod, languages (LanguageSupport, StreamLanguage with the 103 legacy modes, lang-markdown and nested fenced-code parsing, HighlightStyle and tags), autocomplete, search, scrolling and requestMeasure, everything that changed from 6.37 (mid-2025) to 6.44 (EditorView.coveredMargins replacing scrollMargins, block wrappers, showDialog, ViewPlugin arguments, undirectional selections, the @codemirror/streamparser split, EditContext now Android-only, repositories moved to code.haverbeke.berlin) and the pitfalls (an unmapped bare specifier leaves the editor blank, duplicate @codemirror/state instances, IME/composition). Load it for any editor work - assets/js/components/MarkdownEditor.js, assets/js/core/languages.js (MODES table), assets/css/editor.css cm- classes, scroll sync with the preview - for any change to the import map in index.html or to assets/vendor/codemirror/, whenever a task names an @codemirror/* or @lezer/* specifier, style-mod, w3c-keyname or crelt, and before updating the vendored CodeMirror files. Training data from before late 2026 is stale on these versions; re-verify with the Sources section.
 ---
 
 # CodeMirror 6 + Lezer in CourseForge - state of 2026-11-30
@@ -60,12 +60,12 @@ Long material lives in `references/`:
    `@codemirror/lang-javascript` 6.2.5 declares `@codemirror/lint` but its dist
    never imports it (types only) - so it is correctly not vendored.
 
-## Versions vendored (= npm `latest`, checked 2026-11-30)
+## Versions vendored (= npm `latest`, checked 2026-12-27)
 
 | Specifier | File | Version | Released |
 |---|---|---|---|
 | `@codemirror/state` | `state.js` | 6.7.6 | 2026-09-22 |
-| `@codemirror/view` | `view.js` | **6.44.2** | 2026-11-26 |
+| `@codemirror/view` | `view.js` | **6.44.5** | 2026-12-24 |
 | `@codemirror/language` | `language.js` | 6.13.1 | 2026-10-07 |
 | `@codemirror/streamparser` | `streamparser.js` | 6.0.0 | 2026-10-07 |
 | `@codemirror/commands` | `commands.js` | **6.11.2** | 2026-11-25 |
@@ -75,15 +75,17 @@ Long material lives in `references/`:
 | `@codemirror/lang-html` / `-css` / `-javascript` / `-php` | `lang-*.js` | 6.4.12 / 6.3.1 / 6.2.5 / 6.0.2 | |
 | `@lezer/common` | `lezer-common.js` | **1.5.7** | 2026-11-25 |
 | `@lezer/highlight` | `lezer-highlight.js` | 1.2.5 | 2026-09-28 |
-| `@lezer/lr` | `lezer-lr.js` | **1.4.13** | 2026-11-25 |
-| `@lezer/markdown` | `lezer-markdown.js` | **1.8.2** | 2026-11-25 |
-| `@lezer/html` / `css` / `javascript` / `php` | `lezer-*.js` | 1.3.13 / 1.3.9 / **1.5.7** / 1.0.6 | |
+| `@lezer/lr` | `lezer-lr.js` | **1.4.14** | 2026-12-14 |
+| `@lezer/markdown` | `lezer-markdown.js` | **1.8.3** | 2026-11-30 |
+| `@lezer/html` / `css` / `javascript` / `php` | `lezer-*.js` | **1.3.14** / 1.3.9 / **1.5.8** / 1.0.6 | |
 | `style-mod` | `style-mod.js` | **4.1.5** | 2026-11-17 |
 | `w3c-keyname`, `crelt`, `@marijn/find-cluster-break` | | 2.2.8, 1.0.7, 1.0.4 | |
 | `@codemirror/legacy-modes` (by URL, `modes/`) | 103 files | 6.5.5 | |
 
-Bold = updated on 2026-11-30 from view 6.43.15, commands 6.11.1, search 6.7.2,
-lang-markdown 6.5.2, @lezer/common 1.5.5, lr 1.4.12, markdown 1.8.1,
+Bold = updated on 2026-12-27 from view 6.44.2, lr 1.4.13, markdown 1.8.2,
+html 1.3.13, javascript 1.5.7 (Part 0 of references/changes-2025-2026.md).
+The 2026-11-30 update before it moved view 6.43.15, commands 6.11.1, search
+6.7.2, lang-markdown 6.5.2, @lezer/common 1.5.5, lr 1.4.12, markdown 1.8.1,
 javascript 1.5.6, style-mod 4.1.4. None of them added a bare specifier or
 removed an export; all dependency ranges are satisfied (view 6.44 needs
 `@codemirror/state ^6.7.0`). Details: references/changes-2025-2026.md.

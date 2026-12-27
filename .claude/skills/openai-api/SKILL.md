@@ -19,6 +19,20 @@ Long material lives in `references/`:
 | `references/batch-and-files.md` | Batch API and Files API in detail: JSONL line shapes, statuses, limits, expiry, result files, deletion |
 | `references/errors-and-limits.md` | Error table, 429/503 codes, Retry-After, rate-limit headers, usage tiers, batch queue limits |
 
+## 0. Since 2026-11-30 (checked 2026-12-27 on developers.openai.com, .md pages)
+
+- **`gpt-6.3-astra`** (2026-12-11) is the new flagship: $8 / $40 (cached $0.40,
+  30-min cache write $10, 12-h $20; above 272K input the whole request is billed at
+  $16 / $60), 1,050,000 context, 922K max input, 128K output, knowledge 2026-05-18.
+  Chat Completions, Responses and **Batch** supported. Efforts `low`, `medium`,
+  `high`, `xhigh`, `max` (no `none`); "persistent reasoning" (beta, Responses,
+  hosted `clock` tool, omit the effort) is an alternative to a fixed effort.
+  CourseForge needs no change: `REASONING`/`CHAT_MODELS` match `gpt-6`, no
+  effort is sent, and the model comes from the listing.
+- Shut down 2026-12-11: `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3`,
+  `o3-pro` (a profile naming one now gets the API's 404). The self-serve
+  fine-tuning API closed 2026-12-15 (not used).
+
 ## 1. What changed since most training data
 
 If you remember 2024-2025 OpenAI, these are the facts most likely to be wrong

@@ -24,22 +24,35 @@ More detail:
 
 ---
 
-## 1. Versions (verified 2026-11-30)
+## 1. Versions (verified 2026-12-27)
 
 | Package | Version | Released | In CourseForge |
 |---|---|---|---|
-| `shiki` | 4.6.0 | 2026-11-02 | not vendored (meta package); BookStackDev loads `shiki@4` from esm.sh |
-| `@shikijs/core` | 4.6.0 | 2026-11-02 | `assets/vendor/shiki/core.js` (esbuild bundle, 115 662 B incl. 1-line header) |
-| `@shikijs/engine-javascript` | 4.6.0 | 2026-11-02 | `assets/vendor/shiki/engine-javascript.js` (esm.sh bundle, 58 904 B) |
-| `@shikijs/langs` | 4.6.0 | | `assets/vendor/shiki/langs/*.mjs` - 360 files = whole dist minus `index.mjs` |
-| `@shikijs/themes` | 4.6.0 | | `assets/vendor/shiki/themes/github-{light,dark}-default.mjs` |
-| `@shikijs/primitive` | 4.6.0 | | inside core.js (new in 4.0) |
+| `shiki` | 4.8.2 | 2026-12-22 | not vendored (meta package); BookStackDev loads `shiki@4` from esm.sh |
+| `@shikijs/core` | 4.8.2 | 2026-12-22 | `assets/vendor/shiki/core.js` (esbuild bundle, 127 449 B incl. 1-line header) |
+| `@shikijs/engine-javascript` | 4.8.2 | 2026-12-22 | `assets/vendor/shiki/engine-javascript.js` (esbuild bundle since 4.8, 69 661 B - esm.sh's 4.8.2 bundle is 69 685 B, so the growth from 58.9 KB is upstream's) |
+| `@shikijs/langs` | 4.8.2 | | `assets/vendor/shiki/langs/*.mjs` - 398 files (288 grammars + 110 alias stubs) = whole dist minus `index.mjs` |
+| `@shikijs/themes` | 4.8.2 | | `assets/vendor/shiki/themes/github-{light,dark}-default.mjs` |
+| `@shikijs/primitive` | 4.8.2 | | inside core.js (new in 4.0) |
 | `oniguruma-to-es` | ^4.3.6 (4.3.6 latest) | | inside engine-javascript.js |
 
-`npm view shiki dist-tags` -> `latest: 4.6.0` (`next: 0.9.4` is an ancient
-tag - ignore). `check-vendor.mjs` on 2026-11-30: 360 grammars match the package
-exactly, 0 non-relative imports, 0 sourcemap comments, smoke test ok.
-**Shiki is current; nothing to update.**
+`check-vendor.mjs` on 2026-12-27: 398 files match the package exactly, 0
+non-relative imports, 0 sourcemap comments, smoke test ok.
+
+**4.6.0 -> 4.8.2 (2026-12-27):** no API change used here. 4.7 updated
+tm-grammars to 1.33 (38 new files, none removed; 18 new top-level languages:
+abnf, agda, al, baml, d2, env-spec, go-template, heex, janet, jq, macaulay2,
+rescript, rhai, routeros, slim, tsrx, verse, veryl - added to `SHIKI` in
+core/languages.js, now 257 entries) and can register language aliases after
+creation; 4.7/4.8 added transformers (meta map, `:start`/`:end` ranges, fold,
+inlay iconify, colour highlight) that CourseForge does not use.
+`bundledLanguagesInfo` (package `shiki`) is the source for display names and
+aliases. core/languages.js offers a few it does not list (`objcpp`, `vb.net`,
+`vbnet`, `wat`, `mathematica`): there is **no stub file** for them, they resolve
+through the table to the grammar's own id. `cmd.mjs` re-exports the Batch
+grammar (as in 4.6; EXTRA maps `cmd` to `bat` as well). The engine is now built with esbuild like core.js (entry file
+`export * from '@shikijs/engine-javascript'`), so no vendored file is a CDN's
+transform.
 
 ## 2. If your training data is older, these are wrong
 

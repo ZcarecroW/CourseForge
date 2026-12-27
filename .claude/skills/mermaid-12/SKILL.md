@@ -1,6 +1,6 @@
 ---
 name: mermaid-12
-description: Mermaid (diagrams from text) as CourseForge runs it on 2026-11-30 - mermaid 12.4.0 (released 2026-11-27, npm `latest`; 13.0.0 is only alpha), vendored as the ES build `assets/vendor/mermaid/mermaid.esm.min.mjs` plus its whole chunk directory `chunks/mermaid.esm.min/` (108 files), imported on the first diagram by assets/js/core/diagrams.js and loaded from the jsDelivr `mermaid@12` CDN by the BookStack-side assets/bookstackdev/js/mermaid-render.js. Covers every v11 -> v12 breaking change (ES2024 / Safari 17.4 floor, ELK bundled and default, redux-color theme and neo look as per-diagram defaults, defaultRenderer removed, layout internals removed), new diagram types and layouts up to 12.4 (usecase-beta, agentflow, swimlane-beta, venn-beta, wardley-beta, railroad-*, grid and layered layouts), the API (initialize, render, run, parse, detectType, registerLayoutLoaders), config resolution and front matter, securityLevel and sanitising, themes and dark mode, the exact chunk-vendoring and verification procedure with scripts, and the measured pitfalls (a global layout 'dagre' also re-lays out mindmaps and swimlanes; KaTeX labels are stripped by the preview's sanitiser; label `<img>` survives). Load it before editing assets/js/core/diagrams.js, assets/js/core/enhance.js (diagram slots), assets/bookstackdev/js/mermaid-render.js, the Mermaid detection regexes in assets/bookstackdev/js/shiki/languages.js or milelo.de_bookstack.js, the mermaid rows of assets/vendor/VENDOR.md, assets/vendor/mermaid/**, assets/css/editor.css `.cf-diagram`, the "Mermaid diagrams" prompt text in config/defaults.json, and whenever a task mentions Mermaid, mermaid.esm.min.mjs, flowchart, sequenceDiagram, mindmap, swimlane, ELK, dagre, cose-bilkent, layout/look/theme, securityLevel, front matter `config:`, or updating Mermaid. Training data from before late 2026 is wrong about v12; re-verify with the URLs in Sources.
+description: Mermaid (diagrams from text) as CourseForge runs it on 2026-12-27 - mermaid 12.4.1 (released 2026-12-01, the last 12.x; 13.0.0 of 2026-12-16 is a ground-up rewrite, assessed and deliberately not adopted yet), vendored as the ES build `assets/vendor/mermaid/mermaid.esm.min.mjs` plus its whole chunk directory `chunks/mermaid.esm.min/` (109 files), imported on the first diagram by assets/js/core/diagrams.js and loaded from the jsDelivr `mermaid@12` CDN by the BookStack-side assets/bookstackdev/js/mermaid-render.js. Covers every v11 -> v12 breaking change (ES2024 / Safari 17.4 floor, ELK bundled and default, redux-color theme and neo look as per-diagram defaults, defaultRenderer removed, layout internals removed), new diagram types and layouts up to 12.4 (usecase-beta, agentflow, swimlane-beta, venn-beta, wardley-beta, railroad-*, grid and layered layouts), the API (initialize, render, run, parse, detectType, registerLayoutLoaders), config resolution and front matter, securityLevel and sanitising, themes and dark mode, the exact chunk-vendoring and verification procedure with scripts, and the measured pitfalls (a global layout 'dagre' also re-lays out mindmaps and swimlanes; KaTeX labels are stripped by the preview's sanitiser; label `<img>` survives). Load it before editing assets/js/core/diagrams.js, assets/js/core/enhance.js (diagram slots), assets/bookstackdev/js/mermaid-render.js, the Mermaid detection regexes in assets/bookstackdev/js/shiki/languages.js or milelo.de_bookstack.js, the mermaid rows of assets/vendor/VENDOR.md, assets/vendor/mermaid/**, assets/css/editor.css `.cf-diagram`, the "Mermaid diagrams" prompt text in config/defaults.json, and whenever a task mentions Mermaid, mermaid.esm.min.mjs, flowchart, sequenceDiagram, mindmap, swimlane, ELK, dagre, cose-bilkent, layout/look/theme, securityLevel, front matter `config:`, or updating Mermaid. Training data from before late 2026 is wrong about v12; re-verify with the URLs in Sources.
 ---
 
 # Mermaid 12 in CourseForge - state of 2026-11-30
@@ -15,6 +15,11 @@ More detail:
 
 - [references/release-notes-12.md](references/release-notes-12.md) - 12.0.0 to
   12.4.0 condensed, security advisories, what each means for CourseForge.
+- [references/mermaid-13-assessment.md](references/mermaid-13-assessment.md) -
+  Mermaid 13.0.0 read from the packages on 2026-12-27: dist layout for an
+  offline vendor, API/config/theme/layout changes, plugins, security, SVG
+  changes, open issues, and the exact recipe for the move. Read before any
+  13.x work.
 - [references/vendoring.md](references/vendoring.md) - the exact update
   procedure, the 12.3.0 -> 12.4.0 file diff, sizes, and the browser check.
 - [references/config-and-api.md](references/config-and-api.md) - API
@@ -26,13 +31,13 @@ More detail:
 
 ---
 
-## 1. Versions (verified 2026-11-30)
+## 1. Versions (verified 2026-12-27)
 
 | Package | Version | Released | Notes |
 |---|---|---|---|
-| `mermaid` | **12.4.0** | 2026-11-27 | npm `latest`; vendored, byte-identical to the tarball |
-| `mermaid` 12.3.0 | previous vendored | 2026-11-03 | |
-| `mermaid` 13.0.0-alpha.4 | dist-tag `v13-alpha` | 2026-11-26 | not stable - do not vendor |
+| `mermaid` | **12.4.1** | 2026-12-01 | vendored from the npm tarball; the last 12.x. Fixes a **hang** in state, flowchart, ER and class diagrams when a container is nested in itself or a class shares its namespace's name - reachable by AI-written source |
+| `mermaid` 12.4.0 | previous vendored | 2026-11-27 | |
+| `mermaid` 13.0.0 | npm `latest` since 2026-12-16 | 2026-12-16 | ground-up rewrite; **not vendored** - changes how published diagrams look (layout engine, curves, edge labels, font, theme names) while BookStack still loads `mermaid@12`; no 13.0.1 yet. See references/mermaid-13-assessment.md |
 | `@mermaid-js/layout-elk` | 1.0.2 | 2026-11-03 | not needed: ELK is inside mermaid 12 |
 | `@mermaid-js/tiny` | 12.4.0 | 2026-11-27 | IIFE without ELK/mindmap/architecture/KaTeX |
 | DOMPurify bundled *inside* mermaid 12.4 | 3.4.17 | | Mermaid's own sanitiser; separate from `assets/vendor/purify.es.mjs` |

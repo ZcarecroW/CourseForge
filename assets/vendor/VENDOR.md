@@ -14,9 +14,9 @@ Only two things are required when updating one of these:
 
 | Specifier   | File                        | Version | Licence      | Source                                                    |
 |-------------|-----------------------------|---------|--------------|-----------------------------------------------------------|
-| `vue`       | `vue.esm-browser.prod.js`   | 3.5.46  | MIT          | https://unpkg.com/vue@3.5.46/dist/vue.esm-browser.prod.js |
-| `marked`    | `marked.esm.js`             | 18.3.0  | MIT          | https://unpkg.com/marked@18.3.0/lib/marked.esm.js         |
-| `dompurify` | `purify.es.mjs`             | 3.5.0   | MPL-2.0/Apache-2.0 | https://unpkg.com/dompurify@3.5.0/dist/purify.es.mjs  |
+| `vue`       | `vue.esm-browser.prod.js`   | 3.5.48  | MIT          | https://unpkg.com/vue@3.5.48/dist/vue.esm-browser.prod.js |
+| `marked`    | `marked.esm.js`             | 18.4.4  | MIT          | https://unpkg.com/marked@18.4.4/lib/marked.esm.js         |
+| `dompurify` | `purify.es.mjs`             | 3.5.2   | MPL-2.0/Apache-2.0 | https://unpkg.com/dompurify@3.5.2/dist/purify.es.mjs  |
 | `fuse`      | `fuse.mjs`                  | 7.5.0   | Apache-2.0   | https://unpkg.com/fuse.js@7.5.0/dist/fuse.mjs             |
 
 ## The editor — CodeMirror 6
@@ -29,7 +29,7 @@ is exactly what an import map is for.
 | Specifier                     | File                    | Version |
 |-------------------------------|-------------------------|---------|
 | `@codemirror/state`           | `state.js`              | 6.7.6   |
-| `@codemirror/view`            | `view.js`               | 6.44.2  |
+| `@codemirror/view`            | `view.js`               | 6.44.5  |
 | `@codemirror/language`        | `language.js`           | 6.13.1  |
 | `@codemirror/streamparser`    | `streamparser.js`       | 6.0.0   |
 | `@codemirror/commands`        | `commands.js`           | 6.11.2  |
@@ -42,11 +42,11 @@ is exactly what an import map is for.
 | `@codemirror/lang-php`        | `lang-php.js`           | 6.0.2   |
 | `@lezer/common`               | `lezer-common.js`       | 1.5.7   |
 | `@lezer/highlight`            | `lezer-highlight.js`    | 1.2.5   |
-| `@lezer/lr`                   | `lezer-lr.js`           | 1.4.13  |
-| `@lezer/markdown`             | `lezer-markdown.js`     | 1.8.2   |
-| `@lezer/html`                 | `lezer-html.js`         | 1.3.13  |
+| `@lezer/lr`                   | `lezer-lr.js`           | 1.4.14  |
+| `@lezer/markdown`             | `lezer-markdown.js`     | 1.8.3   |
+| `@lezer/html`                 | `lezer-html.js`         | 1.3.14  |
 | `@lezer/css`                  | `lezer-css.js`          | 1.3.9   |
-| `@lezer/javascript`           | `lezer-javascript.js`   | 1.5.7   |
+| `@lezer/javascript`           | `lezer-javascript.js`   | 1.5.8   |
 | `@lezer/php`                  | `lezer-php.js`          | 1.0.6   |
 | `@marijn/find-cluster-break`  | `find-cluster-break.js` | 1.0.4   |
 | `style-mod`                   | `style-mod.js`          | 4.1.5   |
@@ -88,11 +88,11 @@ block would try to reach npm. The explicit table in
 
 | Specifier / path                    | Version  | Licence   | Source                                                            |
 |-------------------------------------|----------|-----------|-------------------------------------------------------------------|
-| `shiki` → `shiki/core.js`           | 4.6.0    | MIT       | `@shikijs/core@4.6.0` bundled with esbuild (see below)           |
-| `shiki/engine` → `shiki/engine-javascript.js` | 4.6.0 | MIT | https://esm.sh/@shikijs/engine-javascript@4.6.0/es2022/engine-javascript.bundle.mjs |
-| `shiki/langs/*.mjs` (360 files)     | 4.6.0    | MIT       | https://unpkg.com/@shikijs/langs@4.6.0/dist/<name>.mjs             |
-| `shiki/themes/*.mjs` (2 files)      | 4.6.0    | MIT       | https://unpkg.com/@shikijs/themes@4.6.0/dist/<name>.mjs            |
-| `mermaid/mermaid.esm.min.mjs` + `mermaid/chunks/mermaid.esm.min/*.mjs` (108 files) | 12.4.0 | MIT | https://unpkg.com/mermaid@12.4.0/dist/ (same paths) |
+| `shiki` → `shiki/core.js`           | 4.8.2    | MIT       | `@shikijs/core@4.8.2` bundled with esbuild (see below)           |
+| `shiki/engine` → `shiki/engine-javascript.js` | 4.8.2 | MIT | `@shikijs/engine-javascript@4.8.2` bundled with esbuild (see below) |
+| `shiki/langs/*.mjs` (398 files)     | 4.8.2    | MIT       | https://unpkg.com/@shikijs/langs@4.8.2/dist/<name>.mjs             |
+| `shiki/themes/*.mjs` (2 files)      | 4.8.2    | MIT       | https://unpkg.com/@shikijs/themes@4.8.2/dist/<name>.mjs            |
+| `mermaid/mermaid.esm.min.mjs` + `mermaid/chunks/mermaid.esm.min/*.mjs` (109 files) | 12.4.1 | MIT | https://unpkg.com/mermaid@12.4.1/dist/ (same paths) |
 | `mathjax/tex-mml-svg.js`            | 4.1.3    | Apache-2.0| https://unpkg.com/mathjax@4.1.3/tex-mml-svg.js                     |
 | `mathjax/newcm-4.1.3/svg/dynamic/*.js` (40 files) | 4.1.3 | Apache-2.0 | https://unpkg.com/@mathjax/mathjax-newcm-font@4.1.3/svg/dynamic/<name>.js |
 | `mathjax/tex-ext-4.1.3/*.js` (7 files: color, boldsymbol, cancel, braket, mathtools, enclose, verb) | 4.1.3 | Apache-2.0 | https://unpkg.com/mathjax@4.1.3/input/tex/extensions/<name>.js |
@@ -121,21 +121,28 @@ search) behind `core/fuzzy.js`, which is the only file that imports it.
 
 **Shiki** is split the way it is on purpose. `core.js` and
 `engine-javascript.js` are single bundles because their own dependency trees are
-a dozen packages deep and none of it is shared with anything else. The engine is
-esm.sh's bundle; `core.js` is built from the npm package with
-`esbuild --bundle --format=esm --minify --target=es2022 --platform=browser`,
-because from 4.6 esm.sh inlines a Node `process` shim that added 21 KB a browser
-never runs. The grammars
+a dozen packages deep and none of it is shared with anything else. Both are
+built from the npm packages, installed with `npm install --ignore-scripts` so
+the registry's integrity hashes are checked, with
+`esbuild --bundle --format=esm --minify --target=es2022 --platform=browser`
+and an entry file that is only `export * from '@shikijs/core'` (or
+`'@shikijs/engine-javascript'`). `core.js` moved to this in 4.6 because esm.sh
+started to inline a Node `process` shim that added 21 KB a browser never runs;
+the engine followed in 4.8 so that no vendored file is a third party's
+transform. On 4.8.2 the local engine build and esm.sh's were the same size
+(69.7 KB) - the growth from 58.9 KB is upstream's. The grammars
 and themes are the original files, untransformed, because they are plain data
 that the highlighter is handed at runtime — one file per language, fetched the
 first time a block in that language appears. The JavaScript regex engine is used
 rather than the Oniguruma one so there is no `.wasm` to serve.
 
-`langs/` is the *entire* `@shikijs/langs` distribution: 260 grammars, 100 files
+`langs/` is the *entire* `@shikijs/langs` distribution: 288 grammars, 110 files
 that are nothing but an alias (`bash.mjs` re-exports `shellscript.mjs`), and
 `index.mjs` left out because it imports all of them at once. Two hundred and
-thirty-nine are offered to an author through `assets/js/core/languages.js`; the
-remaining twenty-one exist only because something else imports them — a Vue file
+fifty-seven are offered to an author through `assets/js/core/languages.js` (the
+`SHIKI` table there follows `bundledLanguagesInfo` of the `shiki` package of
+the same version); the remaining thirty-one exist only because something else
+imports them — a Vue file
 needs `vue-directives`, a C++ file needs `cpp-macro` — and every grammar states
 those dependencies as ordinary relative imports, which is the reason to vendor
 the set whole rather than pick from it. Nothing is fetched that a page does not
@@ -155,7 +162,12 @@ guessed - the numbers move with every release.
 
 The chunk names carry a content hash (`flowDiagram-KMDKLPNL.mjs`), so the
 year-long immutable caching on this directory stays true without a version stamp
-on each of them; only the entry is stamped. Every import inside the build is
+on each of them; only the entry is stamped. **Mermaid 13 breaks that**: 123 of
+its 266 chunks have stable names (`diagram-flowchart.mjs`) that import hashed
+ones, so a 13.x copy has to live in a versioned folder
+(`mermaid-13.0.0/`), as MathJax's does. 13.0.0 (2026-12-16) is not vendored
+yet; `.claude/skills/mermaid-12/references/mermaid-13-assessment.md` has why
+and the recipe. Every import inside the build is
 relative - there is no bare specifier for the import map to answer and nothing
 reaches a CDN. Both the preview and BookStackDev pin `layout: 'dagre'` and
 `look: 'classic'`, the 11.x defaults, so 12 draws a published diagram the way it
@@ -205,7 +217,7 @@ and no flash of unstyled icons.
 
 ## Weight
 
-About 30 MB on disk, in 653 files — most of it the two grammar directories,
+About 31 MB on disk, in 693 files — most of it the two grammar directories,
 Mermaid's chunks and MathJax's glyph ranges.
 Almost none of it is on the critical path, because everything added for the
 editor and the preview is behind a lazy import, and both grammar sets are

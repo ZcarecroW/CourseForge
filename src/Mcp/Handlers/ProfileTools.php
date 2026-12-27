@@ -153,7 +153,7 @@ final class ProfileTools
                     'model' => Schema::string(
                         'The model that writes the pages - where the budget goes. Add ":batch" to route a whole '
                         . 'course through the provider\'s queue at about half price.',
-                        'claude-opus-5'
+                        'claude-opus-5-6'
                     ),
                     'structure_model' => Schema::string(
                         'The model that designs the outline. One call per course, so it can be the expensive one. '
@@ -403,7 +403,7 @@ final class ProfileTools
                     'model' => Schema::string(
                         'The model id, as list_models reports it. Add ":batch" to route this slot through the '
                         . 'provider\'s queue.',
-                        'claude-opus-5'
+                        'claude-opus-5-6'
                     ),
                     'ai_id' => Schema::string(
                         'The AI account this slot runs through. Omit to leave it where it points, or when the '

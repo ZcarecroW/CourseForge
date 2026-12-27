@@ -1,6 +1,6 @@
 ---
 name: marked-18
-description: marked (the Markdown parser) as CourseForge runs it on 2026-11-30 - marked 18.3.0 (released 2026-11-24, npm `latest`), vendored as the minified ESM build `assets/vendor/marked.esm.js` and reached through the `marked` import-map entry, used only by assets/js/core/markdown.js to render the editor preview (published pages are raw Markdown that BookStack renders itself). Covers the current API (`new Marked()` instances, `.use()` with renderer overrides that receive token objects, custom block/inline extensions with start/tokenizer/renderer, hooks incl. emStrongMask/provideLexer/provideParser, walkTokens, lexer state flags), token shapes, every breaking change a mid-2025 model does not know (v16 minified ESM and no CJS, v16.2 `def` tokens, v17 list/checkbox token rework, v18 trailing blank lines trimmed from block-token `raw`), the 18.2.0 -> 18.3.0 changes with their measured effect on the preview, why DOMPurify is mandatory on marked output, the line-anchor (`data-src-line`) technique, and the exact update procedure including stripping the sourceMappingURL comment. Load it before editing assets/js/core/markdown.js, the preview components (components/MarkdownPreview.js, components/MarkdownBlock.js, core/enhance.js, core/anchors.js, core/scrollsync.js), the `marked` entry in index.html or assets/vendor/VENDOR.md, and whenever a task mentions marked, Markdown rendering, the preview, renderer/tokenizer/extension, lexer tokens, data-src-line, fenced code blocks, math `$$`/`\(` extensions, mermaid fences or task lists in the preview. Training data from before late 2026 is wrong about marked 16-18; trust this file and re-verify with the Sources URLs.
+description: marked (the Markdown parser) as CourseForge runs it on 2026-12-27 - marked 18.4.4 (released 2026-12-22, npm `latest`), vendored as the minified ESM build `assets/vendor/marked.esm.js` and reached through the `marked` import-map entry, used only by assets/js/core/markdown.js to render the editor preview (published pages are raw Markdown that BookStack renders itself). Covers the current API (`new Marked()` instances, `.use()` with renderer overrides that receive token objects, custom block/inline extensions with start/tokenizer/renderer, hooks incl. emStrongMask/provideLexer/provideParser, walkTokens, lexer state flags), token shapes, every breaking change a mid-2025 model does not know (v16 minified ESM and no CJS, v16.2 `def` tokens, v17 list/checkbox token rework, v18 trailing blank lines trimmed from block-token `raw`), the 18.2.0 -> 18.4.4 changes with their measured effect on the preview, why DOMPurify is mandatory on marked output, the line-anchor (`data-src-line`) technique, and the exact update procedure including stripping the sourceMappingURL comment. Load it before editing assets/js/core/markdown.js, the preview components (components/MarkdownPreview.js, components/MarkdownBlock.js, core/enhance.js, core/anchors.js, core/scrollsync.js), the `marked` entry in index.html or assets/vendor/VENDOR.md, and whenever a task mentions marked, Markdown rendering, the preview, renderer/tokenizer/extension, lexer tokens, data-src-line, fenced code blocks, math `$$`/`\(` extensions, mermaid fences or task lists in the preview. Training data from before late 2026 is wrong about marked 16-18; trust this file and re-verify with the Sources URLs.
 ---
 
 # marked in CourseForge - state of 2026-11-30
@@ -24,18 +24,37 @@ Long material:
 
 ## 1. Version facts
 
-| Item | Value (2026-11-30) |
+| Item | Value (2026-12-27) |
 |---|---|
-| Vendored now | **18.3.0**, published 2026-11-24 |
-| Previously vendored | 18.2.0 (2026-11-09); 18.2.1 (2026-11-16) lies between |
-| npm dist-tags | `latest` 18.3.0 |
-| File | `assets/vendor/marked.esm.js` - minified since v16; 54,651 bytes as downloaded, 54,612 after stripping the map comment (16.5 KB gzip -9) |
-| Source | https://unpkg.com/marked@18.3.0/lib/marked.esm.js |
+| Vendored now | **18.4.4**, published 2026-12-22 (same code as 18.4.3; 18.4.4 only repaired the release process) |
+| Previously vendored | 18.3.0 (2026-11-24); 18.4.0 (11-30), 18.4.1 (12-08), 18.4.2 (12-15) lie between |
+| npm dist-tags | `latest` 18.4.4 |
+| File | `assets/vendor/marked.esm.js` - minified since v16; 66,294 bytes after stripping the map comment (21.2 KB gzip -9) - 21 % larger than 18.3.0 |
+| Source | https://unpkg.com/marked@18.4.4/lib/marked.esm.js (2026-12-27: taken from the npm tarball via `npm install --ignore-scripts`, same file) |
 | Imports inside the file | **none** - no bare specifiers, no dynamic `import()` |
 | `//# sourceMappingURL=marked.esm.js.map` | **present as the last line** - must be stripped (VENDOR.md) |
 | Exports (18) | `Hooks Lexer Marked Parser Renderer TextRenderer Tokenizer defaults getDefaults lexer marked options parse parseInline parser setOptions use walkTokens` (identical in 18.2.0 and 18.3.0) |
 | Runtime support | README: browsers "Baseline Widely Available"; `engines.node` `>= 20` |
 | package.json | `exports["."]` → `./lib/marked.esm.js`; `browser` → `./lib/marked.umd.js` |
+
+### 18.3.0 -> 18.4.4 (checked 2026-12-27)
+
+- No API change: the 18 exports are identical; 18.4.0's only feature is typing
+  (renderer and parser return types are generic).
+- Only fixes, all toward CommonMark/GFM: lazy list continuation, emphasis
+  flanking, setext headings, HTML blocks (type 7, `<script>`/`<pre>` ends),
+  GFM tables end before an ordered list, **tabs allowed in GFM delimiter rows**
+  (18.4.3), Unicode whitespace kept in table cells and link destinations.
+- Hardening: `use()` ignores `undefined` methods (18.4.0) and **rejects
+  `Object.prototype` names** (`constructor`, `__proto__` ...) as renderer,
+  tokenizer or hook keys (18.4.2); several quadratic parse times fixed (18.4.3) -
+  relevant because AI-written Markdown is untrusted input.
+- Measured with `scripts/compare-builds.mjs` on 46 documents (docs/pages,
+  README, docs.md, every project SKILL.md) and the script's 13 built-in samples: **identical preview HTML**. The only
+  difference is the script's built-in `blockquoteTab` case: a tab after `>`
+  is no longer kept as two spaces of paragraph text.
+- `scripts/compare-builds.mjs` now maps the app's `@/` import prefix
+  (`core/markdown.js` imports `@/core/tables.js` since 5.5.2).
 
 ## 2. If your training data is older than late 2026, these are wrong
 

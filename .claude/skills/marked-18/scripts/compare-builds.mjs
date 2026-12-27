@@ -23,7 +23,11 @@ const source = readFileSync(projectFile, 'utf8');
 async function load(markedPath, tag) {
   const code = source
     .replace("from 'marked'", `from '${pathToFileURL(resolve(markedPath)).href}'`)
-    .replace("from 'dompurify'", `from '${pathToFileURL(stub).href}'`);
+    .replace("from 'dompurify'", `from '${pathToFileURL(stub).href}'`)
+    // The app's own modules use the `@/` import-map prefix (assets/js/), e.g.
+    // `@/core/tables.js` since 5.5.2; point them at the real files.
+    .replace(/from '@\/([^']+)'/g, (_, path) =>
+      `from '${pathToFileURL(resolve(projectFile, '../..', path)).href}'`);
   const file = resolve(scratch, `markdown-${tag}.mjs`);
   writeFileSync(file, code);
   return import(pathToFileURL(file).href);

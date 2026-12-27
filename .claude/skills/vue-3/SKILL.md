@@ -1,6 +1,6 @@
 ---
 name: vue-3
-description: Vue 3 as CourseForge runs it on 2026-11-30 - vue 3.5.46 (released 2026-11-20, npm `latest`), the full ESM browser build with the runtime template compiler (`assets/vendor/vue.esm-browser.prod.js`), loaded through the import map in index.html with no build step and no SFCs. Covers the Composition API inside plain option objects with `setup()` and string `template:` (props, emits, refs, computed, watch with `once`/numeric `deep`/pause-resume, onWatcherCleanup, useTemplateRef, useId, useModel, deferred Teleport, KeepAlive, defineAsyncComponent), what does NOT exist without a compiler (defineProps/defineModel macros, reactive props destructure, `<script setup>`), the 3.5.x fixes from 3.5.13 to 3.5.46, the state of Vue 3.6 / Vapor Mode (still release candidate, SFC-only, irrelevant here), security rules (v-html only after DOMPurify, never interpolate data into a template string, CSP needs unsafe-eval), and the exact procedure to update the vendored file. Load it before editing any file under assets/js/ that imports from 'vue' (App.js, main.js, components/*.js, views/**/*.js, core/store.js, core/fuzzy.js, core/theme.js, core/toast.js, core/tour.js, core/enhance.js, core/codeview.js, core/scrollsync.js), before touching the `vue` line of the import map in index.html or assets/vendor/VENDOR.md, and whenever a task mentions Vue, vue.esm-browser, setup(), ref/reactive/computed/watch, template strings, v-html, v-model, keep-alive, defineAsyncComponent, useTemplateRef, useId, Teleport, Vapor Mode, alien-signals or Vue 3.6. Training data from before late 2026 does not know 3.5.18-3.5.46 or the 3.6 RC; trust this file and re-verify with the Sources URLs.
+description: Vue 3 as CourseForge runs it on 2026-12-27 - vue 3.5.48 (released 2026-12-18, npm `latest`), the full ESM browser build with the runtime template compiler (`assets/vendor/vue.esm-browser.prod.js`), loaded through the import map in index.html with no build step and no SFCs. Covers the Composition API inside plain option objects with `setup()` and string `template:` (props, emits, refs, computed, watch with `once`/numeric `deep`/pause-resume, onWatcherCleanup, useTemplateRef, useId, useModel, deferred Teleport, KeepAlive, defineAsyncComponent), what does NOT exist without a compiler (defineProps/defineModel macros, reactive props destructure, `<script setup>`), the 3.5.x fixes from 3.5.13 to 3.5.48, the state of Vue 3.6 / Vapor Mode (still release candidate, SFC-only, irrelevant here), security rules (v-html only after DOMPurify, never interpolate data into a template string, CSP needs unsafe-eval), and the exact procedure to update the vendored file. Load it before editing any file under assets/js/ that imports from 'vue' (App.js, main.js, components/*.js, views/**/*.js, core/store.js, core/fuzzy.js, core/theme.js, core/toast.js, core/tour.js, core/enhance.js, core/codeview.js, core/scrollsync.js), before touching the `vue` line of the import map in index.html or assets/vendor/VENDOR.md, and whenever a task mentions Vue, vue.esm-browser, setup(), ref/reactive/computed/watch, template strings, v-html, v-model, keep-alive, defineAsyncComponent, useTemplateRef, useId, Teleport, Vapor Mode, alien-signals or Vue 3.6. Training data from before late 2026 does not know 3.5.18-3.5.46 or the 3.6 RC; trust this file and re-verify with the Sources URLs.
 ---
 
 # Vue 3 in CourseForge - state of 2026-11-30
@@ -23,17 +23,18 @@ Long material:
 
 ## 1. Version facts
 
-| Item | Value (2026-11-30) |
+| Item | Value (2026-12-27) |
 |---|---|
-| Vendored now | **3.5.46**, published to npm 2026-11-20 |
-| Previously vendored | 3.5.45 (2026-11-05) |
-| npm dist-tags | `latest` 3.5.46 · `rc` 3.6.0-rc.17 (2026-11-27) · `beta` 3.6.0-beta.17 · `alpha` 3.6.0-alpha.7 · `legacy` 2.7.16 |
+| Vendored now | **3.5.48**, published to npm 2026-12-18 |
+| Previously vendored | 3.5.46 (2026-11-20); 3.5.47 (2026-12-03) lies between |
+| npm dist-tags | `latest` 3.5.48 · `rc` 3.6.0-rc.21 (2026-12-25; 3.6 is still not stable) · `beta` 3.6.0-beta.17 · `alpha` 3.6.0-alpha.7 · `legacy` 2.7.16 |
 | 3.5.0 | 2024-09-03 (blog post "Tengen Toppa Gurren Lagann", 2024-09-01) |
 | Last 3.5 release a mid-2025 model knows | ~3.5.16/3.5.17 (2025-05-29 / 2025-06-18) |
-| File | `assets/vendor/vue.esm-browser.prod.js`, 178,899 bytes (64.8 KB gzip -9) |
-| Source | https://unpkg.com/vue@3.5.46/dist/vue.esm-browser.prod.js |
+| File | `assets/vendor/vue.esm-browser.prod.js`, 179,287 bytes (65.1 KB gzip -9) |
+| Source | https://unpkg.com/vue@3.5.48/dist/vue.esm-browser.prod.js |
 | Imports inside the file | **none** (self-contained; no bare specifiers) |
-| `//# sourceMappingURL=` | **absent** in 3.5.45 and 3.5.46 (nothing to strip) |
+| `//# sourceMappingURL=` | **absent** in 3.5.45 to 3.5.48 (nothing to strip) |
+| 3.5.47/3.5.48 for a browser build | fixes only; worth knowing: 3.5.48 stops destructuring directive tuples in the runtime because of a **Safari JIT bug** (vuejs/core#16666), v-pre keeps the colon of a directive argument, `watch` with numeric `deep` applies it to every source, once-watchers can no longer re-enter, `.left`/`.right` work on dynamic event names |
 | Uses `Function(...)` | yes - the runtime template compiler (`Function("Vue", code)`) |
 
 ## 2. If your training data is older than late 2026, these are wrong

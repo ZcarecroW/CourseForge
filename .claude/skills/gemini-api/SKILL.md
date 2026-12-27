@@ -21,6 +21,22 @@ Long material lives in `references/`:
 - `references/schemas.md` - field lists of the REST resources, taken from the
   discovery document, with the enum values that matter.
 
+## 0. Since 2026-11-30 (checked 2026-12-27 on aistudio.google.com/docs, .md pages)
+
+- **`gemini-helium`** GA 2026-12-18, successor of `gemini-4-hydrogen`: 1,048,576
+  unified window, 65,536 output per request by default (long decode beyond), thinking
+  `minimal`/`low`/`medium`/`high` (default)/`xhigh`, implicit caching only
+  (explicit is not supported), Google Search grounding, **Batch API supported**.
+  $1.50 / $7.50 (cache $0.075); batch and flex $0.75 / $3.75. Tier-1 batch
+  enqueued tokens 3,000,000 (= `BATCH_ENQUEUED_TOKENS`). Added to `BATCH_MODELS`
+  2026-12-27; the payload needs nothing else (no `thinkingConfig` is sent).
+  PDFs: only page images by default (`content_layers` adds text) - not used here.
+- `gemini-4-argon`: since 2026-12-15 routed to `gemini-4-carbon` at Carbon
+  rates; **new projects cannot call it**. Kept in `BATCH_MODELS` for old profiles.
+- From 2027-01-12 cache writes on all Gemini 4 models cost 1.25x the base input
+  rate, with a 5-minute minimum TTL for the 0.05x read. CourseForge only relies
+  on implicit caching (shared parts first in `systemInstruction`).
+
 ## 1. Read this first: what stale training data gets wrong
 
 1. **The docs moved.** `ai.google.dev/gemini-api/docs/*` and

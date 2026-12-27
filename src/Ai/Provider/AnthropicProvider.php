@@ -111,7 +111,7 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
      * pick a model, so cannot save an account, so can never be told what is
      * wrong with it.
      */
-    private const SEED = ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'];
+    private const SEED = ['claude-haiku-5-5', 'claude-opus-5-6', 'claude-sonnet-5-6'];
 
     /** Whether the last models() call actually spoke to the endpoint. */
     private bool $reachedEndpoint = true;
@@ -750,8 +750,8 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
      * own; the next breakpoint still covers it, because the cache is a prefix.
      *
      * `output_config.effort` is not sent, so every model runs at its own
-     * default (medium on Claude Opus 5.5 and Haiku 5.5, high on Sonnet 5.5 and
-     * Fable 5.2, as of November 2026). If a profile ever sets it, it has to
+     * default (medium on Claude Opus 5.6, Sonnet 5.6 and Haiku 5.5, high on
+     * Fable 5.2, as of December 2026). If a profile ever sets it, it has to
      * hold still across a run: the value is rendered into the prompt, so it is
      * a change between requests that costs the cache, not the field itself -
      * sending a model's default is the same as leaving it out.

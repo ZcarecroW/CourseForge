@@ -1,6 +1,6 @@
 ---
 name: dompurify-3
-description: DOMPurify (the HTML sanitiser) as CourseForge runs it on 2026-11-30 - DOMPurify 3.5.0 (released 2026-11-22, npm `latest`; "there will be no further 3.4.x release"), vendored as `assets/vendor/purify.es.mjs` behind the `dompurify` import-map entry, and mandatory for every piece of AI- or user-written HTML that reaches the DOM (the Markdown preview via v-html, Shiki-highlighted code, Mermaid SVG). Covers the API (sanitize, config options, hooks, removeHook(name, fn), isValidAttribute), the project's three policies (PROSE_POLICY in core/markdown.js, the Shiki call in core/highlight.js, the SVG/foreignObject profile in core/diagrams.js) and the global link hook, the deliberate MathJax exception in core/math.js, every release and security advisory from 3.2.4 to 3.5.0 (3.3 function-form ADD_TAGS/ADD_ATTR, 3.4.0 FORBID beats ADD, the 3.4.4 selectedcontent CVE, IN_PLACE and SAFE_FOR_TEMPLATES hardening, 3.4.18 USE_PROFILES warning, 3.5.0 behaviour changes), verified old-vs-new output for the project's policies, pitfalls, and the exact update procedure incl. stripping sourceMappingURL. Load it before editing assets/js/core/markdown.js, core/highlight.js, core/diagrams.js, core/math.js, core/enhance.js, any component with v-html (components/MarkdownPreview.js, components/MarkdownBlock.js, components/AppIcon.js), the `dompurify` entry in index.html or assets/vendor/VENDOR.md, and whenever a task mentions DOMPurify, purify, sanitize/sanitise, XSS, v-html, innerHTML, FORBID_TAGS, ADD_TAGS, HTML_INTEGRATION_POINTS, USE_PROFILES, hooks or the preview's security. Training data from before late 2026 misses 3.2.5-3.5.0 and roughly thirty advisories; trust this file and re-verify with the Sources URLs.
+description: DOMPurify (the HTML sanitiser) as CourseForge runs it on 2026-12-27 - DOMPurify 3.5.2 (released 2026-12-20, npm `latest`, the security floor; "there will be no further 3.4.x release"), vendored as `assets/vendor/purify.es.mjs` behind the `dompurify` import-map entry, and mandatory for every piece of AI- or user-written HTML that reaches the DOM (the Markdown preview via v-html, Shiki-highlighted code, Mermaid SVG). Covers the API (sanitize, config options, hooks, removeHook(name, fn), isValidAttribute), the project's three policies (PROSE_POLICY in core/markdown.js, the Shiki call in core/highlight.js, the SVG/foreignObject profile in core/diagrams.js) and the global link hook, the deliberate MathJax exception in core/math.js, every release and security advisory from 3.2.4 to 3.5.2 (3.3 function-form ADD_TAGS/ADD_ATTR, 3.4.0 FORBID beats ADD, the 3.4.4 selectedcontent CVE, IN_PLACE and SAFE_FOR_TEMPLATES hardening, 3.4.18 USE_PROFILES warning, 3.5.0-3.5.2 behaviour changes), verified old-vs-new output for the project's policies, pitfalls, and the exact update procedure incl. stripping sourceMappingURL. Load it before editing assets/js/core/markdown.js, core/highlight.js, core/diagrams.js, core/math.js, core/enhance.js, any component with v-html (components/MarkdownPreview.js, components/MarkdownBlock.js, components/AppIcon.js), the `dompurify` entry in index.html or assets/vendor/VENDOR.md, and whenever a task mentions DOMPurify, purify, sanitize/sanitise, XSS, v-html, innerHTML, FORBID_TAGS, ADD_TAGS, HTML_INTEGRATION_POINTS, USE_PROFILES, hooks or the preview's security. Training data from before late 2026 misses 3.2.5-3.5.0 and roughly thirty advisories; trust this file and re-verify with the Sources URLs.
 ---
 
 # DOMPurify in CourseForge - state of 2026-11-30
@@ -25,19 +25,36 @@ Long material:
 
 ## 1. Version facts
 
-| Item | Value (2026-11-30) |
+| Item | Value (2026-12-27) |
 |---|---|
-| Vendored now | **3.5.0**, published 2026-11-22 |
-| Previously vendored | 3.4.17 (2026-10-12); 3.4.18 (2026-11-14) lies between |
-| npm dist-tags | `latest` 3.5.0 |
-| File | `assets/vendor/purify.es.mjs` (readable, not minified): 87,229 bytes as downloaded, 87,191 after stripping the map comment (22.8 KB gzip -9) |
-| Source | https://unpkg.com/dompurify@3.5.0/dist/purify.es.mjs |
+| Vendored now | **3.5.2**, published 2026-12-20 - **minimum** (3.5.2 fixes a `SAFE_FOR_TEMPLATES` bypass through table content) |
+| Previously vendored | 3.5.0 (2026-11-22); 3.5.1 lies between |
+| npm dist-tags | `latest` 3.5.2 |
+| File | `assets/vendor/purify.es.mjs` (readable, not minified): 94,655 bytes after stripping the map comment (25.0 KB gzip -9) |
+| Source | https://unpkg.com/dompurify@3.5.2/dist/purify.es.mjs (2026-12-27: taken from the npm tarball, same file) |
 | package.json | `exports["."].import` → `./dist/purify.es.mjs`; `module` the same; `browser` → `./dist/purify.js` (UMD) |
 | Imports inside the file | **none** - no bare specifiers |
 | `//# sourceMappingURL=purify.es.mjs.map` | **present as the last line** - must be stripped (VENDOR.md) |
 | Licence | MPL-2.0 OR Apache-2.0 |
 | Public API (unchanged 3.4.17 → 3.5.0) | `sanitize`, `setConfig`, `clearConfig`, `isValidAttribute`, `addHook`, `removeHook`, `removeHooks`, `removeAllHooks`, `isSupported`, `removed`, `version` |
 | Hooks | `beforeSanitizeElements`, `uponSanitizeElement`, `afterSanitizeElements`, `beforeSanitizeAttributes`, `uponSanitizeAttribute`, `afterSanitizeAttributes`, `beforeSanitizeShadowDOM`, `uponSanitizeShadowNode`, `afterSanitizeShadowDOM` |
+
+### 3.5.0 -> 3.5.2 (checked 2026-12-27)
+
+- 3.5.1: `body`/`html` DOM node input with a forbidden root returns the
+  sanitised content instead of throwing; a non-HTML-namespace `BODY`/`HTML`
+  node is removed, not used as walk root; `RETURN_DOM`/`RETURN_DOM_FRAGMENT`
+  are typed `| null`; `IN_PLACE` hardened for `<selectedcontent>`.
+- 3.5.2: the `SAFE_FOR_TEMPLATES` bypass fix (no policy here sets that option,
+  so CourseForge was not exposed); `FORCE_BODY` fixes; nested
+  shadow roots sanitised once each; a clobbered `document.currentScript` can
+  no longer pick the Trusted Types policy name. **Behaviour change:** an
+  `ADD_TAGS`/`ADD_ATTR` *function* is now called only for names not already
+  allowed - CourseForge passes arrays (`ADD_TAGS: ['foreignObject']` in
+  core/diagrams.js), so it is unaffected.
+- Measured with `scripts/compare-policies.html` in a real browser (built-in
+  browser pane, 2026-12-27): all five cases with CourseForge's three policies
+  (prose x3, Shiki output, Mermaid SVG) **SAME** between 3.5.0 and 3.5.2.
 
 ## 2. If your training data is older than late 2026, these are wrong
 

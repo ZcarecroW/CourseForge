@@ -19,7 +19,7 @@ class CompositeBlock {
         /**
         @internal Used only in list items
         */
-        this.blankFirstLine = false;
+        this.blank = false;
         this.hashProp = [[NodeProp.contextHash, hash]];
     }
     addChild(child, pos) {
@@ -265,9 +265,16 @@ const DefaultSkipMarkup = {
         bl.end = cx.lineStart + line.text.length;
         return true;
     },
-    [Type.ListItem](bl, _cx, line) {
-        if (line.next < 0 ? bl.blankFirstLine && bl.children.length == 1 : line.indent < line.baseIndent + bl.value)
-            return false;
+    [Type.ListItem](bl, cx, line) {
+        if (line.next < 0) { // Blank line
+            if (bl.blank)
+                return false; // Can't continue an empty list item with a blank line
+        }
+        else {
+            if (line.indent < line.baseIndent + bl.value)
+                return false;
+            bl.blank = false;
+        }
         line.moveBaseColumn(line.baseIndent + bl.value);
         return true;
     },
@@ -523,7 +530,7 @@ const DefaultBlockParsers = {
         cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
         cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
         line.moveBaseColumn(newBase);
-        cx.block.blankFirstLine = newBase >= line.text.length;
+        cx.block.blank = line.basePos == line.text.length;
         return null;
     },
     OrderedList(cx, line) {
@@ -536,7 +543,7 @@ const DefaultBlockParsers = {
         cx.startContext(Type.ListItem, line.basePos, newBase - line.baseIndent);
         cx.addNode(Type.ListMark, cx.lineStart + line.pos, cx.lineStart + line.pos + size);
         line.moveBaseColumn(newBase);
-        cx.block.blankFirstLine = newBase == line.text.length;
+        cx.block.blank = line.basePos == line.text.length;
         return null;
     },
     ATXHeading(cx, line) {
@@ -1573,7 +1580,7 @@ function parseURL(text, start, offset) {
                 return elt(Type.URL, start + offset, pos + 1 + offset);
             if (ch == 60 && !esc || ch == 10 /* '<\n' */)
                 return false;
-            esc = ch == 92; /* '\\' */
+            esc = !esc && ch == 92; /* '\\' */
         }
         return null;
     }
@@ -2152,7 +2159,7 @@ function hasPipe(str, start) {
     }
     return false;
 }
-const delimiterLine = /^[>\s]*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/;
+const delimiterLine = /^(?:\s*>)*(?:\s*\|)?(\s*:?-+:?\s*\|)+(\s*:?-+:?\s*)?$/;
 class TableParser {
     constructor() {
         // Null means we haven't seen the second line yet, false means this

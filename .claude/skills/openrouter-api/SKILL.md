@@ -20,6 +20,16 @@ Long material lives in `references/`:
 | `references/requests-and-responses.md` | Chat Completions request and response JSON, error envelopes and the typed `error_type` table, caching examples per vendor, web search (plugin and server tool), reasoning, usage objects |
 | `references/models-and-account.md` | `/api/v1/models` fields and query parameters, catalogue vs routing variants, a snapshot of the live catalogue, `/api/v1/key`, `/api/v1/credits`, `/api/v1/generation` |
 
+## Since 2026-11-30 (checked 2026-12-27 against /api/v1/models)
+
+The catalogue carries the December models with their `:batch` twins:
+`anthropic/claude-opus-5.6`, `anthropic/claude-sonnet-5.6` (2026-12-21),
+`google/gemini-helium` (12-18), `openai/gpt-6.3-astra` (12-11). Every field
+`OpenRouterProvider` reads (`context_length`, `top_provider.max_completion_tokens`,
+`pricing.prompt`/`completion`, `expiration_date`) is still present; entries now
+also carry `canonical_slug` with a date (`anthropic/claude-opus-5.6-20261221`),
+`knowledge_cutoff`, `endpoints` and `benchmarks` - not used. No code change.
+
 ## What changed (what stale training data gets wrong)
 
 | Topic | Old belief | Fact on 2026-11-30 |

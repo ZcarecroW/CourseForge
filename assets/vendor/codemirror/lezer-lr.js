@@ -131,12 +131,12 @@ class Stack {
         if (depth == 0) {
             if (type < parser.minRepeatTerm && this.reducePos < this.pos)
                 this.reducePos = this.pos;
+            this.reduceContext(type, this.reducePos);
             this.pushState(parser.getGoto(this.state, type, true), this.reducePos);
             // Zero-depth reductions are a special case—they add stuff to
             // the stack without popping anything off.
             if (type < parser.minRepeatTerm)
                 this.storeNode(type, this.reducePos, this.reducePos, lookaheadRecord ? 8 : 4, true);
-            this.reduceContext(type, this.reducePos);
             return;
         }
         // Find the base index into `this.stack`, content after which will
@@ -244,8 +244,8 @@ class Stack {
             // Skipped or zero-length non-tree tokens don't move reducePos
             if (!skipped && (end > start || type <= parser.maxNode))
                 this.reducePos = end;
-            this.pushState(nextState, skipped ? start : Math.min(start, this.reducePos));
             this.shiftContext(type, start);
+            this.pushState(nextState, skipped ? start : Math.min(start, this.reducePos));
             if (type <= parser.maxNode)
                 this.buffer.push(type, start, end, 4);
         }
@@ -1882,8 +1882,9 @@ class LRParser extends Parser {
         if (dialect)
             for (let part of dialect.split(" ")) {
                 let id = values.indexOf(part);
-                if (id >= 0)
-                    flags[id] = true;
+                if (id < 0)
+                    throw new Error(`Undefined dialect ${part} specified`);
+                flags[id] = true;
             }
         let disabled = null;
         for (let i = 0; i < values.length; i++)

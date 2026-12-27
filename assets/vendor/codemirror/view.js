@@ -2021,9 +2021,16 @@ class DocTile extends CompositeTile {
     }
 }
 class BlockWrapperTile extends CompositeTile {
-    constructor(dom, wrapper) {
+    constructor(dom, wrapper, partialTop) {
         super(dom);
         this.wrapper = wrapper;
+        this._attrs = partialTop ? combineAttrs(this.wrapper.attributes, { class: "cm-wrapper-partial-top" }) : this.wrapper.attributes;
+        this.flags |= 4 /* TileFlag.AttrsDirty */;
+    }
+    // Called by the builder when a block gap covers the end of the
+    // wrapper
+    setPartialBottom() {
+        this._attrs = combineAttrs(this._attrs, { class: "cm-wrapper-partial-bottom" });
     }
     isBlock() { return true; }
     covers(side) {
@@ -2031,12 +2038,9 @@ class BlockWrapperTile extends CompositeTile {
             return false;
         return side < 0 ? this.children[0].covers(-1) : this.lastChild.covers(1);
     }
-    get domAttrs() { return this.wrapper.attributes; }
-    static of(wrapper, dom) {
-        let tile = new BlockWrapperTile(dom || document.createElement(wrapper.tagName), wrapper);
-        if (!dom)
-            tile.flags |= 4 /* TileFlag.AttrsDirty */;
-        return tile;
+    get domAttrs() { return this._attrs; }
+    static of(wrapper, partialTop, dom) {
+        return new BlockWrapperTile(dom || document.createElement(wrapper.tagName), wrapper, partialTop);
     }
 }
 class LineTile extends CompositeTile {
@@ -2335,13 +2339,20 @@ class TilePointer {
     get root() { return (this.parents.length ? this.parents[0].tile : this.tile); }
 }
 
-// Used to track open block wrappers
-class OpenWrapper {
+// Used to track block wrapper active at a given output position
+class ActiveWrapper {
     constructor(from, to, wrapper, rank) {
         this.from = from;
         this.to = to;
         this.wrapper = wrapper;
         this.rank = rank;
+    }
+}
+// Represents an actual, instantiated block wrapper tile
+class OpenWrapper {
+    constructor(tile, to) {
+        this.tile = tile;
+        this.to = to;
     }
 }
 // This class builds up a new document tile using input from either
@@ -2366,8 +2377,10 @@ class TileBuilder {
         this.lastBlock = null;
         this.afterWidget = null;
         this.pos = 0;
-        this.wrappers = [];
+        this.activeWrappers = [];
         this.wrapperPos = 0;
+        this.openWrappers = [];
+        this.lastGapEnd = 0;
     }
     addText(text, marks, openStart, tile) {
         var _a;
@@ -2442,7 +2455,15 @@ class TileBuilder {
         this.afterWidget = null;
     }
     addBlockWidget(widget) {
-        this.getBlockPos().append(widget);
+        if (widget.widget instanceof BlockGapWidget) {
+            while (this.openWrappers.length)
+                this.openWrappers.pop().tile.setPartialBottom();
+            this.root.append(widget);
+            this.lastGapEnd = this.pos;
+        }
+        else {
+            this.getBlockPos().append(widget);
+        }
         this.pos += widget.length;
         this.lastBlock = widget;
         this.endLine();
@@ -2507,40 +2528,49 @@ class TileBuilder {
             this.curLine = this.afterWidget = null;
         }
     }
-    updateBlockWrappers() {
+    updateActiveWrappers() {
+        let active = this.activeWrappers;
         if (this.wrapperPos > this.pos + 10000 /* C.WrapperReset */) {
             this.blockWrappers.goto(this.pos);
-            this.wrappers.length = 0;
+            active.length = 0;
         }
-        for (let i = this.wrappers.length - 1; i >= 0; i--)
-            if (this.wrappers[i].to < this.pos)
-                this.wrappers.splice(i, 1);
+        for (let i = active.length - 1; i >= 0; i--)
+            if (active[i].to < this.pos)
+                active.splice(i, 1);
         for (let cur = this.blockWrappers; cur.value && cur.from <= this.pos; cur.next())
             if (cur.to >= this.pos) {
                 let rank = (cur.rank * 102) + cur.value.rank;
-                let wrap = new OpenWrapper(cur.from, cur.to, cur.value, rank), i = this.wrappers.length;
-                while (i > 0 && (this.wrappers[i - 1].rank - wrap.rank || this.wrappers[i - 1].to - wrap.to) < 0)
+                let wrap = new ActiveWrapper(cur.from, cur.to, cur.value, rank), i = active.length;
+                while (i > 0 && (active[i - 1].rank - wrap.rank || active[i - 1].to - wrap.to) < 0)
                     i--;
-                this.wrappers.splice(i, 0, wrap);
+                active.splice(i, 0, wrap);
             }
         this.wrapperPos = this.pos;
     }
-    getBlockPos() {
-        var _a;
-        this.updateBlockWrappers();
-        let parent = this.root;
-        for (let wrap of this.wrappers) {
-            let last = parent.lastChild;
-            if (wrap.from < this.pos && last instanceof BlockWrapperTile && last.wrapper.eq(wrap.wrapper)) {
-                parent = last;
+    updateOpenWrappers() {
+        while (this.openWrappers.length > this.activeWrappers.length)
+            this.openWrappers.pop();
+        let base = this.root;
+        for (let i = 0, matching = true; i < this.activeWrappers.length; i++) {
+            let active = this.activeWrappers[i], open = matching && i < this.openWrappers.length ? this.openWrappers[i] : null;
+            if (open && open.to >= this.pos && open.tile.wrapper.eq(active.wrapper)) {
+                // Already there
+                base = this.openWrappers[i].tile;
             }
             else {
-                let tile = BlockWrapperTile.of(wrap.wrapper, (_a = this.cache.find(BlockWrapperTile, t => t.wrapper.eq(wrap.wrapper))) === null || _a === void 0 ? void 0 : _a.dom);
-                parent.append(tile);
-                parent = tile;
+                let cached = this.cache.find(BlockWrapperTile, t => t.wrapper.eq(active.wrapper));
+                let tile = BlockWrapperTile.of(active.wrapper, active.from < this.lastGapEnd, cached === null || cached === void 0 ? void 0 : cached.dom);
+                this.openWrappers[i] = new OpenWrapper(tile, active.to);
+                base.append(tile);
+                base = tile;
+                matching = false;
             }
         }
-        return parent;
+        return base;
+    }
+    getBlockPos() {
+        this.updateActiveWrappers();
+        return this.updateOpenWrappers();
     }
     blockPosCovered() {
         let last = this.lastBlock;
@@ -2984,6 +3014,26 @@ const BreakWidget = /*@__PURE__*/new class extends WidgetType {
     get isHidden() { return true; }
     get editable() { return true; }
 };
+class BlockGapWidget extends WidgetType {
+    constructor(height) {
+        super();
+        this.height = height;
+    }
+    toDOM() {
+        let elt = document.createElement("div");
+        elt.className = "cm-gap";
+        this.updateDOM(elt);
+        return elt;
+    }
+    eq(other) { return other.height == this.height; }
+    updateDOM(elt) {
+        elt.style.height = this.height + "px";
+        return true;
+    }
+    get editable() { return true; }
+    get estimatedHeight() { return this.height; }
+    ignoreEvent() { return false; }
+}
 
 class DocView {
     constructor(view) {
@@ -3121,7 +3171,7 @@ class DocView {
     }
     // Sync the DOM selection to this.state.selection
     updateSelection(mustRead = false, fromPointer = false) {
-        let { view } = this;
+        let { view } = this, main = view.state.selection.main;
         if (mustRead || !view.observer.selectionRange.focusNode)
             view.observer.readSelectionRange();
         let { dom } = this.tile;
@@ -3136,7 +3186,7 @@ class DocView {
         }
         let force = this.forceSelection;
         this.forceSelection = false;
-        let main = view.state.selection.main, anchor, head;
+        let anchor, head;
         if (main.empty) {
             head = anchor = this.inlineDOMNearPos(main.anchor, main.assoc || 1);
         }
@@ -3153,7 +3203,6 @@ class DocView {
             force = true;
         }
         let domSel = view.observer.selectionRange;
-        // If the selection is already here, or in an equivalent position, don't touch it
         if (force || !domSel.focusNode || (!isEquivalentPosition(anchor.node, anchor.offset, domSel.anchorNode, domSel.anchorOffset) ||
             !isEquivalentPosition(head.node, head.offset, domSel.focusNode, domSel.focusOffset)) && !this.suppressWidgetCursorChange(domSel, main)) {
             view.observer.ignore(() => {
@@ -3387,9 +3436,6 @@ class DocView {
         }
         return scan(tile, offset);
     }
-    // Returns an array of line heights in the given range, possibly
-    // prefixed by a negative number indicating the extra space above
-    // the line.
     measureVisibleLineHeights(viewport) {
         let result = [], { from, to } = viewport;
         let contentWidth = this.view.contentDOM.clientWidth;
@@ -3440,6 +3486,9 @@ class DocView {
         let { tile } = this.tile.resolveBlock(pos, 1);
         return getComputedStyle(tile.dom).direction == "rtl" ? Direction.RTL : Direction.LTR;
     }
+    // Returns an array of line heights in the given range, possibly
+    // prefixed by a negative number indicating the extra space above
+    // the line.
     measureTextSize() {
         let lineMeasure = this.tile.blockTiles(tile => {
             if (tile.isLine() && tile.children.length && tile.length <= 20) {
@@ -3673,26 +3722,6 @@ function touchesComposition(changes, composition) {
                 touched = true;
         });
     return touched;
-}
-class BlockGapWidget extends WidgetType {
-    constructor(height) {
-        super();
-        this.height = height;
-    }
-    toDOM() {
-        let elt = document.createElement("div");
-        elt.className = "cm-gap";
-        this.updateDOM(elt);
-        return elt;
-    }
-    eq(other) { return other.height == this.height; }
-    updateDOM(elt) {
-        elt.style.height = this.height + "px";
-        return true;
-    }
-    get editable() { return true; }
-    get estimatedHeight() { return this.height; }
-    ignoreEvent() { return false; }
 }
 
 function groupAt(state, pos, bias = 1) {
@@ -4107,6 +4136,7 @@ class DOMReader {
         this.text = "";
         this.afterBreak = true;
         this.lineSeparator = view.state.facet(EditorState.lineSeparator);
+        this.top = view.contentDOM;
     }
     append(text) {
         this.text += text;
@@ -4127,9 +4157,8 @@ class DOMReader {
                     if (tile && !tile.parent)
                         break;
                     this.findPointAtEnd(cur);
-                    if (tile ? tile.breakAfter : isBlockElement(cur) && !isEmptyToEnd(cur, end)) {
+                    if ((tile ? tile.breakAfter : isBlockElement(cur)) && !this.isAtDocEnd(cur))
                         this.lineBreak();
-                    }
                 }
                 else if (next == end) {
                     break;
@@ -4168,7 +4197,7 @@ class DOMReader {
                         cur = child;
                         continue;
                     }
-                    else if (tile ? tile.breakAfter : isBlockElement(cur) && !isEmptyToEnd(cur, end)) {
+                    else if (tile ? tile.breakAfter : isBlockElement(cur) && !this.isAtDocEnd(cur)) {
                         this.lineBreak();
                     }
                 }
@@ -4219,6 +4248,26 @@ class DOMReader {
             if (isText(node) ? point.node == node : node.contains(point.node))
                 point.pos = this.text.length + (isAtEnd(node, point.node, point.offset) ? length : 0);
     }
+    isAtDocEnd(node) {
+        let widgets;
+        scan: for (let cur = node;;) {
+            let next = cur.nextSibling;
+            while (!next) {
+                let parent = cur.parentNode;
+                if (!parent || parent == this.top)
+                    break scan;
+                cur = parent;
+                next = cur.nextSibling;
+            }
+            let tile = Tile.get(next);
+            if (!(tile === null || tile === void 0 ? void 0 : tile.isWidget()))
+                return false;
+            if (tile)
+                (widgets || (widgets = [])).push(tile);
+            cur = next;
+        }
+        return !(widgets && widgets.some(w => { var _a; return (_a = w.overrideDOMText) === null || _a === void 0 ? void 0 : _a.length; }));
+    }
 }
 function isAtEnd(parent, node, offset) {
     for (;;) {
@@ -4229,23 +4278,6 @@ function isAtEnd(parent, node, offset) {
         offset = domIndex(node) + 1;
         node = node.parentNode;
     }
-}
-function isEmptyToEnd(node, end) {
-    let widgets;
-    for (let cur = node.nextSibling; cur && node != end; cur = cur.nextSibling) {
-        let tile = Tile.get(node);
-        if (!(tile === null || tile === void 0 ? void 0 : tile.isWidget()))
-            return false;
-        if (tile)
-            (widgets || (widgets = [])).push(tile);
-    }
-    if (widgets)
-        for (let w of widgets) {
-            let override = w.overrideDOMText;
-            if (override === null || override === void 0 ? void 0 : override.length)
-                return false;
-        }
-    return true;
 }
 class DOMPoint {
     constructor(node, offset) {
@@ -4296,7 +4328,9 @@ class DOMChange {
                 (vp.from > 0 || vp.to < view.state.doc.length)) {
                 let from = Math.min(head, anchor), to = Math.max(head, anchor);
                 let offFrom = vp.from - from, offTo = vp.to - to;
-                if ((offFrom == 0 || offFrom == 1 || from == 0) && (offTo == 0 || offTo == -1 || to == view.state.doc.length)) {
+                if ((offFrom == 0 || offFrom == 1 || from == 0) &&
+                    (offTo == 0 || offTo == -1 || to == view.state.doc.length) &&
+                    !(anchor == curSel.main.anchor && !curSel.main.empty)) {
                     head = 0;
                     anchor = view.state.doc.length;
                 }
@@ -4609,7 +4643,7 @@ class InputState {
         // (after which we retroactively handle them and reset the DOM) to
         // avoid messing up the virtual keyboard state.
         this.pendingIOSKey = undefined;
-        // Set to a time stap by scroll events when touch isn't active on
+        // Set to a time stamp by scroll events when touch isn't active on
         // iOS, to work around an issue where Safari will abort the scroll
         // momentum if we set scrollTop
         this.lastIOSMomentumScroll = 0;
@@ -4655,6 +4689,10 @@ class InputState {
         // by resetting the selection.
         this.androidSelection = -1;
         this.androidSelectionNeedsFlush = false;
+        // Mechanism to work around a limitiation in iOS momentum scrolling,
+        // which will abort when we set `scrollTop`. We use a temporary
+        // transform during the scroll, and then reset it when that finishes.
+        this.contentOffset = null;
         this.handleEvent = this.handleEvent.bind(this);
         this.notifiedFocused = view.hasFocus;
         // On Safari adding an input event handler somehow prevents an
@@ -4760,6 +4798,32 @@ class InputState {
         this.pendingIOSKey = undefined;
         return dispatchKey(this.view.contentDOM, key.key, key.keyCode, key.mods);
     }
+    offsetContentBy(offset, scroller) {
+        if (this.contentOffset)
+            this.contentOffset.offset += offset;
+        else
+            this.contentOffset = { offset, scroller, timeout: 0 };
+        this.view.scrollDOM.style.setProperty("--scroll-offset", -offset + "px");
+        this.scheduleContentOffsetClear();
+    }
+    scheduleContentOffsetClear() {
+        if (this.contentOffset) {
+            this.view.win.clearTimeout(this.contentOffset.timeout);
+            this.contentOffset.timeout = this.view.win.setTimeout(() => this.clearContentOffset(), 300);
+        }
+    }
+    clearContentOffset() {
+        let offset = this.contentOffset;
+        if (offset) {
+            this.contentOffset = null;
+            this.view.win.clearTimeout(offset.timeout);
+            this.view.scrollDOM.style.removeProperty("--scroll-offset");
+            if (offset.scroller)
+                offset.scroller.scrollTop += offset.offset;
+            else
+                this.view.win.scrollBy(0, offset.offset);
+        }
+    }
     ignoreDuringComposition(event) {
         if (!/^key/.test(event.type) || event.synthetic)
             return false;
@@ -4794,13 +4858,8 @@ class InputState {
     destroy() {
         if (this.mouseSelection)
             this.mouseSelection.destroy();
-    }
-    selectionchange() {
-        if (this.androidSelection > -1)
-            this.scheduleAndroidSelectionEnd();
-    }
-    startAndroidSelection() {
-        this.scheduleAndroidSelectionEnd();
+        if (this.contentOffset)
+            this.view.win.clearTimeout(this.contentOffset.timeout);
     }
     scheduleAndroidSelectionEnd() {
         this.view.win.clearTimeout(this.androidSelection);
@@ -5075,8 +5134,11 @@ observers.scroll = view => {
     let iState = view.inputState;
     iState.lastScrollTop = view.scrollDOM.scrollTop;
     iState.lastScrollLeft = view.scrollDOM.scrollLeft;
-    if (browser.ios && !iState.touchActive)
-        iState.lastIOSMomentumScroll = Date.now();
+    if (browser.ios) {
+        if (!iState.touchActive)
+            iState.lastIOSMomentumScroll = Date.now();
+        view.inputState.scheduleContentOffsetClear();
+    }
 };
 observers.wheel = observers.mousewheel = view => {
     view.inputState.lastWheelEvent = Date.now();
@@ -5102,8 +5164,6 @@ observers.touchmove = view => {
 };
 observers.touchend = observers.touchcancel = (view, e) => {
     view.inputState.touchActive = false;
-    if (browser.chrome && browser.android && e.type == "touchcancel")
-        view.inputState.startAndroidSelection();
 };
 handlers.mousedown = (view, event) => {
     view.observer.flush();
@@ -5117,10 +5177,10 @@ handlers.mousedown = (view, event) => {
     }
     if (!style && event.button == 0)
         style = basicMouseSelection(view, event);
+    let { hasFocus } = view;
     if (style) {
-        let mustFocus = !view.hasFocus;
-        view.inputState.startMouseSelection(new MouseSelection(view, event, style, mustFocus));
-        if (mustFocus)
+        view.inputState.startMouseSelection(new MouseSelection(view, event, style, !hasFocus));
+        if (!hasFocus)
             view.observer.ignore(() => {
                 focusPreventScroll(view.contentDOM);
                 let active = view.root.activeElement;
@@ -5134,6 +5194,8 @@ handlers.mousedown = (view, event) => {
         }
     }
     else {
+        if (!hasFocus && event.button == 2 && !view.state.selection.main.empty)
+            view.focus();
         view.inputState.setSelectionOrigin("select.pointer");
     }
     return false;
@@ -5578,20 +5640,12 @@ class HeightOracle {
 // arrive at the right nodes. The `heights` array is a sequence of
 // block heights, starting from position `from`.
 class MeasuredHeights {
-    constructor(from, heights, gaps) {
+    constructor(from, heights) {
         this.from = from;
         this.heights = heights;
-        this.gaps = gaps;
         this.index = 0;
     }
     get more() { return this.index < this.heights.length; }
-    hasGap(from, to) {
-        if (this.gaps)
-            for (let g of this.gaps)
-                if (g.from < to && g.to > from)
-                    return true;
-        return false;
-    }
 }
 /**
 Record used to represent information about a block-level element
@@ -5858,13 +5912,10 @@ class HeightMapText extends HeightMapBlock {
         }
     }
     updateHeight(oracle, offset = 0, force = false, measured) {
-        let estimate = force || this.outdated;
         if (measured && measured.from <= offset && measured.more) {
             this.setMeasuredHeight(measured);
-            if (measured.hasGap(offset, offset + this.length))
-                estimate = true;
         }
-        if (estimate) {
+        else if (force || this.outdated) {
             this.spaceAbove = 0;
             this.setHeight(Math.max(this.widgetHeight, oracle.heightForLine(this.length - this.collapsed)) +
                 this.breaks * oracle.lineHeight);
@@ -6379,8 +6430,9 @@ class ViewState {
         // The vertical position (document-relative) to which to anchor the
         // scroll position. -1 means anchor to the end of the document.
         this.scrollAnchorPos = 0;
-        // The height at the anchor position. Set by the DOM update phase.
-        // -1 means no height available.
+        // The height at the anchor position, in unscaled document height
+        // units. Set by the DOM update phase. -1 means no height
+        // available.
         this.scrollAnchorHeight = -1;
         // See VP.MaxDOMHeight
         this.scaler = IdScaler;
@@ -6563,8 +6615,7 @@ class ViewState {
             clearHeightChangeFlag();
             for (let vp of this.viewports) {
                 let heights = vp.from == this.viewport.from ? lineHeights : view.docView.measureVisibleLineHeights(vp);
-                let wrapGaps = this.lineGaps.length && this.heightOracle.lineWrapping ? this.lineGaps : null;
-                this.heightMap = (refresh ? HeightMap.empty().applyChanges(this.stateDeco, Text.empty, this.heightOracle, [new ChangedRange(0, 0, 0, view.state.doc.length)]) : this.heightMap).updateHeight(oracle, 0, refresh, new MeasuredHeights(vp.from, heights, wrapGaps));
+                this.heightMap = (refresh ? HeightMap.empty().applyChanges(this.stateDeco, Text.empty, this.heightOracle, [new ChangedRange(0, 0, 0, view.state.doc.length)]) : this.heightMap).updateHeight(oracle, 0, refresh, new MeasuredHeights(vp.from, heights));
             }
             if (heightChangeFlag)
                 result |= 2 /* UpdateFlag.Height */;
@@ -6583,7 +6634,7 @@ class ViewState {
         if (this.lineGaps.length || this.viewport.to - this.viewport.from > (2000 /* LG.Margin */ << 1))
             this.updateLineGaps(this.ensureLineGaps(refresh ? [] : this.lineGaps, view));
         result |= this.computeVisibleRanges();
-        if (this.mustEnforceCursorAssoc) {
+        if (this.mustEnforceCursorAssoc && this.view.hasFocus) {
             this.mustEnforceCursorAssoc = false;
             // This is done in the read stage, because moving the selection
             // to a line end is going to trigger a layout anyway, so it
@@ -6688,7 +6739,7 @@ class ViewState {
                     if (lineStart > from)
                         to = lineStart;
                 }
-                let size = this.gapSize(line, from, to, structure);
+                let size = this.gapSize(line, from, to, structure, current);
                 let displaySize = wrapping || size < 2000000 /* VP.MaxHorizGap */ ? size : 2000000 /* VP.MaxHorizGap */;
                 gap = new LineGap(from, to, size, displaySize);
             }
@@ -6756,10 +6807,16 @@ class ViewState {
         }
         return gaps;
     }
-    gapSize(line, from, to, structure) {
+    gapSize(line, from, to, structure, current) {
         let fraction = findFraction(structure, to) - findFraction(structure, from);
         if (this.heightOracle.lineWrapping) {
-            return line.height * fraction;
+            let { height, length } = line;
+            for (let gap of current)
+                if (gap.from >= line.from && gap.to <= line.to) {
+                    height -= gap.size;
+                    length -= gap.to - gap.from;
+                }
+            return (height / length) * line.length * fraction;
         }
         else {
             return structure.total * this.heightOracle.charWidth * fraction;
@@ -7001,6 +7058,10 @@ const baseTheme$1 = /*@__PURE__*/buildTheme("." + baseThemeID, {
         position: "relative",
         zIndex: 0,
         overflowAnchor: "none",
+        "--scroll-offset": "",
+        "& > *": {
+            transform: "translateY(var(--scroll-offset))"
+        }
     },
     ".cm-content": {
         margin: 0,
@@ -7029,6 +7090,14 @@ const baseTheme$1 = /*@__PURE__*/buildTheme("." + baseThemeID, {
     ".cm-line": {
         display: "block",
         padding: "0 2px 0 6px"
+    },
+    ".cm-wrapper-partial-top": {
+        borderTopWidth: "0 !important",
+        paddingTop: "0 !important"
+    },
+    ".cm-wrapper-partial-bottom": {
+        borderBottomWidth: "0 !important",
+        paddingBottom: "0 !important"
     },
     ".cm-layer": {
         userSelect: "none", // #1708
@@ -7076,7 +7145,8 @@ const baseTheme$1 = /*@__PURE__*/buildTheme("." + baseThemeID, {
     },
     ".cm-selectionHandle": {
         backgroundColor: "currentColor",
-        width: "1.5px"
+        width: "1.5px",
+        display: "none"
     },
     ".cm-selectionHandle-start::before, .cm-selectionHandle-end::before": {
         content: '""',
@@ -7093,6 +7163,9 @@ const baseTheme$1 = /*@__PURE__*/buildTheme("." + baseThemeID, {
         position: "absolute"
     },
     "&.cm-focused > .cm-scroller > .cm-cursorLayer .cm-cursor": {
+        display: "block"
+    },
+    "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionHandle": {
         display: "block"
     },
     ".cm-iso": {
@@ -7338,6 +7411,7 @@ class DOMObserver {
         this.onResize = this.onResize.bind(this);
         this.onPrint = this.onPrint.bind(this);
         this.onScroll = this.onScroll.bind(this);
+        this.onScrollEnd = this.onScrollEnd.bind(this);
         if (window.matchMedia)
             this.printQuery = window.matchMedia("print");
         if (typeof ResizeObserver == "function") {
@@ -7381,6 +7455,10 @@ class DOMObserver {
             this.view.requestMeasure(this.editContext.measureReq);
         this.onScrollChanged(e);
     }
+    onScrollEnd(e) {
+        if (browser.ios)
+            this.view.inputState.clearContentOffset();
+    }
     onResize() {
         if (this.resizeTimeout < 0)
             this.resizeTimeout = setTimeout(() => {
@@ -7408,7 +7486,6 @@ class DOMObserver {
     }
     onSelectionChange(event) {
         let wasChanged = this.selectionChanged;
-        this.view.inputState.selectionchange();
         if (!this.readSelectionRange() || this.delayedAndroidKey)
             return;
         let { view } = this, sel = this.selectionRange;
@@ -7492,10 +7569,14 @@ class DOMObserver {
         if (i < this.scrollTargets.length && !changed)
             changed = this.scrollTargets.slice(0, i);
         if (changed) {
-            for (let dom of this.scrollTargets)
+            for (let dom of this.scrollTargets) {
                 dom.removeEventListener("scroll", this.onScroll);
-            for (let dom of this.scrollTargets = changed)
+                dom.removeEventListener("scrollend", this.onScrollEnd);
+            }
+            for (let dom of this.scrollTargets = changed) {
                 dom.addEventListener("scroll", this.onScroll);
+                dom.addEventListener("scrollend", this.onScrollEnd);
+            }
         }
     }
     ignore(f) {
@@ -7643,6 +7724,11 @@ class DOMObserver {
             return false;
         }
         let startState = this.view.state;
+        if (browser.android && browser.chrome && !domChange.domChanged && domChange.newSel &&
+            !domChange.newSel.main.eq(startState.selection.main) &&
+            (domChange.newSel.main.from == startState.selection.main.from ||
+                domChange.newSel.main.to == startState.selection.main.to))
+            this.view.inputState.scheduleAndroidSelectionEnd();
         let handled = applyDOMChange(this.view, domChange);
         // The view wasn't updated but DOM/selection changes were seen. Reset the view.
         if (this.view.state == startState && (domChange.domChanged || selChange))
@@ -7685,10 +7771,12 @@ class DOMObserver {
         else
             win.addEventListener("beforeprint", this.onPrint);
         win.addEventListener("scroll", this.onScroll);
+        win.addEventListener("scrollend", this.onScrollEnd);
         win.document.addEventListener("selectionchange", this.onSelectionChange);
     }
     removeWindowListeners(win) {
         win.removeEventListener("scroll", this.onScroll);
+        win.removeEventListener("scrollend", this.onScrollEnd);
         win.removeEventListener("resize", this.onResize);
         if (this.printQuery) {
             if (this.printQuery.removeEventListener)
@@ -7713,8 +7801,10 @@ class DOMObserver {
         (_a = this.intersection) === null || _a === void 0 ? void 0 : _a.disconnect();
         (_b = this.gapIntersection) === null || _b === void 0 ? void 0 : _b.disconnect();
         (_c = this.resizeScroll) === null || _c === void 0 ? void 0 : _c.disconnect();
-        for (let dom of this.scrollTargets)
+        for (let dom of this.scrollTargets) {
             dom.removeEventListener("scroll", this.onScroll);
+            dom.removeEventListener("scrollend", this.onScrollEnd);
+        }
         this.removeWindowListeners(this.win);
         clearTimeout(this.parentCheck);
         clearTimeout(this.resizeTimeout);
@@ -8244,6 +8334,7 @@ class EditorView {
     [`dispatch`](https://codemirror.net/6/docs/ref/#view.EditorView.dispatch) instead.)
     */
     setState(newState) {
+        var _a;
         if (this.updateState != 0 /* UpdateState.Idle */)
             throw new Error("Calls to EditorView.setState are not allowed while an update is in progress");
         if (this.destroyed) {
@@ -8255,6 +8346,7 @@ class EditorView {
         try {
             for (let plugin of this.plugins)
                 plugin.destroy(this);
+            this.measureRequests = [];
             this.viewState = new ViewState(this, newState);
             this.plugins = newState.facet(viewPlugin).map(spec => new PluginInstance(spec));
             this.pluginMap.clear();
@@ -8263,6 +8355,8 @@ class EditorView {
             this.docView.destroy();
             this.docView = new DocView(this);
             this.inputState.ensureHandlers(this.plugins);
+            (_a = this.inputState.mouseSelection) === null || _a === void 0 ? void 0 : _a.destroy();
+            this.inputState.draggedContent = null;
             this.mountStyles();
             this.updateAttrs();
             this.bidiCache = [];
@@ -8344,7 +8438,7 @@ class EditorView {
                 if (scrollAnchorHeight < 0) {
                     if (isScrolledToBottom(scroll || this.win)) {
                         scrollAnchorPos = -1;
-                        scrollAnchorHeight = this.viewState.heightMap.height / this.viewState.scaleY;
+                        scrollAnchorHeight = this.viewState.heightMap.height;
                     }
                     else {
                         let block = this.viewState.scrollAnchorAt(scrollOffset);
@@ -8417,16 +8511,26 @@ class EditorView {
                                 this.viewState.lineBlockAt(scrollAnchorPos).top;
                             let diff = (newAnchorHeight / this.viewState.scaleY) - (scrollAnchorHeight / scrollScale);
                             if ((diff > 1 || diff < -1) &&
-                                !(browser.ios && this.inputState.lastIOSMomentumScroll > Date.now() - 100) &&
                                 (scroll == this.scrollDOM || this.hasFocus ||
                                     Math.max(this.inputState.lastWheelEvent, this.inputState.lastTouchTime) > Date.now() - 100)) {
                                 scrollOffset = scrollOffset + diff;
-                                if (!scroll)
-                                    this.win.scrollBy(0, diff);
-                                else if (scrollAnchorPos < 0)
-                                    scroll.scrollTop = scroll.scrollHeight;
-                                else
-                                    scroll.scrollTop += diff;
+                                if (browser.ios && this.inputState.lastIOSMomentumScroll > Date.now() - 100) {
+                                    this.inputState.offsetContentBy(diff, scroll);
+                                }
+                                else {
+                                    if (scrollAnchorPos < 0) {
+                                        if (!scroll)
+                                            this.win.scrollTo(0, 1e9);
+                                        else
+                                            scroll.scrollTop = scroll.scrollHeight;
+                                    }
+                                    else {
+                                        if (!scroll)
+                                            this.win.scrollBy(0, diff);
+                                        else
+                                            scroll.scrollTop += diff;
+                                    }
+                                }
                                 scrollAnchorHeight = -1;
                                 continue;
                             }
