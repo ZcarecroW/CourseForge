@@ -177,8 +177,11 @@ marked.use({
         ctx.links.push({ slug: ctx.slug, hash: href.slice(1) });
         return `<a href="${href}"${t}>${text}</a>`;
       }
-      const external = /^https?:/.test(href);
-      return `<a href="${escapeHtml(href)}"${t}${external ? ' rel="noopener"' : ''}>${text}</a>`;
+      if (/^(https?|mailto):/.test(href)) return `<a href="${escapeHtml(href)}"${t} rel="noopener">${text}</a>`;
+      // What the notes of a version call by its path is a file of the
+      // repository, and on this site there is nothing under that path.
+      if (!existsSync(join(ROOT, href.replace(/#.*$/, '')))) problems.push(`${ctx.slug}: link to ${href}, which is neither a page nor a file`);
+      return `<a href="${REPO}/blob/main/${escapeHtml(href)}"${t} rel="noopener">${text}</a>`;
     },
     image({ href, title, text }) {
       if (!href.startsWith('images/')) return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}">`;
