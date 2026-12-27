@@ -335,7 +335,7 @@ export const SecurityView = {
               <span class="card__desc">Each file fetched over HTTP from this address, and what came back. The starred ones decide the verdict.</span>
             </div>
           </div>
-          <div v-if="probes.length" class="scroll-x">
+          <div v-if="probes.length" class="scroll-x" tabindex="0" role="group" aria-label="What this server was asked for">
             <table class="table">
               <thead><tr><th>File</th><th>Why it matters</th><th style="width:170px">Answer</th></tr></thead>
               <tbody>
@@ -414,13 +414,13 @@ export const SecurityView = {
             </div>
 
             <div v-if="snippet" class="form-row">
-              <label class="row between">
+              <div class="label row between">
                 <span>{{ family === 'iis' ? 'web.config' : (family === 'caddy' ? 'Caddyfile' : 'Configuration') }}</span>
                 <button class="btn btn--ghost btn--sm" @click="copy(snippet, 'snippet')">
                   <app-icon :name="copied === 'snippet' ? 'check' : 'copy'" :size="12"/> {{ copied === 'snippet' ? 'copied' : 'copy' }}
                 </button>
-              </label>
-              <pre class="log" style="white-space:pre;max-height:420px">{{ snippet }}</pre>
+              </div>
+              <pre class="log" style="white-space:pre;max-height:420px" tabindex="0">{{ snippet }}</pre>
             </div>
 
             <div class="note-strip">
@@ -434,13 +434,13 @@ export const SecurityView = {
               </span>
             </div>
             <div class="form-row">
-              <label class="row between">
+              <div class="label row between">
                 <span>COURSEFORGE_DATA_DIR</span>
                 <button class="btn btn--ghost btn--sm" @click="copy(ENV_SNIPPET, 'env')">
                   <app-icon :name="copied === 'env' ? 'check' : 'copy'" :size="12"/> {{ copied === 'env' ? 'copied' : 'copy' }}
                 </button>
-              </label>
-              <pre class="log" style="white-space:pre">{{ ENV_SNIPPET }}</pre>
+              </div>
+              <pre class="log" style="white-space:pre" tabindex="0">{{ ENV_SNIPPET }}</pre>
             </div>
 
             <p class="hint">

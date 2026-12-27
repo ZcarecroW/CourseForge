@@ -442,7 +442,7 @@ export const DetailsTab = {
             <span class="badge none">{{ overrides.length }}</span>
           </div>
           <div class="card__body">
-            <div v-if="overrides.length" class="scroll-x">
+            <div v-if="overrides.length" class="scroll-x" tabindex="0" role="group" aria-label="Chapters and pages that decide something themselves">
               <table class="table">
                 <thead>
                   <tr><th style="width:90px">Level</th><th>Item</th><th>Decides</th><th style="width:60px"></th></tr>

@@ -157,7 +157,7 @@ export const TagsView = {
         </div>
 
         <div v-if="visible.length" class="card" style="overflow:hidden">
-          <div class="scroll-x">
+          <div class="scroll-x" tabindex="0" role="group" aria-label="Tags">
             <table class="table">
               <thead>
                 <tr>

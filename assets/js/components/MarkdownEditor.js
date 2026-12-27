@@ -322,7 +322,13 @@ export const MarkdownEditor = {
     const editing = new Compartment();
 
     /** Both halves of "nobody may change this", which is one facet short of a lock. */
-    const lock = (locked) => [EditorView.editable.of(!locked), EditorState.readOnly.of(locked)];
+    const lock = (locked) => [
+      EditorView.editable.of(!locked),
+      EditorState.readOnly.of(locked),
+      // A text that cannot be edited can still be read with the keyboard, which
+      // takes something to stand on: contenteditable was what made it reachable.
+      EditorView.contentAttributes.of(locked ? { tabindex: '0' } : {}),
+    ];
 
     let view = null;
     let echoing = false;          // guards the round trip back from the parent

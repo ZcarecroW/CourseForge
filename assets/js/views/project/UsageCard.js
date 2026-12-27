@@ -47,7 +47,7 @@ export const UsageCard = {
       </div>
       <div class="card__body col gap-3">
         <template v-if="usage && usage.requests">
-          <div class="scroll-x">
+          <div class="scroll-x" tabindex="0" role="group" aria-label="Tokens used">
             <table class="table">
               <thead>
                 <tr><th>For</th><th class="table__num">Requests</th><th class="table__num">Input</th>

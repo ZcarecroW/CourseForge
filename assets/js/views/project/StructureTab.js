@@ -24,6 +24,7 @@ import { post, put } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { plural } from '@/core/format.js';
 import { useScrollSync } from '@/core/scrollsync.js';
+import { closeOnEscape } from '@/core/drawer.js';
 import { saveSettings } from '@/views/project/actions.js';
 
 import AppIcon from '@/components/AppIcon.js';
@@ -58,6 +59,7 @@ export const StructureTab = {
     const planning = ref(false);
     const viewMode = ref('split');
     const designOpen = ref(false);
+    closeOnEscape(designOpen);
 
     /* The titles of pages the outline in the editor would delete, each of them
        with text on it. Non-empty means the dialog is up and nothing has been

@@ -35,6 +35,7 @@ import { state, loadBookStackDev, applyBookStackDev, loadProfiles, declareUnsave
 import { post, put, del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { useFuzzy } from '@/core/fuzzy.js';
+import { closeOnEscape } from '@/core/drawer.js';
 import { clone, plural, relativeTime } from '@/core/format.js';
 
 import AppIcon from '@/components/AppIcon.js';
@@ -69,6 +70,7 @@ export const BookStackDevView = {
     const creating = ref(false);
     const busy = ref(false);
     const listOpen = ref(false);
+    closeOnEscape(listOpen);
     const search = ref('');
     const showAdvanced = reactive({});
     const confirmDelete = ref(false);
@@ -580,8 +582,9 @@ export const BookStackDevView = {
                     </div>
                   </div>
                   <div class="card__body col" style="gap:2px">
-                    <button v-for="instance in instances" :key="instance.profile_id + ':' + instance.instance_id" type="button" class="switch-row"
-                            @click="setWears(instance, !wears(instance))">
+                    <!-- A label, not a button around the switch: a click on the
+                         switch reached both, which switched it on and off again. -->
+                    <label v-for="instance in instances" :key="instance.profile_id + ':' + instance.instance_id" class="switch-row">
                       <span class="tile tile--sm none" :class="wears(instance) ? 'tile--accent' : ''"><app-icon name="book-open" :size="14"/></span>
                       <span class="col grow" style="gap:1px;min-width:0">
                         <span class="t-sm semi truncate">{{ instance.instance_name }}</span>
@@ -589,7 +592,7 @@ export const BookStackDevView = {
                         <span v-if="otherLook(instance)" class="t-2xs c-warning">wears "{{ otherLook(instance).name }}" - switching it on moves it here</span>
                       </span>
                       <app-switch :model-value="wears(instance)" :label="instance.instance_name" @update:model-value="setWears(instance, $event)"/>
-                    </button>
+                    </label>
                     <empty-state v-if="!instances.length" icon="server" title="No BookStack instance yet"
                                  hint="Add one under Profiles › Accounts, or allow a wiki by its address on the right."/>
                   </div>

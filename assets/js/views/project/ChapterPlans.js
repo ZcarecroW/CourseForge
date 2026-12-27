@@ -138,7 +138,7 @@ export const ChapterPlans = {
           <span>The pages of {{ plural(outdated, 'chapter') }} have changed since the plan was made. It is still used; plan again if the change matters.</span>
         </p>
 
-        <div v-if="chapters.length" class="scroll-x">
+        <div v-if="chapters.length" class="scroll-x" tabindex="0" role="group" aria-label="Chapter plans">
           <table class="table">
             <thead><tr><th>Chapter</th><th style="width:120px">Pages written</th><th style="width:190px">Plan</th><th style="width:210px"></th></tr></thead>
             <tbody>

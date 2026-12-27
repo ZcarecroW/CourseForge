@@ -747,13 +747,13 @@ export const SettingsView = {
 
             <!-- the finished URL, which is the whole point of this card -->
             <div v-if="scheduler.configured" class="form-row">
-              <label class="row between">
+              <div class="label row between">
                 <span>Paste this into your hosting control panel</span>
                 <button class="btn btn--ghost btn--sm" @click="copyCronUrl()">
                   <app-icon :name="copied === 'scheduler-url' ? 'check' : 'copy'" :size="12"/>
                   {{ copied === 'scheduler-url' ? 'copied' : 'copy' }}
                 </button>
-              </label>
+              </div>
               <pre class="log" style="white-space:pre-wrap;word-break:break-all">{{ cronUrlShown }}</pre>
               <p class="hint" v-if="scheduler.url_is_masked && !revealedCronUrl">
                 The token is hidden here, because this screen is read often and the URL carries it. Press
@@ -769,13 +769,13 @@ export const SettingsView = {
               <summary class="t-xs dim" style="cursor:pointer">If you have a shell instead of a control panel</summary>
               <div class="col gap-3 mt-3">
                 <div class="form-row">
-                  <label class="row between">
+                  <div class="label row between">
                     <span>crontab line</span>
                     <button class="btn btn--ghost btn--sm" @click="copy(cronLine, 'Crontab line', 'cron-cli')">
                       <app-icon :name="copied === 'cron-cli' ? 'check' : 'copy'" :size="12"/>
                       {{ copied === 'cron-cli' ? 'copied' : 'copy' }}
                     </button>
-                  </label>
+                  </div>
                   <pre class="log" style="white-space:pre-wrap;word-break:break-all">{{ cronLine }}</pre>
                   <p class="hint">
                     Runs the same work directly, without going through the web server, so it is not subject to
@@ -783,13 +783,13 @@ export const SettingsView = {
                   </p>
                 </div>
                 <div class="form-row">
-                  <label class="row between">
+                  <div class="label row between">
                     <span>or the same thing over HTTP</span>
                     <button class="btn btn--ghost btn--sm" @click="copy(cronCurlLine, 'Crontab line', 'cron-curl')">
                       <app-icon :name="copied === 'cron-curl' ? 'check' : 'copy'" :size="12"/>
                       {{ copied === 'cron-curl' ? 'copied' : 'copy' }}
                     </button>
-                  </label>
+                  </div>
                   <pre class="log" style="white-space:pre-wrap;word-break:break-all">{{ cronCurlLine }}</pre>
                 </div>
               </div>
@@ -907,7 +907,7 @@ export const SettingsView = {
                 <template v-else-if="field.type === 'int'">
                   <div class="row gap-2">
                     <input v-model.number="draft[field.key]" type="number" class="grow"
-                           :min="field.min" :max="field.max">
+                           :min="field.min" :max="field.max" :aria-label="field.label + (field.unit ? ' in ' + field.unit : '')">
                     <span v-if="field.unit" class="t-xs dim none">{{ field.unit }}</span>
                   </div>
                   <p v-if="hasRange(field)" class="hint">
@@ -916,26 +916,26 @@ export const SettingsView = {
                 </template>
 
                 <!-- enum -->
-                <select v-else-if="field.type === 'enum'" v-model="draft[field.key]">
+                <select v-else-if="field.type === 'enum'" v-model="draft[field.key]" :aria-label="field.label">
                   <option v-for="option in field.options" :key="option.value" :value="option.value">
                     {{ option.label }}
                   </option>
                 </select>
 
                 <!-- time -->
-                <input v-else-if="field.type === 'time'" v-model="draft[field.key]" type="time">
+                <input v-else-if="field.type === 'time'" v-model="draft[field.key]" type="time" :aria-label="field.label">
 
                 <!-- list -->
                 <template v-else-if="field.type === 'list'">
                   <textarea v-model="draft[field.key]" rows="3" spellcheck="false" class="mono"
-                            placeholder="One per line"></textarea>
+                            placeholder="One per line" :aria-label="field.label"></textarea>
                   <p class="hint">One per line. An empty box means none at all.</p>
                 </template>
 
                 <!-- secret -->
                 <template v-else-if="field.type === 'secret'">
                   <div class="secret-field" :class="{ 'is-locked': secretsLocked }">
-                    <input v-model="draft[field.key]" type="password" class="mono" :disabled="secretsLocked"
+                    <input v-model="draft[field.key]" type="password" autocomplete="new-password" class="mono" :disabled="secretsLocked" :aria-label="field.label"
                            :placeholder="secretsLocked ? 'locked - see Security' : (field.is_set ? '•••••••• stored - leave blank to keep it' : 'Nothing stored')">
                     <secret-lock v-if="secretsLocked" :what="field.label.toLowerCase()"/>
                   </div>
@@ -950,18 +950,18 @@ export const SettingsView = {
 
                 <!-- text -->
                 <textarea v-else-if="field.type === 'text'" v-model="draft[field.key]" rows="5"
-                          spellcheck="false" :placeholder="field.placeholder || ''"></textarea>
+                          spellcheck="false" :placeholder="field.placeholder || ''" :aria-label="field.label"></textarea>
 
                 <!-- a string with suggestions: fuzzy-searched, never constrained -->
                 <div v-else-if="suggestionsFor(field)" class="row">
                   <combo-box :model-value="String(draft[field.key] ?? '')"
                              @update:model-value="draft[field.key] = $event"
-                             :options="suggestionsFor(field)"
+                             :options="suggestionsFor(field)" :label="field.label"
                              :placeholder="field.placeholder || ''"/>
                 </div>
 
                 <!-- string, and anything a later release adds -->
-                <input v-else v-model="draft[field.key]" type="text" :placeholder="field.placeholder || ''">
+                <input v-else v-model="draft[field.key]" type="text" :placeholder="field.placeholder || ''" :aria-label="field.label">
               </div>
             </div>
           </div>
@@ -1027,7 +1027,7 @@ export const SettingsView = {
             <span v-if="php.cache_ttl" class="badge none">cached {{ php.cache_ttl }}s</span>
           </div>
 
-          <div style="overflow-x:auto">
+          <div class="scroll-x" tabindex="0" role="group" aria-label="What PHP allows on this host">
             <table class="table" v-if="(php.settings || []).length">
               <thead>
                 <tr>
@@ -1113,7 +1113,7 @@ export const SettingsView = {
               <div class="card card--flat diag-list">
                 <div v-for="check in section.checks" :key="check.key" class="diag-row">
                   <app-icon :name="statusOf(check.status).icon" :size="14"
-                            :class="statusOf(check.status).tone" class="diag-row__icon"/>
+                            class="diag-row__icon" :class="statusOf(check.status).tone"/>
                   <div>
                     <div class="row wrap gap-2">
                       <span class="t-sm semi">{{ check.label }}</span>

@@ -207,7 +207,7 @@ export const DetailEditor = {
           </div>
           <div class="col" style="gap:2px">
             <div v-for="feature in group.features" :key="feature.key"
-                 class="detail-row" :style="paramInactive(feature.key) ? 'opacity:.45' : ''" :class="[isEffective(feature.key) ? 'is-on' : 'is-off', { 'is-own': featureState(feature.key) !== 0 }]">
+                 class="detail-row" :class="[isEffective(feature.key) ? 'is-on' : 'is-off', { 'is-own': featureState(feature.key) !== 0, 'is-idle': paramInactive(feature.key) }]">
               <span class="detail-row__icon"><app-icon :name="feature.icon" :size="15"/></span>
               <div class="detail-row__text">
                 <div class="detail-row__label">{{ feature.label }}</div>
@@ -231,8 +231,7 @@ export const DetailEditor = {
           </div>
           <div class="col" style="gap:2px">
             <div v-for="param in group.params" :key="param.key" class="param-row param-row--iconed"
-                 :class="{ 'is-own': paramIsOwn(param.key) }"
-                 :style="paramInactive(param.key) ? 'opacity:.45' : ''">
+                 :class="{ 'is-own': paramIsOwn(param.key), 'is-idle': paramInactive(param.key) }">
               <span class="detail-row__icon"><app-icon :name="paramIcon(param.key)" :size="15"/></span>
               <div class="detail-row__text">
                 <div class="detail-row__label">

@@ -33,6 +33,7 @@ import { state, loadProfiles, loadCatalogue, loadBookStackDev, declareUnsaved, p
 import { post, put, del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { useFuzzy } from '@/core/fuzzy.js';
+import { closeOnEscape } from '@/core/drawer.js';
 import { clone, uid, plural, relativeTime, LANGUAGES } from '@/core/format.js';
 
 import AppIcon from '@/components/AppIcon.js';
@@ -199,6 +200,7 @@ export const ProfilesView = {
     const openGroups = reactive({});
     const confirmDelete = ref(false);
     const listOpen = ref(false);            // the profile list is a drawer below 1024px
+    closeOnEscape(listOpen);
     const picker = ref(null);               // the AI account whose provider is being chosen
     const providerSearch = ref('');
 
@@ -1090,26 +1092,26 @@ export const ProfilesView = {
                     </select>
                   </div>
                   <div class="form-row">
-                    <label class="row between">
+                    <div class="label row between">
                       <span class="row gap-2"><app-icon name="cpu" :size="12"/> Model</span>
                       <button class="btn btn--ghost btn--sm" style="padding:0 4px"
                               @click="loadModels(draft.data.models[slot.key].ai_id)">
                         <app-icon name="refresh" :size="11"/> fetch list
                       </button>
-                    </label>
+                    </div>
                     <div class="row">
                       <combo-box v-model="draft.data.models[slot.key].model"
                                  :options="modelList(draft.data.models[slot.key].ai_id)"
-                                 placeholder="gpt-4o-mini"/>
+                                 :label="'Model for ' + slot.label" placeholder="claude-opus-5-6"/>
                     </div>
                   </div>
                   <div class="form-row">
                     <label title="Ignored by reasoning models and by every Claude model">Temperature</label>
-                    <input v-model.number="draft.data.models[slot.key].temperature" type="number" step="0.05" min="0" max="2">
+                    <input v-model.number="draft.data.models[slot.key].temperature" type="number" step="0.05" min="0" max="2" :aria-label="'Temperature for ' + slot.label">
                   </div>
                   <div class="form-row">
                     <label title="0 lets the provider decide">Max tokens</label>
-                    <input v-model.number="draft.data.models[slot.key].max_tokens" type="number" min="0" step="1000">
+                    <input v-model.number="draft.data.models[slot.key].max_tokens" type="number" min="0" step="1000" :aria-label="'Max tokens for ' + slot.label">
                   </div>
                 </div>
 
@@ -1196,7 +1198,7 @@ export const ProfilesView = {
                 <div class="grid grid-2">
                 <div class="form-row">
                   <label class="row gap-2"><app-icon name="globe" :size="12"/> Course language</label>
-                  <div class="row"><combo-box v-model="draft.data.language" :options="LANGUAGES" placeholder="English" icon="translate"/></div>
+                  <div class="row"><combo-box v-model="draft.data.language" :options="LANGUAGES" label="Course language" placeholder="English" icon="translate"/></div>
                   <p class="hint">Fuzzy search, or type any language. It fills the <code>{{ languageToken }}</code> placeholder.</p>
                 </div>
                 <div class="form-row">

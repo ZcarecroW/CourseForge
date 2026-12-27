@@ -565,7 +565,7 @@ export const UpdatesView = {
             <h2 class="card__title grow">Every update this installation has attempted</h2>
           </div>
 
-          <div v-if="history.length" class="scroll-x">
+          <div v-if="history.length" class="scroll-x" tabindex="0" role="group" aria-label="Earlier updates">
             <table class="table">
               <thead>
                 <tr>

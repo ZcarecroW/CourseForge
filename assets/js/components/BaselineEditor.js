@@ -131,8 +131,7 @@ export const BaselineEditor = {
           </div>
           <div class="col" style="gap:2px">
             <div v-for="entry in params" :key="entry.field.key" class="param-row param-row--iconed"
-                 :class="{ 'is-changed': entry.field.is_overridden, 'is-own': differs(entry.field) }"
-                 :style="inactive(entry.key) ? 'opacity:.45' : ''">
+                 :class="{ 'is-changed': entry.field.is_overridden, 'is-own': differs(entry.field), 'is-idle': inactive(entry.key) }">
               <span class="detail-row__icon"><app-icon :name="paramIcon(entry.key)" :size="15"/></span>
               <div class="detail-row__text">
                 <div class="detail-row__label row wrap gap-2">

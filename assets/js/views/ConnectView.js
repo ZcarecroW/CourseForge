@@ -508,12 +508,12 @@ export const ConnectView = {
           </div>
 
           <div class="form-row">
-            <label class="row between wrap gap-2">
+            <div class="label row between wrap gap-2">
               <span>Set up a client</span>
               <button class="btn btn--ghost btn--sm" @click="copy(command, 'Setup')">
                 <app-icon name="copy" :size="12"/> copy
               </button>
-            </label>
+            </div>
 
             <!-- A row of chips rather than a second tabbar: this sits inside a
                  card, and .tabbar is a full-bleed strip with its own background
@@ -532,12 +532,12 @@ export const ConnectView = {
           </div>
 
           <div class="form-row">
-            <label class="row between">
+            <div class="label row between">
               <span>Clients that accept only a URL</span>
               <button class="btn btn--ghost btn--sm" @click="copy(urlWithToken, 'URL')">
                 <app-icon name="copy" :size="12"/> copy
               </button>
-            </label>
+            </div>
             <pre class="log" style="white-space:pre-wrap;word-break:break-all">{{ urlWithToken }}</pre>
             <p class="hint">
               For a Claude custom connector when your organisation has no request headers, and any other

@@ -9,6 +9,7 @@ import { get, put, post } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { useFuzzy } from '@/core/fuzzy.js';
 import { useScrollSync } from '@/core/scrollsync.js';
+import { closeOnEscape } from '@/core/drawer.js';
 import { compactNumber, plural, relativeTime } from '@/core/format.js';
 import {
   busy, patchDetails, tagAdd, tagRemove, tagInherit, tagToggle, inheritedTags, saveChapter,
@@ -67,6 +68,7 @@ export const ContentTab = {
     const inspectorTab = ref('details');
     const outlineOpen = ref(false);
     const inspectorOpen = ref(false);
+    closeOnEscape(outlineOpen, inspectorOpen);
     const collapsed = reactive({});
     const search = ref('');
     const filter = ref('all');
@@ -745,8 +747,9 @@ export const ContentTab = {
           <div class="tree">
             <div v-for="chapter in tree" :key="chapter.id" class="tree__chapter">
               <div class="row" style="gap:0">
-                <button class="btn btn--ghost btn--sm btn--icon none" style="padding:2px"
+                <button class="btn btn--ghost btn--sm btn--icon none" style="padding:5px"
                         :title="isCollapsed(chapter.id) ? 'Expand' : 'Collapse'"
+                        :aria-label="(isCollapsed(chapter.id) ? 'Expand ' : 'Collapse ') + chapter.title" :aria-expanded="isCollapsed(chapter.id) ? 'false' : 'true'"
                         @click="toggleChapter(chapter.id)">
                   <app-icon :name="isCollapsed(chapter.id) ? 'chevron-right' : 'chevron-down'" :size="12"/>
                 </button>
@@ -784,13 +787,13 @@ export const ContentTab = {
         <!-- generation controls -->
         <div class="pane__foot col gap-2">
           <div class="row gap-2">
-            <select v-model="gen.mode" class="grow" style="font-size:var(--t-xs)" :disabled="gen.running">
+            <select v-model="gen.mode" class="grow" style="font-size:var(--t-xs)" :disabled="gen.running" aria-label="What to write">
               <option value="missing">Write all missing pages</option>
               <option value="limited">Write the next N pages</option>
               <option value="errors">Retry the failed pages</option>
               <option value="all">Rewrite everything</option>
             </select>
-            <input v-if="gen.mode === 'limited'" v-model.number="gen.limit" type="number" min="1"
+            <input v-if="gen.mode === 'limited'" v-model.number="gen.limit" type="number" min="1" aria-label="How many pages"
                    style="width:60px;flex:none" :disabled="gen.running">
           </div>
 

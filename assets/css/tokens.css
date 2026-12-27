@@ -154,9 +154,9 @@
   --text-dim:      #566076;
   --text-faint:    #5f6e8b;
 
-  --accent:        #026da4;
-  --accent-hover:  #03689f;
-  --accent-strong: #03689f;
+  --accent:        #026498;
+  --accent-hover:  #02568a;
+  --accent-strong: #025f90;
   --accent-ink:    #ffffff;
   --accent-soft:   rgb(2 109 164 / 10%);
   --accent-line:   rgb(2 109 164 / 28%);
@@ -170,8 +170,8 @@
   --warning-soft:  rgb(163 74 7 / 10%);
   --warning-line:  rgb(163 74 7 / 26%);
 
-  --danger:        #c51f1f;
-  --danger-hover:  #a91919;
+  --danger:        #a81616;
+  --danger-hover:  #8f1212;
   --danger-soft:   rgb(197 31 31 / 9%);
   --danger-line:   rgb(197 31 31 / 26%);
   --danger-ink:    #ffffff;

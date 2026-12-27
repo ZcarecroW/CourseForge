@@ -296,6 +296,14 @@ button.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 }
 .param-row:hover { background: var(--surface-2); }
 
+/* A value whose element is switched off changes nothing. It steps back, and it
+   can still be read: fading the whole row took its words under the contrast
+   floor, on a row that can be filled in all the same. */
+.detail-row.is-idle .detail-row__label, .param-row.is-idle .detail-row__label,
+.param-row.is-idle .param-input > input, .param-row.is-idle .param-input > select { color: var(--text-dim); }
+.detail-row.is-idle .detail-row__note, .param-row.is-idle .detail-row__note { color: var(--text-faint); }
+.detail-row.is-idle .detail-row__icon, .param-row.is-idle .detail-row__icon { opacity: 0.5; }
+
 /* The two lists of a detail editor - elements, values - side by side where
    there is room for both to keep their labels whole, and one under the other
    where there is not: a profile's pane and a phone are both narrower than the
@@ -365,6 +373,10 @@ button.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 }
 .tree__page:hover { background: var(--surface-hover); color: var(--text); }
 .tree__page.is-active { background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+/* The quiet line of an entry you are standing on, which is washed and leaves a
+   quiet colour less room than the flat list does. */
+.tree__page.is-active .faint, .tree__page.is-active .tree__page-idx { color: var(--text-dim); }
+.tree__page.is-active .badge { background: var(--surface); }
 .tree__page-idx { font-size: var(--t-2xs); color: var(--text-faint); width: 18px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* -- tables ---------------------------------------------------------------- */
@@ -822,6 +834,8 @@ button.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
   font-size: var(--t-xs);
   line-height: 1.55;
 }
+/* The strip is washed, and a washed badge on it would be washed twice. */
+.note-strip .badge--accent, .note-strip .badge--success, .note-strip .badge--warning { background: var(--surface); }
 .note-strip--warning { border-color: var(--warning-line); background: var(--warning-soft); }
 .note-strip--success { border-color: var(--success-line); background: var(--success-soft); }
 .note-strip--danger { border-color: var(--danger-line); background: var(--danger-soft); }

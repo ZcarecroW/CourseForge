@@ -572,7 +572,7 @@ export const PublishTab = {
                 <div class="grid grid-2">
                   <div class="form-row">
                     <label>BookStack instance</label>
-                    <select :value="row.instance_id" @change="pickInstance(row, $event.target.value)">
+                    <select :value="row.instance_id" aria-label="BookStack instance" @change="pickInstance(row, $event.target.value)">
                       <option v-if="!row.known && row.instance_id" :value="row.instance_id">
                         {{ row.instance_id }} (missing)
                       </option>
@@ -582,14 +582,14 @@ export const PublishTab = {
                     </select>
                   </div>
                   <div class="form-row">
-                    <label class="row between">
+                    <div class="label row between">
                       <span>Shelf</span>
                       <button class="btn btn--ghost btn--sm" style="padding:0 4px"
                               :disabled="loadingShelves === row.instance_id" @click="loadShelves(row)">
                         <app-icon name="refresh" :size="11" :spin="loadingShelves === row.instance_id"/> fetch list
                       </button>
-                    </label>
-                    <select :value="row.shelf_id === null ? '' : row.shelf_id"
+                    </div>
+                    <select :value="row.shelf_id === null ? '' : row.shelf_id" aria-label="Shelf"
                             @change="pickShelf(row, $event.target.value)">
                       <option value="">— no shelf —</option>
                       <option v-if="row.shelf_id && !(shelvesFor[row.instance_id] || []).length" :value="row.shelf_id">
@@ -657,11 +657,11 @@ export const PublishTab = {
                 <span>{{ cronLine }}</span>
               </p>
 
-              <div v-if="logGroups.length" class="col gap-3 task-log">
+              <div v-if="logGroups.length" class="col gap-3 task-log" tabindex="0" role="region" aria-label="Publish log">
                 <div v-for="group in logGroups" :key="group.task.id" class="task-entry" :class="'task-entry--' + group.task.status">
                   <div class="task-entry__head">
                     <app-icon :name="taskIcon(group.task)" :size="14" :spin="group.task.status === 'running'" class="task-entry__icon"/>
-                    <div class="col" style="gap:2px;min-width:0" class="grow">
+                    <div class="col grow" style="gap:2px;min-width:0">
                       <div class="row wrap gap-2">
                         <span class="strong t-sm">{{ group.task.kind_label }}</span>
                         <span class="badge" :class="taskTone(group.task)">{{ taskStatusLabel(group.task) }}</span>
@@ -686,7 +686,7 @@ export const PublishTab = {
                       </button>
                     </div>
                   </div>
-                  <div v-if="group.lines.length" class="log task-entry__lines">
+                  <div v-if="group.lines.length" class="log task-entry__lines" tabindex="0" role="group" :aria-label="'What it said: ' + group.task.kind_label">
                     <div v-for="line in group.lines" :key="line.id" class="log__line" :class="lineClass(line)">
                       <span class="log__stamp" :title="formatDateTime(line.ts)">{{ new Date(line.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</span>
                       <span v-if="line.target_id" class="log__wiki">{{ targetName(line.target_id) }}</span>

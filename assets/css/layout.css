@@ -102,7 +102,9 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-faint);
 }
-.nav-item.is-active .nav-item__count { background: var(--accent-soft); }
+/* No wash of its own on the active row: the row is washed already, and the two on
+   top of each other took the number under the contrast floor. */
+.nav-item.is-active .nav-item__count { background: transparent; }
 
 /* The account entry at the foot: an avatar, the name and the role. */
 .sidebar__user { align-items: center; }

@@ -17,6 +17,8 @@ export const ComboBox = {
     placeholder: { type: String, default: '' },
     disabled: { type: Boolean, default: false },
     icon: { type: String, default: '' },
+    /** What the field is for, where no label element says it. */
+    label: { type: String, default: '' },
   },
   emits: ['update:modelValue'],
   setup(props, { emit }) {
@@ -65,13 +67,19 @@ export const ComboBox = {
       }
     };
 
+    /** The list takes Escape for itself, so the dialog or drawer around it stays open. */
+    const onEscape = (event) => {
+      if (open.value && (results.value.length || (query.value && props.options.length))) event.stopPropagation();
+      open.value = false;
+    };
+
     const onOutside = (event) => {
       if (root.value && !root.value.contains(event.target)) open.value = false;
     };
     onMounted(() => document.addEventListener('mousedown', onOutside));
     onBeforeUnmount(() => document.removeEventListener('mousedown', onOutside));
 
-    return { open, active, root, query, results, onInput, pick, move, commit };
+    return { open, active, root, query, results, onInput, pick, move, commit, onEscape };
   },
   template: `
     <div class="grow" ref="root" style="position:relative">
@@ -79,12 +87,12 @@ export const ComboBox = {
         <app-icon v-if="icon" :name="icon" :size="14"
                   style="position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--text-faint)"/>
         <input :value="query" @input="onInput" @focus="open = true" :disabled="disabled"
-               :placeholder="placeholder" spellcheck="false" autocomplete="off"
+               :placeholder="placeholder" :aria-label="label || null" spellcheck="false" autocomplete="off"
                :style="icon ? 'padding-left:28px' : ''"
                @keydown.down.prevent="move(1)"
                @keydown.up.prevent="move(-1)"
                @keydown.enter.prevent="commit"
-               @keydown.esc="open = false">
+               @keydown.esc="onEscape">
       </div>
       <div v-if="open && results.length" class="popover">
         <button type="button" v-for="(option, i) in results" :key="option"

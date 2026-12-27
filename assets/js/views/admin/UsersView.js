@@ -427,13 +427,13 @@ export const UsersView = {
           </p>
 
           <div class="form-row">
-            <label class="row between">
+            <div class="label row between">
               <span>Password for {{ fresh.password.username }}</span>
               <button class="btn btn--ghost btn--sm" @click="copy(fresh.password.password, 'Password')">
                 <app-icon :name="copied === 'Password' ? 'check' : 'copy'" :size="12"/>
                 {{ copied === 'Password' ? 'copied' : 'copy' }}
               </button>
-            </label>
+            </div>
             <pre class="log" style="white-space:pre-wrap;word-break:break-all">{{ fresh.password.password }}</pre>
           </div>
 
@@ -456,13 +456,13 @@ export const UsersView = {
           </p>
 
           <div class="form-row">
-            <label class="row between">
+            <div class="label row between">
               <span>Invite code ({{ roleLabel(fresh.invite.role) }})</span>
               <button class="btn btn--ghost btn--sm" @click="copy(fresh.invite.code, 'Invite code')">
                 <app-icon :name="copied === 'Invite code' ? 'check' : 'copy'" :size="12"/>
                 {{ copied === 'Invite code' ? 'copied' : 'copy' }}
               </button>
-            </label>
+            </div>
             <pre class="log" style="white-space:pre-wrap;word-break:break-all">{{ fresh.invite.code }}</pre>
           </div>
 
@@ -496,7 +496,7 @@ export const UsersView = {
             </div>
           </div>
 
-          <div v-if="visible.length" class="scroll-x">
+          <div v-if="visible.length" class="scroll-x" tabindex="0" role="group" aria-label="Accounts">
             <table class="table">
               <thead>
                 <tr>
@@ -533,7 +533,7 @@ export const UsersView = {
                          and a user look identical. With it the table is wider than
                          the screen and scrolls sideways in its own container,
                          which is the trade this table already makes elsewhere. -->
-                    <select :value="user.role" :disabled="busy || user.is_you" style="min-width:140px"
+                    <select :value="user.role" :disabled="busy || user.is_you" style="min-width:140px" :aria-label="'Role of ' + user.username"
                             :title="user.is_you ? 'You cannot take your own administrator rights away.' : ''"
                             @change="changeRole(user, $event.target.value)">
                       <option v-for="role in roles" :key="role.key" :value="role.key">{{ role.label }}</option>
@@ -712,7 +712,7 @@ export const UsersView = {
           </div>
 
           <div v-if="openInvites.length" class="card card--flat" style="overflow:hidden">
-            <div class="scroll-x">
+            <div class="scroll-x" tabindex="0" role="group" aria-label="Invites">
               <table class="table">
                 <thead>
                   <tr>

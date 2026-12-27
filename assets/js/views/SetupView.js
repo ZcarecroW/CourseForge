@@ -363,12 +363,12 @@ export const SetupView = {
             </p>
 
             <div v-if="info.invite_file" class="form-row">
-              <label class="row between">
+              <div class="label row between">
                 <span>Open this file on the server</span>
                 <button class="btn btn--ghost btn--sm" @click="copyPath">
                   <app-icon name="copy" :size="12"/> copy
                 </button>
-              </label>
+              </div>
               <pre class="log" style="white-space:pre-wrap;word-break:break-all">{{ info.invite_file }}</pre>
               <p class="hint">
                 It was written the first time this page was opened, and it is deleted the moment the account
