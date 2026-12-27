@@ -30,11 +30,22 @@ namespace CourseForge\Ai;
  * the segments joined in front of the system text - which is still the order
  * an automatic prefix cache needs. A provider that knows nothing of caching
  * loses nothing: systemText() is the same instructions, in the same order.
+ *
+ * `earlier` is what goes ahead of the brief in the user's turn: the pages of
+ * the chapter that are already written, one entry each. They are not part of
+ * `context` because they grow from page to page, and the instructions behind a
+ * growing part could never be cached. At the front of the user's turn each new
+ * page only adds to the end of what the last request already had cached.
+ *
+ * `effort` is how much the model should think: low, medium, high, or an empty
+ * string for its own default. A provider or a model that has no such setting
+ * is not sent one.
  */
 final class AiRequest
 {
     /**
      * @param string[] $context
+     * @param string[] $earlier
      */
     public function __construct(
         public readonly string $model,
@@ -45,6 +56,8 @@ final class AiRequest
         public readonly bool $research = false,
         public readonly int $maxSearches = 0,
         public readonly array $context = [],
+        public readonly array $earlier = [],
+        public readonly string $effort = '',
     ) {
     }
 
@@ -66,6 +79,8 @@ final class AiRequest
             $this->research,
             $this->maxSearches,
             $this->context,
+            $this->earlier,
+            $this->effort,
         );
     }
 
@@ -108,6 +123,25 @@ final class AiRequest
         )));
     }
 
+    /**
+     * The user's turn in parts: the earlier pages, then the brief.
+     *
+     * @return string[]
+     */
+    public function userParts(): array
+    {
+        return array_values(array_filter(
+            [...$this->earlier, $this->user],
+            static fn(string $part): bool => trim($part) !== ''
+        ));
+    }
+
+    /** The user's turn as one text, for a provider that takes no parts. */
+    public function userText(): string
+    {
+        return $this->earlier === [] ? $this->user : implode("\n\n", $this->userParts());
+    }
+
     /** The OpenAI `messages` array. An empty system prompt contributes nothing. */
     public function messages(): array
     {
@@ -116,7 +150,7 @@ final class AiRequest
         if ($system !== '') {
             $messages[] = ['role' => 'system', 'content' => $system];
         }
-        $messages[] = ['role' => 'user', 'content' => $this->user];
+        $messages[] = ['role' => 'user', 'content' => $this->userText()];
         return $messages;
     }
 }

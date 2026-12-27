@@ -198,7 +198,10 @@ final class DetailTools
                 'unit' => (string)$spec['unit'],
                 'default' => $baseline['params'][$key] ?? $spec['default'],
             ];
-            if ($spec['type'] !== 'text') {
+            if ($spec['type'] === 'choice') {
+                $row['options'] = $spec['options'];
+            }
+            if ($spec['type'] === 'int') {
                 $row['min'] = (int)$spec['min'];
                 $row['max'] = (int)$spec['max'];
                 $row['step'] = (int)$spec['step'];
@@ -209,6 +212,13 @@ final class DetailTools
         return [
             'features' => $features,
             'values' => $values,
+            'quality_levels' => array_values(array_map(static fn(array $level): array => [
+                'value' => $level['key'],
+                'label' => $level['label'],
+                'description' => $level['description'],
+                'cost' => $level['cost'] !== '' ? $level['cost'] . ', against the same course at 3,000 words a page without research' : '',
+                'brings' => ['features' => array_keys(array_filter($level['features'])), 'values' => $level['params']],
+            ], Details::levels())),
             'feature_count' => count($features),
             'value_count' => count($values),
             'levels' => 'Each of these can be set on the course, on one chapter or on one page. What applies to a '

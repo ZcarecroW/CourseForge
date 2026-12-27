@@ -7,16 +7,21 @@ use CourseForge\Ai\Batch\BatchHandle;
 use CourseForge\Ai\Batch\BatchItemRequest;
 use CourseForge\Ai\Batch\BatchItemResult;
 use CourseForge\Ai\Batch\BatchStatus;
+use CourseForge\Ai\ChapterPlanner;
 use CourseForge\Ai\Completion;
 use CourseForge\Ai\PageGenerator;
 use CourseForge\Ai\Provider\BatchCapable;
 use CourseForge\Ai\Provider\Providers;
+use CourseForge\Ai\Usage;
 use CourseForge\Domain\Pages;
 use CourseForge\Domain\Profiles;
 use CourseForge\Domain\Projects;
 use CourseForge\Domain\Runs;
+use CourseForge\Domain\UsageLog;
+use CourseForge\Support\Config;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
+use CourseForge\Support\Lock;
 use CourseForge\Support\Runtime;
 use RuntimeException;
 use Throwable;
@@ -98,6 +103,8 @@ final class BatchDriver
                 $plan['research'],
                 $plan['max_searches'],
                 $plan['context'],
+                $plan['earlier'],
+                $plan['effort'],
             );
             $items[] = new BatchItemRequest(RunManager::customId($pageId), $request->withModel($model));
         }
@@ -250,6 +257,9 @@ final class BatchDriver
     {
         $run = Runs::require($username, $runId);
         if ((string)$run['remote_id'] === '') {
+            foreach (Runs::pendingItems($runId) as $item) {
+                self::release((int)$run['project_id'], (int)$item['page_id']);
+            }
             Runs::discard($runId);
             return Runs::summary($run) + ['terminal' => true];
         }
@@ -447,6 +457,7 @@ final class BatchDriver
             $outstanding[(string)$item['custom_id']] = (int)$item['page_id'];
         }
 
+        $written = [];
         foreach ($results as $result) {
             $customId = $result->customId;
             if (!isset($outstanding[$customId])) {
@@ -454,6 +465,17 @@ final class BatchDriver
             }
             $pageId = $outstanding[$customId];
             unset($outstanding[$customId]);
+
+            // Before the answer is judged: a page that was refused or cut off
+            // has been billed like any other.
+            if ($result->usage !== null) {
+                UsageLog::record(
+                    ['project_id' => $projectId, 'page_id' => $pageId, 'kind' => 'page'],
+                    (string)$run['model'],
+                    Usage::read($result->usage),
+                    true,
+                );
+            }
 
             if (!$result->succeeded()) {
                 $why = $result->errorMessage();
@@ -505,11 +527,122 @@ final class BatchDriver
                         PageGenerator::store($project, $page, $result->content());
                     }
                 });
+                $written[] = $pageId;
             } catch (Throwable $e) {
                 Runs::settleItem($runId, $customId, 'errored', $e->getMessage());
                 PageGenerator::fail($pageId, $e->getMessage());
             }
         }
+
+        // A batch cannot check its own pages: its answers arrive together, and
+        // the check is a request of its own. The worker does it afterwards.
+        if ($written !== []) {
+            try {
+                RunManager::startReview($username, $project, $written);
+            } catch (Throwable $e) {
+                Runtime::log('batch.review', $e);
+            }
+        }
+    }
+
+    /**
+     * Takes one step towards sending a batch that waits for chapter plans:
+     * plans one chapter, or sends the batch once they are all there.
+     *
+     * One step per call, because the worker renews its slot between them and
+     * a course has more chapters than a tick has minutes.
+     *
+     * @return bool whether anything was done
+     */
+    public static function prepareNext(): bool
+    {
+        foreach (Runs::preparing() as $run) {
+            $runId = (int)$run['id'];
+            $lock = 'prepare:' . $runId;
+            $owner = Lock::acquire($lock, max(60, Config::int('app.ai_timeout_seconds', 1800)) + 60);
+            if ($owner === false) {
+                continue; // another worker is at it
+            }
+            try {
+                self::prepare($run);
+                return true;
+            } catch (Throwable $e) {
+                Runtime::log('batch.prepare', $e);
+                self::prepareFailed($run, $e->getMessage());
+                return true;
+            } finally {
+                Lock::release($lock, $owner);
+            }
+        }
+        return false;
+    }
+
+    /** @param array<string,mixed> $run */
+    private static function prepare(array $run): void
+    {
+        $runId = (int)$run['id'];
+        $username = (string)$run['username'];
+        $options = Runs::options($run);
+
+        // A worker that died between handing the batch over and writing down
+        // its id leaves no way to tell whether the provider has it. Sending it
+        // again could pay for a whole course twice.
+        if (($options['sending'] ?? false) === true) {
+            self::giveUp($run, 'The worker was interrupted while it was sending this batch. It may be running at the '
+                . 'provider; check there before you start these pages again.');
+            return;
+        }
+
+        $project = Projects::require($username, (int)$run['project_id']);
+        $profile = Profiles::data($username, (int)$run['profile_id']);
+        $pageIds = array_map(static fn(array $item): int => (int)$item['page_id'], Runs::pendingItems($runId));
+        $missing = RunManager::unplannedChapters($project, $pageIds);
+
+        if ($missing !== []) {
+            ChapterPlanner::ensure($profile, $project, $missing[0]);
+            $total = max((int)($options['plans'] ?? 0), count($missing));
+            Runs::update($runId, [
+                'counts' => json_encode(['plans' => $total, 'planned' => $total - count($missing) + 1]) ?: '{}',
+                'error' => '',
+            ]);
+            return;
+        }
+
+        // Stopped while the last chapter was being planned: there is nothing
+        // left to send, and a batch sent now would have no run to come home to.
+        if (Runs::find($username, $runId) === null) {
+            return;
+        }
+        Runs::update($runId, ['options' => json_encode(['prepare' => true, 'sending' => true] + $options) ?: '{}']);
+        $provider = self::providerFor($username, $run);
+        self::submit($runId, $provider, $profile, $project, $pageIds, (string)$run['model']);
+    }
+
+    /** @param array<string,mixed> $run */
+    private static function prepareFailed(array $run, string $why): void
+    {
+        $options = Runs::options($run);
+        $failures = (int)($options['failures'] ?? 0) + 1;
+        if ($failures >= max(1, Config::int('app.cron_max_attempts', 3))) {
+            self::giveUp($run, $why);
+            return;
+        }
+        Runs::update((int)$run['id'], [
+            'options' => json_encode(['failures' => $failures, 'sending' => false] + $options) ?: '{}',
+            'error' => mb_substr($why, 0, 500),
+        ]);
+    }
+
+    /** Ends a batch that was never sent and gives its pages back. @param array<string,mixed> $run */
+    private static function giveUp(array $run, string $why): void
+    {
+        $runId = (int)$run['id'];
+        foreach (Runs::pendingItems($runId) as $item) {
+            if (Runs::settleItem($runId, (string)$item['custom_id'], 'errored', $why)) {
+                self::release((int)$run['project_id'], (int)$item['page_id']);
+            }
+        }
+        Runs::update($runId, ['status' => Runs::FAILED, 'error' => mb_substr($why, 0, 500), 'finished_at' => time()]);
     }
 
     /**

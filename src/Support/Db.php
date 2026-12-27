@@ -16,7 +16,7 @@ use RuntimeException;
  */
 final class Db
 {
-    public const SCHEMA_VERSION = 12;
+    public const SCHEMA_VERSION = 13;
 
     private static ?PDO $pdo = null;
 
@@ -555,6 +555,27 @@ final class Db
                 error        TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX IF NOT EXISTS idx_update_history_ts ON update_history(started_at);
+
+            -- What every request to a model actually used, as its provider
+            -- counted it. One row per request, so a course can say what its
+            -- pages, its plans and its checks cost apart from each other.
+            CREATE TABLE IF NOT EXISTS ai_usage (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                chapter_id  INTEGER,
+                page_id     INTEGER,
+                kind        TEXT NOT NULL,
+                model       TEXT NOT NULL DEFAULT '',
+                queued      INTEGER NOT NULL DEFAULT 0,
+                input       INTEGER NOT NULL DEFAULT 0,
+                cache_read  INTEGER NOT NULL DEFAULT 0,
+                cache_write INTEGER NOT NULL DEFAULT 0,
+                output      INTEGER NOT NULL DEFAULT 0,
+                reasoning   INTEGER NOT NULL DEFAULT 0,
+                searches    INTEGER NOT NULL DEFAULT 0,
+                created_at  INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_ai_usage_project ON ai_usage(project_id, kind);
             SQL
         );
 
@@ -583,6 +604,15 @@ final class Db
         // outline. Every page prompt carries every page's scope, which is how a
         // page knows what the others cover without reading them.
         self::ensureColumn($pdo, 'pages', 'scope', "TEXT NOT NULL DEFAULT ''");
+        // Version 13: what was planned for a chapter before any of its pages
+        // was written, and what a check changed in a page afterwards. plan_key
+        // is a fingerprint of the pages the plan was made for, which is how a
+        // chapter whose outline moved on is noticed.
+        self::ensureColumn($pdo, 'chapters', 'plan_md', "TEXT NOT NULL DEFAULT ''");
+        self::ensureColumn($pdo, 'chapters', 'plan_at', 'INTEGER NOT NULL DEFAULT 0');
+        self::ensureColumn($pdo, 'chapters', 'plan_source', "TEXT NOT NULL DEFAULT ''");
+        self::ensureColumn($pdo, 'chapters', 'plan_key', "TEXT NOT NULL DEFAULT ''");
+        self::ensureColumn($pdo, 'pages', 'review', "TEXT NOT NULL DEFAULT ''");
         self::ensureColumn($pdo, 'tag_links', 'auto', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn($pdo, 'tag_links', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
 
@@ -655,6 +685,10 @@ final class Db
         self::ensureColumn($pdo, 'batch_jobs', 'results_expire_at', 'INTEGER NOT NULL DEFAULT 0');
         self::ensureColumn($pdo, 'batch_items', 'pass', 'INTEGER NOT NULL DEFAULT 1');
         self::ensureColumn($pdo, 'batch_items', 'usage', "TEXT NOT NULL DEFAULT '{}'");
+        // Version 13: pages of a live run that are written one after another
+        // carry the same number here - their chapter's - and are handed out in
+        // order. NULL, as on every row before, may be written at any time.
+        self::ensureColumn($pdo, 'batch_items', 'chain', 'INTEGER');
 
         // When somebody other than the account holder last set this password -
         // an administrator creating the account, or resetting it. That is the
@@ -719,6 +753,9 @@ final class Db
         // Version 9 adds bookstackdev_profiles, version 10 adds tasks and
         // task_log, version 11 adds pages.scope, and version 12 the pushed
         // chapter and priority - all made above; nothing to move.
+        if (self::schemaVersion($pdo) < 13) {
+            self::upgradeToV13($pdo);
+        }
         if (self::schemaVersion($pdo) < self::SCHEMA_VERSION) {
             self::setMeta($pdo, 'schema_version', (string)self::SCHEMA_VERSION);
         }
@@ -830,6 +867,26 @@ final class Db
                 $settings['features']['anki'] = max(-1, min(1, (int)$row['anki']));
                 $update->execute([json_encode($settings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), (int)$row['id']]);
             }
+        }
+    }
+
+    /**
+     * Quality levels arrive in version 13, and a new course starts on one that
+     * plans and researches. A course that already exists must not begin to do
+     * either because its installation was updated: it is put on the level that
+     * adds nothing, and stays as it was until somebody chooses.
+     */
+    private static function upgradeToV13(PDO $pdo): void
+    {
+        $update = $pdo->prepare('UPDATE projects SET settings = ? WHERE id = ?');
+        foreach ($pdo->query('SELECT id, settings FROM projects')->fetchAll() as $row) {
+            $settings = json_decode((string)($row['settings'] ?? '{}'), true);
+            $settings = is_array($settings) ? $settings : [];
+            if (isset($settings['params']['quality_level'])) {
+                continue;
+            }
+            $settings['params'] = (array)($settings['params'] ?? []) + ['quality_level' => 'classic'];
+            $update->execute([json_encode($settings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), (int)$row['id']]);
         }
     }
 

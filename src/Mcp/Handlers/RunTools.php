@@ -9,6 +9,7 @@ use CourseForge\Ai\PageGenerator;
 use CourseForge\Ai\Provider\BatchCapable;
 use CourseForge\Ai\Provider\Provider;
 use CourseForge\Ai\Provider\Providers;
+use CourseForge\Ai\Run\RunExtras;
 use CourseForge\Ai\Run\RunManager;
 use CourseForge\Domain\Details;
 use CourseForge\Domain\Pages;
@@ -397,6 +398,12 @@ final class RunTools
             $ceilingPerPage = min($ceilingPerPage, $config['max_tokens']);
         }
 
+        $extras = RunExtras::of(
+            $project,
+            array_map(static fn(array $page): int => (int)$page['id'], $selection['pages']),
+            $mode === Runs::MODE_LIVE,
+        );
+
         return [
             'course_id' => (int)$project['id'],
             'course' => (string)$project['name'],
@@ -422,7 +429,8 @@ final class RunTools
                 'chars_per_token' => self::CHARS_PER_TOKEN,
             ],
             'price' => null,
-            'basis' => self::basis($sample, $pages, $config['max_tokens']),
+            'extras' => $extras,
+            'basis' => [...$extras['lines'], ...self::basis($sample, $pages, $config['max_tokens'])],
             'warnings' => self::estimateWarnings($mode, $batched, $available, $provider, $pages),
             'next_step' => 'Nothing has been spent. Call start_run with the same course_id, pages, chapter_id and '
                 . 'mode to begin.',

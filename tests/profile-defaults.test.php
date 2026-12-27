@@ -125,7 +125,8 @@ test('a course inherits what its profile decided, and can still override it', st
 });
 
 test('a course without a profile, or whose profile went, starts from the installation', static function (): void {
-    $baseline = Details::baseline();
+    // The shipped defaults and, over them, the level the installation starts courses on.
+    $baseline = Details::resolve();
 
     $alone = Projects::create('housestyle', 'Ohne', 'Thema', null);
     $tree = Projects::tree('housestyle', (int)$alone['id']);
@@ -191,6 +192,6 @@ test('set_profile_details decides, reads back, refuses nonsense and resets', sta
 
     $reset = houseCall('set_profile_details', ['profile_id' => $profileId, 'reset_all' => true]);
     same(['features' => [], 'values' => []], $reset['decided'], 'reset_all leaves the profile deciding nothing');
-    same(Details::baseline()['features'], $reset['courses_start_from']['features'],
+    same(Details::resolve()['features'], $reset['courses_start_from']['features'],
         'so its courses start from the installation again');
 });

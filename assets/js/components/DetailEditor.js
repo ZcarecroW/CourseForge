@@ -33,6 +33,8 @@ export const PARAM_ICONS = {
   link_count: 'link',
   audience: 'users',
   research_max_searches: 'search',
+  chapter_research_searches: 'search',
+  page_effort: 'sparkles',
 };
 
 export const paramIcon = (key) => PARAM_ICONS[key] ?? 'hash';
@@ -43,8 +45,22 @@ export const REQUIRES = {
   exercise_count: 'exercises',
   anki_cards: 'anki',
   link_count: 'auto_links',
-  research_max_searches: 'web_research',
+  chapter_research: 'chapter_plans',
+  chapter_research_searches: 'chapter_research',
 };
+
+/** What only means something for a whole course, or for a whole chapter. */
+const COURSE_ONLY = ['course_research'];
+const CHAPTER_UP = ['chapter_plans', 'chapter_research', 'chapter_research_searches'];
+
+/**
+ * The rows of one group at one level. `quality_level` is never among them: it
+ * is a choice of its own, with a control of its own (see QualityLevel).
+ */
+export const rowsOf = (rows, group, level) => rows.filter((row) => row.group === group
+  && row.key !== 'quality_level'
+  && !(COURSE_ONLY.includes(row.key) && ['chapter', 'page'].includes(level))
+  && !(CHAPTER_UP.includes(row.key) && level === 'page'));
 
 export const DetailEditor = {
   name: 'DetailEditor',
@@ -82,7 +98,8 @@ export const DetailEditor = {
     const effective = computed(() => props.details?.effective ?? { features: {}, params: {} });
 
     const overrideCount = computed(() =>
-      Object.keys(own.value.features ?? {}).length + Object.keys(own.value.params ?? {}).length
+      Object.keys(own.value.features ?? {}).length
+      + Object.keys(own.value.params ?? {}).filter((key) => key !== 'quality_level').length
     );
 
     const featureState = (key) => Number(own.value.features?.[key] ?? 0);
@@ -90,6 +107,22 @@ export const DetailEditor = {
     const isEffective = (key) => Boolean(effective.value.features?.[key]);
 
     const setFeature = (key, value) => emit('change', { features: { [key]: value }, params: {} });
+
+    const groups = computed(() => [
+      {
+        key: 'page', icon: 'list-check', title: 'Elements', hint: 'what a page is made of',
+        features: rowsOf(state.features, 'page', props.level), params: rowsOf(state.params, 'page', props.level),
+        paramTitle: 'Values', paramHint: 'how much of each',
+      },
+      {
+        key: 'process', icon: 'sitemap', title: 'Research and planning', hint: 'how a page comes to be written',
+        features: rowsOf(state.features, 'process', props.level), params: rowsOf(state.params, 'process', props.level),
+        paramTitle: 'Limits', paramHint: 'how much of it',
+      },
+    ]);
+
+    const choiceLabel = (param, value) => param.options.find((option) => option.value === value)?.label ?? value;
+    const setChoice = (key, event) => emit('change', { features: {}, params: { [key]: event.target.value || null } });
 
     /** What the box shows: the own value, or nothing plus an inherited placeholder. */
     const paramValue = (key) => {
@@ -121,7 +154,10 @@ export const DetailEditor = {
 
     const resetAll = () => {
       const features = Object.fromEntries(Object.keys(own.value.features ?? {}).map((k) => [k, 0]));
-      const params = Object.fromEntries(Object.keys(own.value.params ?? {}).map((k) => [k, null]));
+      // The level stays: it is chosen in a control of its own, and "drop what
+      // was decided by hand" is most often said to get back to it.
+      const params = Object.fromEntries(Object.keys(own.value.params ?? {})
+        .filter((k) => k !== 'quality_level').map((k) => [k, null]));
       emit('change', { features, params });
     };
 
@@ -131,10 +167,10 @@ export const DetailEditor = {
     };
 
     return {
-      state, parentName, inheritWord, overrideCount,
+      state, parentName, inheritWord, overrideCount, inherited,
       featureState, isInherited, isEffective, setFeature,
       paramValue, paramPlaceholder, paramIsOwn, onParamInput, commitParam, clearParam, paramInactive,
-      paramIcon, resetAll,
+      paramIcon, resetAll, groups, choiceLabel, setChoice,
     };
   },
   template: `
@@ -162,16 +198,16 @@ export const DetailEditor = {
         <span class="legend__item">A decision here passes down to everything below.</span>
       </div>
 
-      <div class="detail-grid" :class="{ 'detail-grid--one': columns === 'one' }">
+      <div v-for="group in groups" :key="group.key" class="detail-grid" :class="{ 'detail-grid--one': columns === 'one' }">
         <section>
           <div class="row gap-2 mb-2">
-            <span class="tile tile--sm tile--accent"><app-icon name="list-check" :size="14"/></span>
-            <span class="eyebrow">Elements</span>
-            <span class="hint">what a page is made of</span>
+            <span class="tile tile--sm tile--accent"><app-icon :name="group.icon" :size="14"/></span>
+            <span class="eyebrow">{{ group.title }}</span>
+            <span class="hint">{{ group.hint }}</span>
           </div>
           <div class="col" style="gap:2px">
-            <div v-for="feature in state.features" :key="feature.key"
-                 class="detail-row" :class="[isEffective(feature.key) ? 'is-on' : 'is-off', { 'is-own': featureState(feature.key) !== 0 }]">
+            <div v-for="feature in group.features" :key="feature.key"
+                 class="detail-row" :style="paramInactive(feature.key) ? 'opacity:.45' : ''" :class="[isEffective(feature.key) ? 'is-on' : 'is-off', { 'is-own': featureState(feature.key) !== 0 }]">
               <span class="detail-row__icon"><app-icon :name="feature.icon" :size="15"/></span>
               <div class="detail-row__text">
                 <div class="detail-row__label">{{ feature.label }}</div>
@@ -190,11 +226,11 @@ export const DetailEditor = {
         <section>
           <div class="row gap-2 mb-2">
             <span class="tile tile--sm tile--accent"><app-icon name="sliders" :size="14"/></span>
-            <span class="eyebrow">Values</span>
-            <span class="hint">how much of each</span>
+            <span class="eyebrow">{{ group.paramTitle }}</span>
+            <span class="hint">{{ group.paramHint }}</span>
           </div>
           <div class="col" style="gap:2px">
-            <div v-for="param in state.params" :key="param.key" class="param-row param-row--iconed"
+            <div v-for="param in group.params" :key="param.key" class="param-row param-row--iconed"
                  :class="{ 'is-own': paramIsOwn(param.key) }"
                  :style="paramInactive(param.key) ? 'opacity:.45' : ''">
               <span class="detail-row__icon"><app-icon :name="paramIcon(param.key)" :size="15"/></span>
@@ -206,7 +242,12 @@ export const DetailEditor = {
                 <div class="detail-row__note truncate" :title="param.description">{{ param.description }}</div>
               </div>
               <div class="param-input">
-                <input :type="param.type === 'text' ? 'text' : 'number'"
+                <select v-if="param.type === 'choice'" :value="paramIsOwn(param.key) ? paramValue(param.key) : ''"
+                        :disabled="busy" :aria-label="param.label" @change="setChoice(param.key, $event)">
+                  <option value="">{{ inheritWord }}: {{ choiceLabel(param, inherited.params[param.key]) }}</option>
+                  <option v-for="option in param.options" :key="option.value" :value="option.value" :title="option.description">{{ option.label }}</option>
+                </select>
+                <input v-else :type="param.type === 'text' ? 'text' : 'number'"
                        :min="param.min" :max="param.max" :step="param.step"
                        :value="paramValue(param.key)"
                        :placeholder="paramPlaceholder(param.key)"
@@ -217,7 +258,7 @@ export const DetailEditor = {
                        @keydown.enter="$event.target.blur()"
                        @blur="commitParam(param.key)">
                 <span v-if="param.unit" class="param-input__unit">{{ param.unit }}</span>
-                <button v-if="paramIsOwn(param.key)" class="btn btn--ghost btn--sm btn--icon"
+                <button v-if="paramIsOwn(param.key) && param.type !== 'choice'" class="btn btn--ghost btn--sm btn--icon"
                         :disabled="busy" title="Follow the level above again"
                         :aria-label="'Stop deciding ' + param.label + ' here'"
                         @click="clearParam(param.key)">

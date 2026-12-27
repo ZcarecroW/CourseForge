@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CourseForge\Domain;
 
+use CourseForge\Ai\Prompt;
 use CourseForge\Support\Config;
 use CourseForge\Support\Text;
 
@@ -129,15 +130,7 @@ final class Research
      */
     public static function store(string $username, int $projectId, string $findings, string $source): array
     {
-        $findings = trim(str_replace(["\r\n", "\r"], "\n", $findings));
-        $truncated = false;
-
-        if (mb_strlen($findings) > self::MAX_CHARS) {
-            $cut = mb_substr($findings, 0, self::MAX_CHARS);
-            $break = mb_strrpos($cut, "\n");
-            $findings = rtrim($break !== false && $break > self::MAX_CHARS / 2 ? mb_substr($cut, 0, $break) : $cut);
-            $truncated = true;
-        }
+        ['text' => $findings, 'truncated' => $truncated] = Text::cutAtLine($findings, self::MAX_CHARS);
 
         Projects::update($username, $projectId, [
             'research_md' => $findings,
@@ -151,7 +144,7 @@ final class Research
     }
 
     /** Anything unrecognised is a person, because a person is the one that cannot be checked. */
-    private static function source(string $source): string
+    public static function source(string $source): string
     {
         return in_array($source, [self::SOURCE_CLIENT, self::SOURCE_MODEL, self::SOURCE_MANUAL], true)
             ? $source
@@ -178,9 +171,40 @@ final class Research
         $at = self::at($project);
         $when = $at === null ? 'an unknown date' : gmdate('j F Y', $at);
 
-        return "Researched facts about this topic, established on " . $when . ". Prefer these over what you "
-            . "remember, treat them as true as of that date, and say which version or date a statement holds for "
-            . "when it matters:\n\n" . $findings;
+        return "Researched facts about this topic, established on " . $when . ". They are newer than what you "
+            . "remember: where the two disagree, these are right. Teach from them wherever they touch what you are "
+            . "writing - the current way as the ordinary way, with the names and versions given here - and say which "
+            . "version or date a statement holds for when it matters:\n\n" . $findings;
+    }
+
+    /**
+     * Whether a course is to be researched before its outline is designed.
+     *
+     * Either switch asks for it: the briefing itself, and searching on every
+     * page - which is what a course from before 5.6 has, and which always
+     * meant that a client researches the course first.
+     *
+     * @param array<string,bool> $features the course's resolved features
+     */
+    public static function isWanted(array $features): bool
+    {
+        return ($features['course_research'] ?? false) || ($features['web_research'] ?? false);
+    }
+
+    /**
+     * The findings as an outline is given them: the facts, then what to do
+     * with them. Empty when there are none.
+     *
+     * @param array<string,string> $library
+     * @param array<string,scalar|null> $vars
+     * @param array<string,mixed> $project
+     */
+    public static function forOutline(array $library, array $vars, array $project): string
+    {
+        return !self::has($project) ? '' : Prompt::join(
+            Prompt::slotOrDefault($library, 'research_block', $vars, '{{research_block}}'),
+            Prompt::slot($library, 'research_outline_rules', $vars),
+        );
     }
 
     /**
@@ -220,6 +244,8 @@ final class Research
         - Where the official documentation now lives, as URLs.
         - What practitioners currently recommend, where that differs from what the documentation says.
         - Anything version-dependent that the course will have to state a version for.
+        - New capabilities a learner should be taught, each with one sentence on what it is for. The outline gives
+          them their pages, and the chapters are looked up in detail later.
 
         Rules:
         - Prefer official documentation, release notes, changelogs and specifications over blog posts and tutorials.

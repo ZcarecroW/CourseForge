@@ -907,3 +907,55 @@ button.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .kv:last-child { border-bottom: 0; }
 .kv__key { display: inline-flex; align-items: center; gap: 8px; color: var(--text-dim); min-width: 0; }
 .kv__value { margin-left: auto; font-variant-numeric: tabular-nums; text-align: right; }
+
+/* -- quality levels -------------------------------------------------------- */
+
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--s-3);
+}
+.level-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.level-card:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-hover); }
+.level-card:focus-visible { outline: none; box-shadow: var(--ring); }
+.level-card.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.level-card:disabled { cursor: default; opacity: .7; }
+.level-card__head { display: flex; align-items: center; gap: var(--s-2); }
+.level-card__name { flex: 1; font-weight: 600; }
+.level-card__text { font-size: .8125rem; line-height: 1.5; color: var(--text-muted); }
+.level-card__list { display: grid; gap: 3px; font-size: .75rem; line-height: 1.4; color: var(--text-muted); }
+.level-card__list > span { display: flex; align-items: baseline; gap: 6px; }
+.level-card__cost { margin-top: auto; padding-top: var(--s-2); font-size: .75rem; font-weight: 600; color: var(--text); }
+
+.param-input select { max-width: 230px; }
+
+/* -- chapter plans, repeated passages, checks ------------------------------ */
+
+.plan-editor { height: min(56vh, 620px); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+
+.overlap { padding: var(--s-3); border: 1px solid var(--border-soft); border-radius: var(--r-md); }
+.overlap__pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--s-4);
+  margin-top: var(--s-3);
+}
+.overlap__pair p { white-space: pre-line; overflow-wrap: anywhere; }
+
+.review-change { font-size: .8125rem; }
+.review-change summary { cursor: pointer; }
+.review-change p { margin-top: var(--s-2); padding: var(--s-2) var(--s-3); white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--r-sm); }
+.review-change__before { background: var(--danger-soft); }
+.review-change__after { background: var(--success-soft); }

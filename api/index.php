@@ -26,6 +26,7 @@ use CourseForge\Api\SetupController;
 use CourseForge\Api\TagController;
 use CourseForge\Api\UpdateController;
 use CourseForge\Api\UserController;
+use CourseForge\Api\WritingController;
 use CourseForge\Security\Auth;
 use CourseForge\Security\Session;
 use CourseForge\Support\HttpException;
@@ -119,6 +120,13 @@ $router->add('POST', 'projects/{id}/scopes', [ProjectController::class, 'planSco
 $router->add('PUT', 'projects/{id}/details', [ProjectController::class, 'updateDetails']);
 $router->add('POST', 'projects/{id}/typography', [ProjectController::class, 'typography']);
 $router->add('PUT', 'projects/{id}/research', [ProjectController::class, 'updateResearch']);
+$router->add('POST', 'projects/{id}/research', [WritingController::class, 'generateResearch']);
+$router->add('GET', 'projects/{id}/plans', [WritingController::class, 'plans']);
+$router->add('GET', 'projects/{id}/chapters/{chapterId}/plan', [WritingController::class, 'plan']);
+$router->add('PUT', 'projects/{id}/chapters/{chapterId}/plan', [WritingController::class, 'savePlan']);
+$router->add('POST', 'projects/{id}/chapters/{chapterId}/plan', [WritingController::class, 'generatePlan']);
+$router->add('GET', 'projects/{id}/overlaps', [WritingController::class, 'overlaps']);
+$router->add('GET', 'projects/{id}/usage', [WritingController::class, 'usage']);
 $router->add('POST', 'projects/{id}/transfer', [ProjectController::class, 'transfer'], admin: true);
 
 $router->add('POST', 'projects/{id}/tags', [ProjectController::class, 'attachTag']);
@@ -129,6 +137,7 @@ $router->add('PUT', 'projects/{id}/chapters/{chapterId}', [PageController::class
 $router->add('GET', 'projects/{id}/pages/{pageId}', [PageController::class, 'show']);
 $router->add('PUT', 'projects/{id}/pages/{pageId}', [PageController::class, 'update']);
 $router->add('POST', 'projects/{id}/pages/{pageId}/generate', [PageController::class, 'generate']);
+$router->add('POST', 'projects/{id}/pages/{pageId}/review', [WritingController::class, 'review']);
 
 $router->add('GET', 'runs', [RunController::class, 'all']);
 $router->add('GET', 'projects/{id}/runs', [RunController::class, 'index']);

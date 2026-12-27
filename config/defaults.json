@@ -136,15 +136,73 @@
         "description": "Lets the AI drop (🔗 Title) cross references, which CourseForge turns into real BookStack links after publishing.",
         "default": false
       },
-      "web_research": {
-        "order": 140,
+      "course_research": {
+        "order": 200,
+        "group": "process",
         "icon": "search",
-        "label": "Web research",
-        "description": "Look up the current state of the topic before writing - latest versions, current documentation, recent releases - and cite what was found. Costs money on most providers, and a client connected over MCP does its own searching instead.",
+        "label": "Course briefing",
+        "description": "The subject is researched once before the outline is designed: current versions, what changed, what was removed. The outline and every page are written against it.",
+        "default": false
+      },
+      "chapter_plans": {
+        "order": 210,
+        "group": "process",
+        "icon": "list-check",
+        "label": "Plan each chapter first",
+        "description": "One request per chapter, before any of its pages: which sections and examples each page gets, what it introduces and what it builds on. It is what keeps pages from repeating each other, in the batch queue too.",
+        "default": false
+      },
+      "chapter_research": {
+        "order": 220,
+        "group": "process",
+        "icon": "search",
+        "label": "Research each chapter plan",
+        "description": "The plan looks its chapter up on the web and brings back checked excerpts and code from the current documentation for the pages to teach from. Needs chapter plans, and a model that can search or a client connected over MCP.",
+        "default": false
+      },
+      "web_research": {
+        "order": 230,
+        "group": "process",
+        "icon": "search",
+        "label": "Search on every page",
+        "description": "Every page looks its own topic up on the web before it is written, and lists its sources. The most expensive kind of research, because it is paid for page by page; researching the chapter plans usually finds more for less. A client connected over MCP does its own searching.",
+        "default": false
+      },
+      "previous_pages": {
+        "order": 240,
+        "group": "process",
+        "icon": "layers",
+        "label": "Write on from the earlier pages",
+        "description": "Each page is given the full text of the pages before it in its chapter, so it continues them instead of guessing what they said. The pages of a chapter are then written one after the other. The batch queue writes them all at once and relies on the plan.",
+        "default": false
+      },
+      "fact_check": {
+        "order": 250,
+        "group": "process",
+        "icon": "check",
+        "label": "Check facts after writing",
+        "description": "Every finished page is compared with the researched facts, and statements or code that contradict them are corrected. One more request per page.",
+        "default": false
+      },
+      "fix_overlaps": {
+        "order": 260,
+        "group": "process",
+        "icon": "copy",
+        "label": "Correct repeated passages",
+        "description": "CourseForge looks for passages two pages share, which costs nothing. With this on, the later page is shortened to a reference where it repeats an earlier one, which costs a request for each page affected.",
         "default": false
       }
     },
     "params": {
+      "quality_level": {
+        "order": 1,
+        "group": "process",
+        "label": "Quality level",
+        "type": "choice",
+        "description": "How much is spent on research, planning and checking. A level sets the values below it; anything decided by hand stays as decided.",
+        "unit": "",
+        "default": "balanced"
+      },
       "min_length": {
         "order": 10,
         "label": "Minimum length",
@@ -228,7 +286,110 @@
         "min": 0,
         "max": 20,
         "step": 1,
-        "default": 0
+        "default": 0,
+        "group": "process"
+      },
+      "chapter_research_searches": {
+        "order": 85,
+        "group": "process",
+        "label": "Searches per chapter plan",
+        "unit": "searches",
+        "type": "int",
+        "min": 0,
+        "max": 50,
+        "step": 1,
+        "default": 6,
+        "description": "How many searches one chapter plan may run. 0 lets the model decide."
+      },
+      "page_effort": {
+        "order": 90,
+        "group": "process",
+        "label": "Thinking effort",
+        "type": "choice",
+        "unit": "",
+        "default": "default",
+        "description": "How much the page model thinks before it writes. It changes the thinking, hardly the length of the page: use the lengths for that. Models without such a setting ignore it.",
+        "options": [
+          {
+            "value": "default",
+            "label": "As the model decides",
+            "description": "Nothing is sent, so every model works at its own setting."
+          },
+          {
+            "value": "low",
+            "label": "Low",
+            "description": "Cheaper and faster, and the model checks its own work less."
+          },
+          {
+            "value": "medium",
+            "label": "Medium",
+            "description": "What current Claude models do by themselves."
+          },
+          {
+            "value": "high",
+            "label": "High",
+            "description": "More thinking per page, for difficult subjects."
+          }
+        ]
+      }
+    },
+    "levels": {
+      "classic": {
+        "order": 10,
+        "label": "As in 5.5",
+        "cost": "",
+        "features": {},
+        "params": {},
+        "description": "Adds nothing: every page is written on its own from the course map, and only what is switched on by hand happens. Courses made before 5.6 are on this until somebody chooses."
+      },
+      "lean": {
+        "order": 20,
+        "label": "Lean",
+        "cost": "about three quarters",
+        "description": "Short pages for little money. The subject is researched once for the whole course, and every chapter is planned before it is written, without searches of its own.",
+        "features": {
+          "course_research": true,
+          "chapter_plans": true
+        },
+        "params": {
+          "min_length": 1000,
+          "max_length": 2000
+        }
+      },
+      "balanced": {
+        "order": 30,
+        "label": "Balanced",
+        "cost": "about a third more",
+        "description": "For most courses. Every chapter plan is researched and brings checked excerpts from the current documentation, and each page continues the ones before it.",
+        "features": {
+          "course_research": true,
+          "chapter_plans": true,
+          "chapter_research": true,
+          "previous_pages": true
+        },
+        "params": {
+          "min_length": 1500,
+          "max_length": 3500
+        }
+      },
+      "thorough": {
+        "order": 40,
+        "label": "Thorough",
+        "cost": "at least twice as much",
+        "description": "For subjects that move fast or have to be right. Longer pages and deeper research, and every page is checked against the facts and against the other pages after it is written.",
+        "features": {
+          "course_research": true,
+          "chapter_plans": true,
+          "chapter_research": true,
+          "previous_pages": true,
+          "fact_check": true,
+          "fix_overlaps": true
+        },
+        "params": {
+          "min_length": 2500,
+          "max_length": 5500,
+          "chapter_research_searches": 12
+        }
       }
     }
   },
@@ -342,12 +503,20 @@
       "group": "structure",
       "order": 365,
       "label": "Researched facts",
-      "description": "Inserted into the outline brief and into every page brief, but only when research has been stored on the course - by a client over MCP through store_research, by a provider with a search tool, or by hand. Empty falls back to a built-in block that carries the findings and the date they were established. Keep {{research_block}}, which is the findings with their date already wrapped around them; {{research_findings}} is the same text bare, for a wording of your own.",
+      "description": "Inserted into the outline brief and into every page brief, ahead of the course map, but only when research has been stored on the course - by a client over MCP through store_research, by a model with a search tool, or by hand. Empty falls back to a built-in block that carries the findings and the date they were established. Keep {{research_block}}, which is the findings with their date already wrapped around them; {{research_findings}} is the same text bare, for a wording of your own.",
       "placeholders": [
         "research_block",
         "research_findings"
       ],
       "value": "{{research_block}}"
+    },
+    "research_outline_rules": {
+      "group": "structure",
+      "order": 366,
+      "label": "Researched facts – rules for the outline",
+      "description": "Sent after the researched facts when an outline is designed. It is what gets a new feature onto a page: a page is written from its scope, so a finding no scope names is a finding no page will teach.",
+      "placeholders": [],
+      "value": "The researched facts decide what this course teaches:\n- Give every finding that changes what a learner does, or how, a place in the course: name it in the scope of the page that teaches it. A page is written from its scope, so a finding that no scope names will not be taught anywhere.\n- Give a new capability a learner should master a page of its own. Fold a small change into the page it belongs to.\n- Teach the current way as the ordinary way. Mention an outdated way only where a learner will still meet it.\n- Plan no page on anything the findings say has been removed."
     },
     "structure_tags_rules": {
       "group": "structure",
@@ -385,6 +554,51 @@
         "language"
       ],
       "value": "Course outline, with the scopes that are already planned:\n\n{{course_structure_full}}\n\nPlan the scope of each of these pages:\n\n{{page_list}}\n\nWrite the scopes in {{language}}, keeping technical terms, code identifiers and product names in their original form."
+    },
+    "chapter_plan_system": {
+      "group": "structure",
+      "order": 70,
+      "label": "Chapter plan – system prompt",
+      "description": "System prompt for planning a chapter before its pages are written. Every page of the chapter is written from the answer, so it is where sections, examples and facts are divided between the pages. Keep the \"## Page: \" headings: a page finds its part by its title.",
+      "placeholders": [
+        "language",
+        "book_title",
+        "plan_max_chars"
+      ],
+      "value": "You are the lead author of the course \"{{book_title}}\". Before any page of a chapter is written, you write the chapter's plan: the one document all its pages are written from. Several writers may work from it at the same time without seeing each other's pages, so whatever they need to agree on has to be in it. You do not write the pages.\n\nAnswer with nothing but the plan, in Markdown, in exactly this form:\n\n## Facts to teach from\nWhat a writer would otherwise get wrong or have to guess: current versions, exact names, signatures, options and defaults, changed and removed behaviour. Short excerpts and code in fenced blocks where the exact form matters. Behind each fact the version or date it holds for.\n\n## Page: <the page's title, copied exactly>\n- **Introduces:** the terms and names this page explains for the first time in the course\n- **Builds on:** the pages whose content is taken as known, by title, and what is used from them\n- **Sections:** its sections in order, each with half a sentence on what it says\n- **Examples:** the concrete examples and tasks it works with\n- **Facts:** which of the facts above this page has to teach\n- **Leaves out:** what a reader might expect here but another page covers, with that page's title\n\nOne \"## Page: \" part for every page of the chapter, in order.\n\n## Sources\nThe pages you actually read, as Markdown links. Leave this part out if you read none.\n\nRules:\n- Every term, section and example belongs to exactly one page. The course map is binding for what other chapters own.\n- Choose examples that grow: one page introduces a case, the next extends it. Say on both pages what is taken over, down to the names used in code.\n- Give every fact a page. A fact no page needs does not belong in the plan.\n- Never invent a version, a name, a signature or a source. Write what you could not establish as an open question under the page it concerns.\n- Be specific: \"a shopping basket with three price rules\", not \"a practical example\".\n- Stay under {{plan_max_chars}} characters. Write in {{language}}, keeping code, identifiers and product names as they are."
+    },
+    "chapter_plan_research": {
+      "group": "structure",
+      "order": 71,
+      "label": "Chapter plan – with research",
+      "description": "Added to the chapter plan prompt when the plan is researched. Written for a model with a search tool and for a client connected over MCP alike.",
+      "placeholders": [
+        "chapter_research_searches"
+      ],
+      "value": "Research before you plan. Look up on the web what this chapter teaches, not just whether a new version is out:\n- Read the current official documentation, reference and release notes for the subjects of these pages. Prefer them over blog posts and tutorials.\n- Bring back what the pages have to get exactly right: signatures, option names, defaults, command lines, and for each important subject one short code excerpt as the documentation shows it. A page can only teach a new feature correctly from an excerpt, not from the news that it exists.\n- Check the examples you plan against what you read.\n- Never cite a page you did not read."
+    },
+    "chapter_plan_memory": {
+      "group": "structure",
+      "order": 72,
+      "label": "Chapter plan – without research",
+      "description": "Added to the chapter plan prompt when the plan is made without searching.",
+      "placeholders": [],
+      "value": "You are planning without a web search. Put into \"Facts to teach from\" what the researched facts of the course say about this chapter and what you are certain of, and nothing you would have to look up. Leave the \"Sources\" part out."
+    },
+    "chapter_plan_user": {
+      "group": "structure",
+      "order": 73,
+      "label": "Chapter plan – request",
+      "description": "The request for one chapter plan.",
+      "placeholders": [
+        "chapter_index",
+        "chapter_title",
+        "chapter_description",
+        "page_list",
+        "language",
+        "feedback"
+      ],
+      "value": "Plan chapter {{chapter_index}}: {{chapter_title}}\n\n{{chapter_description}}\n\nIts pages, each with what it alone teaches:\n\n{{page_list}}"
     },
     "page_system": {
       "group": "page",
@@ -433,7 +647,7 @@
         "course_structure",
         "course_structure_full"
       ],
-      "value": "Course context, for orientation only. Never summarise it, never repeat it and never write about the course itself.\n\nCourse: {{book_title}}\nBrief: {{topic}}\n\n{{book_description}}\n\nCourse map - every chapter, and every page numbered chapter.page with what it alone teaches:\n\n{{course_structure}}\n\nThe map divides the subject between the pages. Teach what your page owns. For anything the map gives to another page, rely on it if that page comes earlier and leave it to that page if it comes later - name the page in one sentence instead of explaining it again."
+      "value": "About the course. It is here so that you know where your page stands: never summarise it, and never write about the course itself.\n\nCourse: {{book_title}}\nBrief: {{topic}}\n\n{{book_description}}\n\nCourse map - every chapter, and every page numbered chapter.page with what it alone teaches:\n\n{{course_structure}}\n\nThe map divides the subject between the pages. Teach what your page owns. For anything the map gives to another page, rely on it if that page comes earlier and leave it to that page if it comes later - name the page in one sentence instead of explaining it again."
     },
     "page_chapter_block": {
       "group": "page",
@@ -446,6 +660,16 @@
         "chapter_description"
       ],
       "value": "Chapter {{chapter_index}}: {{chapter_title}}\nWhat this chapter must leave the reader able to do:\n\n{{chapter_description}}"
+    },
+    "page_plan_block": {
+      "group": "page",
+      "order": 46,
+      "label": "Page – chapter plan",
+      "description": "The plan of the chapter, sent with the chapter to each of its pages when there is one. The same for every page of the chapter, so it is cached.",
+      "placeholders": [
+        "chapter_plan"
+      ],
+      "value": "The plan of this chapter. Every page of the chapter is written from it, so keep to it:\n- Your page is the part headed with your page's title. Write its sections, use its examples, explain what it introduces and teach the facts it is given.\n- The facts were checked and are newer than what you remember. Where the two disagree, the facts are right. Use names, signatures and code as they are written there.\n- The other parts belong to other pages. Do not explain what they introduce and do not use their examples.\n- If your page has no part of its own, write it from its scope and stay clear of what the others are given.\n- Never mention the plan.\n\n{{chapter_plan}}"
     },
     "page_user": {
       "group": "page",
@@ -481,6 +705,14 @@
       ],
       "value": "Already written in this chapter, with their sections. Do not teach any of this again - build on it, and refer to the page by its number where the reader needs it:\n\n{{written_pages}}"
     },
+    "page_earlier_block": {
+      "group": "page",
+      "order": 54,
+      "label": "Page – earlier pages of the chapter",
+      "description": "Put in front of the earlier pages of the chapter when a page is given their full text (Write on from the earlier pages). The pages follow it word for word.",
+      "placeholders": [],
+      "value": "The pages of this chapter that are already written, complete and in reading order. The reader has just read them. Write the next page as their continuation: use the same terms, carry on their examples with the same names, and do not explain again what they explained - one sentence of reference is enough. They are not a template: do not copy their wording or their structure."
+    },
     "extra_context_block": {
       "group": "page",
       "order": 60,
@@ -501,6 +733,45 @@
         "feedback"
       ],
       "value": "This page already exists in the following version:\n\n{{existing_content}}\n\nRewrite it completely, applying this feedback:\n\n{{feedback}}\n\nRules for the rewrite:\n- Keep everything that already works, including correct examples, diagrams, formulas and wording, unless the feedback asks for a change.\n- Address every point of the feedback explicitly in the content.\n- Return the full page again in the same format and at the same or better length. No diff, no change log, no commentary about what you changed."
+    },
+    "review_system": {
+      "group": "page",
+      "order": 80,
+      "label": "Check – system prompt",
+      "description": "System prompt for checking a finished page (Check facts after writing, Correct repeated passages). CRITICAL: the answer is parsed. Keep the replacement block format and the word NOTHING.",
+      "placeholders": [
+        "language"
+      ],
+      "value": "You are the technical reviewer of a course. You are given one finished page and correct it with as few changes as possible.\n\nAnswer with nothing but replacement blocks, or with the single word NOTHING if the page needs no correction. A block looks exactly like this:\n\n<<<<<<< FIND\nthe passage to replace, copied from the page character for character\n=======\nwhat goes in its place\n>>>>>>> REPLACE\nWHY: one short sentence\n\nRules:\n- FIND has to occur exactly once in the page. Copy whole lines, and as few as possible.\n- Keep the page's language ({{language}}), tone and Markdown. Never leave a code block or a list half open.\n- Correct mistakes only. Do not polish the style, do not add topics, do not shorten what is right."
+    },
+    "review_facts": {
+      "group": "page",
+      "order": 81,
+      "label": "Check – facts",
+      "description": "Added to a check when facts are compared.",
+      "placeholders": [],
+      "value": "Compare the page with the researched facts of the course and with the facts in the chapter plan. Correct every statement, name, signature, option, version and piece of code that contradicts them, and code that cannot work as written. A statement the facts say nothing about stays as it is unless you are certain it is wrong."
+    },
+    "review_overlaps": {
+      "group": "page",
+      "order": 82,
+      "label": "Check – repeated passages",
+      "description": "Added to a check when the page shares passages with an earlier page.",
+      "placeholders": [
+        "overlaps"
+      ],
+      "value": "This page explains again what earlier pages of the course already explain. For each pair below, decide whether the passage on this page is a repetition. If it is, replace it with one or two sentences that recall the point and name the earlier page by its title, and keep whatever is new. Leave it alone where this page goes further, applies the point to something else or only mentions it.\n\n{{overlaps}}"
+    },
+    "review_user": {
+      "group": "page",
+      "order": 83,
+      "label": "Check – request",
+      "description": "The request for one check.",
+      "placeholders": [
+        "page_title",
+        "existing_content"
+      ],
+      "value": "The page \"{{page_title}}\":\n\n{{existing_content}}"
     },
     "feature_objectives_on": {
       "group": "features",
@@ -738,7 +1009,7 @@
     "feature_web_research_on": {
       "group": "features",
       "order": 141,
-      "label": "Web research – enabled",
+      "label": "Search on every page – enabled",
       "description": "Appended when web research is on for this page. Written for two readers at once: the model CourseForge sends the page to, which may have a server-side search tool attached, and a client connected over MCP, which reads this out of the page brief and searches with its own tool. Both are told the same thing, because the requirement is the same.",
       "placeholders": [
         "page_title",
@@ -749,7 +1020,7 @@
     "feature_web_research_off": {
       "group": "features",
       "order": 142,
-      "label": "Web research – disabled",
+      "label": "Search on every page – disabled",
       "description": "Appended when web research is off. Leave empty to send nothing, which is what it does.",
       "placeholders": [],
       "value": ""

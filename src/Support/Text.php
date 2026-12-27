@@ -106,6 +106,30 @@ final class Text
         return preg_match_all($pattern, $value) ?: 0;
     }
 
+    /**
+     * A Markdown text held to a length, cut at the end of a line.
+     *
+     * A text that stops in the middle of a URL is worse than one that stops a
+     * paragraph early. A fence the cut left open is closed again, so that what
+     * follows the text in a prompt is not read as code.
+     *
+     * @return array{text:string,truncated:bool}
+     */
+    public static function cutAtLine(string $text, int $max): array
+    {
+        $text = trim(str_replace(["\r\n", "\r"], "\n", $text));
+        if (mb_strlen($text) <= $max) {
+            return ['text' => $text, 'truncated' => false];
+        }
+        $cut = mb_substr($text, 0, $max);
+        $break = mb_strrpos($cut, "\n");
+        $cut = rtrim($break !== false && $break > $max / 2 ? mb_substr($cut, 0, $break) : $cut);
+        if ((int)preg_match_all('/^```/m', $cut) % 2 === 1) {
+            $cut .= "\n```";
+        }
+        return ['text' => $cut, 'truncated' => true];
+    }
+
     /** One-line excerpt for error messages. */
     public static function snippet(string $value, int $length = 300): string
     {

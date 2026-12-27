@@ -53,6 +53,9 @@ final class Runs
     public const ITEM_WORKING = 'working';
     public const ITEM_DONE = 'succeeded';
 
+    /** The slot of a run that checks pages instead of writing them. */
+    public const SLOT_REVIEW = 'review';
+
     /* ---------------------------------------------------------------- create */
 
     /**
@@ -67,8 +70,8 @@ final class Runs
      * per page rejects the second claim, and a failed submission deletes a run
      * that never had a remote id.
      *
-     * @param array{mode:string,provider:string,ai_id:string,model:string} $meta
-     * @param array<int,array{page_id:int,custom_id:string,title:string}> $items
+     * @param array{mode:string,provider:string,ai_id:string,model:string,options?:array<string,mixed>} $meta
+     * @param array<int,array{page_id:int,custom_id:string,title:string,chain?:int|null}> $items
      */
     public static function reserve(
         string $username,
@@ -86,23 +89,24 @@ final class Runs
                     'INSERT INTO batch_jobs
                         (username, project_id, profile_id, slot, mode, provider, ai_id, model,
                          remote_id, remote_state, remote_ref, status, error, counts,
-                         created_at, updated_at, polled_at, finished_at, expires_at)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                         created_at, updated_at, polled_at, finished_at, expires_at, options)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     [
                         $username, $projectId, $profileId, $slot, $meta['mode'],
                         $meta['provider'], $meta['ai_id'], $meta['model'],
                         '', '', '',
                         self::PREPARING, '', '{}',
                         $now, $now, 0, 0, 0,
+                        json_encode((object)($meta['options'] ?? [])) ?: '{}',
                     ]
                 );
                 $runId = Db::lastId();
 
                 foreach ($items as $item) {
                     Db::run(
-                        'INSERT INTO batch_items (job_id, page_id, custom_id, title, status, error, attempts, started_at)
-                         VALUES (?,?,?,?,?,?,0,0)',
-                        [$runId, $item['page_id'], $item['custom_id'], $item['title'], self::ITEM_PENDING, '']
+                        'INSERT INTO batch_items (job_id, page_id, custom_id, title, status, error, attempts, started_at, chain)
+                         VALUES (?,?,?,?,?,?,0,0,?)',
+                        [$runId, $item['page_id'], $item['custom_id'], $item['title'], self::ITEM_PENDING, '', $item['chain'] ?? null]
                     );
                 }
                 return $runId;
@@ -159,6 +163,28 @@ final class Runs
         Db::run(
             'UPDATE batch_jobs SET status = ?, updated_at = ? WHERE id = ?',
             [self::SUBMITTED, time(), $runId]
+        );
+    }
+
+    /** What a run was asked to do beyond writing its pages. @return array<string,mixed> */
+    public static function options(array $run): array
+    {
+        $options = json_decode((string)($run['options'] ?? '{}'), true);
+        return is_array($options) ? $options : [];
+    }
+
+    /**
+     * Batches that wait for their chapters to be planned before they can be
+     * sent, oldest first. See BatchDriver::prepareNext().
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    public static function preparing(): array
+    {
+        return Db::rows(
+            "SELECT * FROM batch_jobs WHERE mode = ? AND status = ? AND remote_id = '' AND options LIKE '%\"prepare\":true%'
+              ORDER BY created_at, id",
+            [self::MODE_BATCH, self::PREPARING]
         );
     }
 
@@ -265,7 +291,7 @@ final class Runs
     /** @param array<string,mixed> $fields */
     public static function update(int $runId, array $fields): void
     {
-        $writable = ['remote_state', 'remote_ref', 'status', 'error', 'counts', 'polled_at', 'finished_at', 'expires_at'];
+        $writable = ['remote_state', 'remote_ref', 'status', 'error', 'counts', 'options', 'polled_at', 'finished_at', 'expires_at'];
         $set = [];
         $args = [];
         foreach ($fields as $key => $value) {
@@ -376,6 +402,12 @@ final class Runs
      * screen mentions the other - so the page really can be handed to somebody
      * else mid-flight. The token is what tells the two attempts apart afterwards.
      *
+     * Pages that carry the same `chain` are written one after another, in the
+     * order they were queued: such a page is given the text of the ones before
+     * it, and two workers side by side would each find the other's missing. So
+     * a page whose chain has one in hand, or one still waiting ahead of it, is
+     * passed over, and the worker takes one of another chapter instead.
+     *
      * @return array<string,mixed>|null
      */
     public static function claimNextItem(): ?array
@@ -386,11 +418,16 @@ final class Runs
                    FROM batch_items i
                    JOIN batch_jobs j ON j.id = i.job_id
                   WHERE j.mode = ? AND j.status IN (?,?) AND i.status = ?
+                    AND (i.chain IS NULL OR NOT EXISTS (
+                            SELECT 1 FROM batch_items x
+                             WHERE x.job_id = i.job_id AND x.chain = i.chain
+                               AND (x.status = ? OR (x.status = ? AND x.id < i.id))))
                   ORDER BY (SELECT COUNT(*) FROM batch_items w JOIN batch_jobs wj ON wj.id = w.job_id
                              WHERE wj.username = j.username AND w.status = ?),
                            j.created_at, i.id
                   LIMIT 1',
-                [self::MODE_LIVE, self::SUBMITTED, self::RUNNING, self::ITEM_PENDING, self::ITEM_WORKING]
+                [self::MODE_LIVE, self::SUBMITTED, self::RUNNING, self::ITEM_PENDING,
+                    self::ITEM_WORKING, self::ITEM_PENDING, self::ITEM_WORKING]
             );
             if ($row === null) {
                 return null;
@@ -431,7 +468,7 @@ final class Runs
     public static function staleItems(int $olderThanSeconds): array
     {
         return Db::rows(
-            'SELECT i.*, j.project_id, j.username
+            'SELECT i.*, j.project_id, j.username, j.slot
                FROM batch_items i
                JOIN batch_jobs j ON j.id = i.job_id
               WHERE i.status = ? AND i.started_at > 0 AND i.started_at < ?',

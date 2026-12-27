@@ -14,7 +14,7 @@ final class Chapters
      * copy of what the course's first destination holds, and
      * `Publish\Targets::mirror()` is the one thing that writes them.
      */
-    private const WRITABLE = ['idx', 'title', 'description', 'settings'];
+    private const WRITABLE = ['idx', 'title', 'description', 'settings', 'plan_md', 'plan_at', 'plan_source', 'plan_key'];
 
     /** @return array<string,mixed>|null */
     public static function find(int $projectId, int $id): ?array

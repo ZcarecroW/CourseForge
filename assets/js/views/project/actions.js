@@ -138,6 +138,13 @@ export const saveResearch = (research) => run(async () => {
   return result;
 }, 'Save research');
 
+/** Has the profile's outline model research the course. Takes a while: it searches the web. */
+export const runResearch = () => run(async () => {
+  const result = applyProject(await post(`projects/${projectId()}/research`));
+  toast.success('The course was researched.');
+  return result;
+}, 'Research');
+
 /* ----------------------------------------------------------------- settings */
 
 export const saveSettings = (fields, { silent = false } = {}) => run(async () => {

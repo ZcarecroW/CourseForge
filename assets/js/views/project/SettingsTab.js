@@ -8,10 +8,11 @@ import { busy, saveSettings, tagAdd, tagRemove, tagInherit, tagToggle, fixTypogr
 import AppIcon from '@/components/AppIcon.js';
 import AppModal from '@/components/AppModal.js';
 import TagPicker from '@/components/TagPicker.js';
+import UsageCard from '@/views/project/UsageCard.js';
 
 export const SettingsTab = {
   name: 'SettingsTab',
-  components: { AppIcon, AppModal, TagPicker },
+  components: { AppIcon, AppModal, TagPicker, UsageCard },
   setup() {
     const project = openCourse;
     const confirmDelete = ref(false);
@@ -285,6 +286,8 @@ export const SettingsTab = {
             <div class="fact"><app-icon name="clock" :size="15" class="dim none"/><div class="fact__text"><div class="fact__label">Updated</div><div class="fact__value">{{ formatDateTime(project.updated_at) }}</div></div></div>
           </div>
         </section>
+
+        <usage-card/>
 
         <section class="card" style="border-color:var(--danger-line)">
           <div class="card__head">

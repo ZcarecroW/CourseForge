@@ -24,6 +24,10 @@ final class StructureGenerator
         $feedback = trim($feedback);
         $refine = $feedback !== '' && $existing !== '';
 
+        // Before anything else, because everything below reads it: an outline
+        // cannot be designed against facts that are looked up afterwards.
+        $project = Researcher::ensure($profile, $project);
+
         $pool = Text::splitList((string)$project['tag_pool']);
         $autoTags = (int)$project['auto_tags'] === 1;
         $strictPool = (int)$project['tag_pool_strict'] === 1 && $pool !== [];
@@ -54,9 +58,7 @@ final class StructureGenerator
             // An outline designed against last year's facts puts last year's
             // chapters in it, and every page written afterwards inherits that
             // - which is the one thing researching a page cannot fix later.
-            Research::has($project)
-                ? Prompt::slotOrDefault($library, 'research_block', $vars, '{{research_block}}')
-                : '',
+            Research::forOutline($library, $vars, $project),
             Prompt::slotOrDefault($library, 'language_instruction', $vars, 'Write every title and description in {{language}}.')
         );
 
@@ -73,14 +75,16 @@ final class StructureGenerator
         // a fact beside the prompt that each provider turns into its own search
         // tool. It used to reach only pages, which meant a course could be told
         // to stay current and then have its chapter list designed entirely from
-        // memory - the one decision every page afterwards is bound by.
+        // memory - the one decision every page afterwards is bound by. With a
+        // briefing stored the looking up is done, and is not paid for again.
         return Completion::run(
             $profile,
             'overview',
             $system,
             $user,
-            (bool)($details['features']['web_research'] ?? false),
+            (bool)($details['features']['web_research'] ?? false) && !Research::has($project),
             max(0, (int)($details['params']['research_max_searches'] ?? 0)),
+            for: ['project_id' => (int)$project['id'], 'kind' => 'outline'],
         );
     }
 

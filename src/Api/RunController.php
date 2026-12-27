@@ -9,6 +9,7 @@ use CourseForge\Ai\PageGenerator;
 use CourseForge\Ai\Provider\BatchCapable;
 use CourseForge\Ai\Provider\Provider;
 use CourseForge\Ai\Provider\Providers;
+use CourseForge\Ai\Run\RunExtras;
 use CourseForge\Ai\Run\RunManager;
 use CourseForge\Domain\Details;
 use CourseForge\Domain\Pages;
@@ -230,6 +231,8 @@ final class RunController
             $ceilingPerPage = min($ceilingPerPage, $config['max_tokens']);
         }
 
+        $extras = RunExtras::of($project, $pageIds, $mode === Runs::MODE_LIVE);
+
         return ['estimate' => [
             'pages' => $pages,
             'sampled' => $sample['sampled'],
@@ -253,7 +256,9 @@ final class RunController
             ],
             // No price, and the reason for it, in words the screen can print.
             'price' => null,
-            'basis' => self::basis($sample, $pages, $config['max_tokens']),
+            // What the course's quality level adds on top of the pages.
+            'extras' => $extras,
+            'basis' => [...$extras['lines'], ...self::basis($sample, $pages, $config['max_tokens'])],
             'warnings' => self::warnings($mode, $available, $provider, $pages),
         ]];
     }

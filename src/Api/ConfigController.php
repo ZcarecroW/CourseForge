@@ -33,6 +33,7 @@ final class ConfigController
             'details' => [
                 'features' => array_values($catalogue['features']),
                 'params' => array_values($catalogue['params']),
+                'levels' => array_values(Details::levels()),
                 'baseline' => Details::baseline(),
             ],
             'profile_defaults' => Profiles::defaults(),

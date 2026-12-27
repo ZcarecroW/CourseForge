@@ -5,6 +5,7 @@ namespace CourseForge\Ai;
 
 use CourseForge\Ai\Provider\Provider;
 use CourseForge\Ai\Provider\Providers;
+use CourseForge\Domain\UsageLog;
 use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
 
@@ -25,6 +26,9 @@ final class Completion
     /**
      * @param array<string,mixed> $profile
      * @param string[] $context the shared segments that go ahead of $system - see AiRequest
+     * @param string[] $earlier the pages that go ahead of $user - see AiRequest
+     * @param array{project_id?:int,chapter_id?:int|null,page_id?:int|null,kind?:string} $for
+     *        what the request is for, which is what its usage is filed under
      */
     public static function run(
         array $profile,
@@ -34,9 +38,21 @@ final class Completion
         bool $research = false,
         int $maxSearches = 0,
         array $context = [],
+        array $earlier = [],
+        string $effort = '',
+        array $for = [],
     ): string {
-        return self::provider($profile, $slot)
-            ->chat(self::request($profile, $slot, $system, $user, $research, $maxSearches, $context));
+        $request = self::request($profile, $slot, $system, $user, $research, $maxSearches, $context, $earlier, $effort);
+        $provider = self::provider($profile, $slot);
+
+        // Filed whether or not there is an answer to show for it: a page that
+        // was declined or cut off has been paid for all the same.
+        Usage::begin();
+        try {
+            return $provider->chat($request);
+        } finally {
+            UsageLog::record($for, $request->model, Usage::end());
+        }
     }
 
     /**
@@ -44,6 +60,7 @@ final class Completion
      *
      * @param array<string,mixed> $profile
      * @param string[] $context
+     * @param string[] $earlier
      */
     public static function request(
         array $profile,
@@ -53,6 +70,8 @@ final class Completion
         bool $research = false,
         int $maxSearches = 0,
         array $context = [],
+        array $earlier = [],
+        string $effort = '',
     ): AiRequest {
         $config = self::modelConfig($profile, $slot);
         return new AiRequest(
@@ -64,6 +83,8 @@ final class Completion
             $research,
             $maxSearches,
             $context,
+            $earlier,
+            $effort === 'default' ? '' : $effort,
         );
     }
 

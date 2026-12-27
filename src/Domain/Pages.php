@@ -13,7 +13,7 @@ final class Pages
 {
     private const WRITABLE = [
         'idx', 'chapter_id', 'title', 'scope', 'content', 'extra_context', 'settings',
-        'status', 'error',
+        'status', 'error', 'review',
     ];
 
     /** @return array<string,mixed>|null */
@@ -232,6 +232,8 @@ final class Pages
             'content' => (string)$page['content'],
             'extra_context' => (string)$page['extra_context'],
             'rendered_links' => $rendered !== (string)$page['content'],
+            // What a check changed after the page was written, or null.
+            'review' => json_decode((string)($page['review'] ?? ''), true),
         ];
     }
 

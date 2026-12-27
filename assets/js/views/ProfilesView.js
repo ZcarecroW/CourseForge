@@ -29,7 +29,7 @@
  * be closed while it happens.
  */
 import { ref, reactive, computed, watch, onMounted } from 'vue';
-import { state, loadProfiles, loadCatalogue, loadBookStackDev, declareUnsaved, paramByKey, go, secretsLocked } from '@/core/store.js';
+import { state, loadProfiles, loadCatalogue, loadBookStackDev, declareUnsaved, paramByKey, withLevel, go, secretsLocked } from '@/core/store.js';
 import { post, put, del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { useFuzzy } from '@/core/fuzzy.js';
@@ -40,6 +40,7 @@ import SecretLock from '@/components/SecretLock.js';
 import AppModal from '@/components/AppModal.js';
 import ComboBox from '@/components/ComboBox.js';
 import DetailEditor from '@/components/DetailEditor.js';
+import QualityLevel from '@/components/QualityLevel.js';
 import EmptyState from '@/components/EmptyState.js';
 import PromptWorkbench from '@/components/PromptWorkbench.js';
 import ViewHeader from '@/components/ViewHeader.js';
@@ -185,7 +186,7 @@ const UNKNOWN_PROVIDER = {
 
 export const ProfilesView = {
   name: 'ProfilesView',
-  components: { AppIcon, AppModal, ComboBox, DetailEditor, EmptyState, PromptWorkbench, SecretLock, ViewHeader },
+  components: { AppIcon, AppModal, ComboBox, DetailEditor, EmptyState, PromptWorkbench, QualityLevel, SecretLock, ViewHeader },
   setup() {
     const tab = ref('accounts');
     const selectedId = ref(null);
@@ -276,7 +277,8 @@ export const ProfilesView = {
      */
     const profileDetails = computed(() => {
       const own = draft.value?.data.details ?? emptyDetails();
-      const base = state.baseline ?? emptyDetails();
+      const installation = state.baseline.params.quality_level ?? '';
+      const base = withLevel(state.baseline ?? emptyDetails(), own.params?.quality_level || installation);
       const effective = { features: { ...base.features }, params: { ...base.params } };
       for (const [key, stateValue] of Object.entries(own.features ?? {})) {
         if (Number(stateValue) !== 0) effective.features[key] = Number(stateValue) > 0;
@@ -284,7 +286,8 @@ export const ProfilesView = {
       for (const [key, value] of Object.entries(own.params ?? {})) {
         if (value !== null && value !== '') effective.params[key] = value;
       }
-      return { own, inherited: base, effective };
+      // The level's own row inherits the installation's level, not itself.
+      return { own, inherited: { ...base, params: { ...base.params, quality_level: installation } }, effective };
     });
 
     /** The editor's partial patch, applied to the draft the Save button writes. */
@@ -299,7 +302,7 @@ export const ProfilesView = {
         if (value === null || String(value).trim() === '') {
           delete details.params[key];
         } else {
-          details.params[key] = paramByKey.value[key]?.type === 'text' ? String(value).trim() : Number(value);
+          details.params[key] = paramByKey.value[key]?.type === 'int' ? Number(value) : String(value).trim();
         }
       }
     };
@@ -1235,6 +1238,12 @@ export const ProfilesView = {
                   Nothing already written changes; the next page generated on any of this profile's courses does.
                 </span>
                 <span class="badge none" :class="detailCount ? 'badge--accent' : ''">{{ detailCount }} decided</span>
+              </div>
+              <div class="card card--pad col gap-3">
+                <span class="eyebrow">Quality level</span>
+                <quality-level :model-value="profileDetails.own.params?.quality_level ?? ''"
+                               :inherited="profileDetails.inherited.params?.quality_level ?? ''" :busy="saving"
+                               @update:model-value="patchProfileDetails({ features: {}, params: { quality_level: $event || null } })"/>
               </div>
               <div class="card card--pad">
                 <detail-editor level="profile" :details="profileDetails" :busy="saving"

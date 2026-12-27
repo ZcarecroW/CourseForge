@@ -85,6 +85,8 @@ export const state = reactive({
   features: [],
   params: [],
   baseline: { features: {}, params: {} },
+  /** The quality levels: what each is called, what it brings and what it costs. */
+  levels: [],
   profileDefaults: null,
   providers: [],
 
@@ -100,6 +102,8 @@ export const state = reactive({
   /* navigation */
   view: 'projects',
   projectTab: 'structure',
+  /** A page the Content tab is to open with, set by whoever sends somebody there. */
+  pageFocus: null,
 
   /**
    * A profile the Profiles screen should open on, and the tab to open it on,
@@ -205,6 +209,15 @@ export const featureByKey = computed(() =>
   Object.fromEntries(state.features.map((f) => [f.key, f]))
 );
 
+/** Details with a quality level's answers over them, the way Details::resolve() does it. */
+export function withLevel(base, key) {
+  const level = state.levels.find((entry) => entry.key === key);
+  return {
+    features: { ...base.features, ...level?.features },
+    params: { ...base.params, ...level?.params, quality_level: key },
+  };
+}
+
 export const paramByKey = computed(() =>
   Object.fromEntries(state.params.map((p) => [p.key, p]))
 );
@@ -257,6 +270,7 @@ export async function loadCatalogue() {
   state.features = data.details?.features ?? [];
   state.params = data.details?.params ?? [];
   state.baseline = data.details?.baseline ?? { features: {}, params: {} };
+  state.levels = data.details?.levels ?? [];
   state.profileDefaults = data.profile_defaults ?? null;
   state.providers = data.providers ?? [];
   applySecurity(data);

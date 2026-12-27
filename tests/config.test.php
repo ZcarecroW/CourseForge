@@ -152,8 +152,11 @@ test('every content detail is offered as a setting, and typed as the catalogue t
     foreach ($details['params'] as $param) {
         $field = Settings::field('details.params.' . $param['key'] . '.default');
         ok($field !== null, $param['key'] . ' is reachable by key');
-        same($param['type'] === 'text' ? 'string' : 'int', $field['type'], $param['key'] . ' keeps its type');
-        if ($param['type'] !== 'text') {
+        same(['text' => 'string', 'choice' => 'enum'][$param['type']] ?? 'int', $field['type'], $param['key'] . ' keeps its type');
+        if ($param['type'] === 'choice') {
+            same(array_column($param['options'], 'value'), array_column($field['options'], 'value'), $param['key'] . ' offers the same answers');
+        }
+        if ($param['type'] === 'int') {
             same((int)$param['min'], (int)$field['min'], $param['key'] . ' keeps its floor');
             same((int)$param['max'], (int)$field['max'], $param['key'] . ' keeps its ceiling');
         }

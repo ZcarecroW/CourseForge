@@ -639,6 +639,12 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
             $payload['plugins'] = [$plugin];
         }
 
+        // One field for every upstream that can think; OpenRouter translates it
+        // and leaves it out for a model that has no such setting.
+        if ($request->effort !== '') {
+            $payload['reasoning'] = ['effort' => $request->effort];
+        }
+
         // The prompt cache. OpenRouter passes each upstream's own caching
         // through, and routes requests that share a key to the provider that
         // served the last one - which is where that cache is warm. Claude only
@@ -654,6 +660,14 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
                     $parts[] = ['type' => 'text', 'text' => $part, 'cache_control' => ['type' => 'ephemeral']];
                 }
                 $payload['messages'][0] = ['role' => 'system', 'content' => $parts];
+
+                // One marker behind the last of the earlier pages, which is as
+                // far as the next page's request will be the same.
+                if ($request->earlier !== []) {
+                    $turn = array_map(static fn(string $text): array => ['type' => 'text', 'text' => $text], $request->userParts());
+                    $turn[count($turn) - 2]['cache_control'] = ['type' => 'ephemeral'];
+                    $payload['messages'][1]['content'] = $turn;
+                }
             }
         }
 

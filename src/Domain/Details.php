@@ -17,12 +17,30 @@ use CourseForge\Support\HttpException;
  * The chain is  config default → course → chapter → page,  and the value that
  * wins is the one closest to the page. Only deviations are stored, so a course
  * with nothing overridden carries an empty settings object.
+ *
+ * One param is not like the others. `quality_level` names a bundle of answers
+ * from `details.levels`, and the bundle goes in *under* everything anybody
+ * decided by hand: above the shipped defaults, below the profile, the course,
+ * the chapter and the page. So choosing a level never overwrites a decision,
+ * and dropping a decision falls back to the level rather than to nothing. A
+ * default the administrator changed on the Settings screen is a decision too,
+ * and beats the level the same way.
  */
 final class Details
 {
     public const INHERIT = 0;
     public const ON = 1;
     public const OFF = -1;
+
+    /** The param that names a bundle of answers rather than being one. */
+    public const LEVEL = 'quality_level';
+
+    /** What a course written before there were levels is on: nothing added. */
+    public const LEVEL_CLASSIC = 'classic';
+
+    /** What a page is made of, as against how it comes to be written. */
+    public const GROUP_PAGE = 'page';
+    public const GROUP_PROCESS = 'process';
 
     /** @var array{features:array<string,array<string,mixed>>,params:array<string,array<string,mixed>>}|null */
     private static ?array $catalogue = null;
@@ -57,6 +75,7 @@ final class Details
                 'label' => (string)($spec['label'] ?? $key),
                 'description' => (string)($spec['description'] ?? ''),
                 'default' => filter_var($spec['default'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                'group' => (string)($spec['group'] ?? self::GROUP_PAGE),
             ];
         }
         uasort($features, static fn(array $a, array $b): int => $a['order'] <=> $b['order']);
@@ -66,7 +85,7 @@ final class Details
             if (!is_array($spec)) {
                 continue;
             }
-            $type = (string)($spec['type'] ?? 'int') === 'text' ? 'text' : 'int';
+            $type = in_array($spec['type'] ?? '', ['text', 'choice'], true) ? (string)$spec['type'] : 'int';
             $params[(string)$key] = [
                 'key' => (string)$key,
                 'order' => (int)($spec['order'] ?? 999),
@@ -77,7 +96,11 @@ final class Details
                 'min' => (int)($spec['min'] ?? 0),
                 'max' => (int)($spec['max'] ?? 1000000),
                 'step' => max(1, (int)($spec['step'] ?? 1)),
-                'default' => $type === 'text' ? (string)($spec['default'] ?? '') : (int)($spec['default'] ?? 0),
+                'default' => $type === 'int' ? (int)($spec['default'] ?? 0) : (string)($spec['default'] ?? ''),
+                'group' => (string)($spec['group'] ?? self::GROUP_PAGE),
+                'options' => $type === 'choice'
+                    ? ((string)$key === self::LEVEL ? self::levelOptions() : self::options((array)($spec['options'] ?? [])))
+                    : [],
             ];
         }
         uasort($params, static fn(array $a, array $b): int => $a['order'] <=> $b['order']);
@@ -101,6 +124,80 @@ final class Details
     public static function lengthsCross(int $min, int $max): bool
     {
         return $min > 0 && $max > 0 && $min > $max;
+    }
+
+    /**
+     * The quality levels, ordered: what each is called, what it costs in words
+     * and which answers it brings - without the ones an administrator has
+     * already given for every course on the Settings screen, which a level does
+     * not overrule.
+     *
+     * @return array<string,array{key:string,order:int,label:string,description:string,cost:string,features:array<string,bool>,params:array<string,int|string>}>
+     */
+    public static function levels(): array
+    {
+        $levels = [];
+        foreach ((array)Config::get('details.levels', []) as $key => $spec) {
+            if (!is_array($spec)) {
+                continue;
+            }
+            $levels[(string)$key] = [
+                'key' => (string)$key,
+                'order' => (int)($spec['order'] ?? 999),
+                'label' => (string)($spec['label'] ?? $key),
+                'description' => (string)($spec['description'] ?? ''),
+                'cost' => (string)($spec['cost'] ?? ''),
+                'features' => array_map(static fn(mixed $on): bool => (bool)$on, self::undecided('features', $spec)),
+                'params' => self::undecided('params', $spec),
+            ];
+        }
+        uasort($levels, static fn(array $a, array $b): int => $a['order'] <=> $b['order']);
+        return $levels;
+    }
+
+    /** @param array<string,mixed> $spec @return array<string,mixed> */
+    private static function undecided(string $group, array $spec): array
+    {
+        return array_filter(
+            (array)($spec[$group] ?? []),
+            static fn(string $key): bool => !Config::isOverridden('details.' . $group . '.' . $key . '.default'),
+            ARRAY_FILTER_USE_KEY
+        );
+    }
+
+    /** @return array<int,array{value:string,label:string,description:string}> */
+    private static function levelOptions(): array
+    {
+        return array_values(array_map(static fn(array $level): array => [
+            'value' => $level['key'],
+            'label' => $level['label'],
+            'description' => $level['description'],
+        ], self::levels()));
+    }
+
+    /**
+     * @param array<int|string,mixed> $raw
+     * @return array<int,array{value:string,label:string,description:string}>
+     */
+    private static function options(array $raw): array
+    {
+        $options = [];
+        foreach ($raw as $option) {
+            if (is_array($option) && is_scalar($option['value'] ?? null)) {
+                $options[] = [
+                    'value' => (string)$option['value'],
+                    'label' => (string)($option['label'] ?? $option['value']),
+                    'description' => (string)($option['description'] ?? ''),
+                ];
+            }
+        }
+        return $options;
+    }
+
+    /** @param array<string,mixed> $spec */
+    private static function isOption(array $spec, string $value): bool
+    {
+        return in_array($value, array_column((array)$spec['options'], 'value'), true);
     }
 
     /** @return string[] */
@@ -160,9 +257,11 @@ final class Details
                 continue;
             }
             $spec = $catalogue['params'][$key];
-            if ($spec['type'] === 'text') {
-                $text = trim((string)$value);
-                if ($text !== '') {
+            if ($spec['type'] === 'text' || $spec['type'] === 'choice') {
+                $text = is_scalar($value) ? trim((string)$value) : '';
+                // A choice that no longer exists is no decision at all, the
+                // same as a key the catalogue has forgotten.
+                if ($text !== '' && ($spec['type'] === 'text' || self::isOption($spec, $text))) {
                     $params[(string)$key] = $text;
                 }
                 continue;
@@ -243,6 +342,17 @@ final class Details
                 $current['params'][$key] = trim((string)$value);
                 continue;
             }
+            if ($spec['type'] === 'choice') {
+                $choice = trim((string)$value);
+                if (!self::isOption($spec, $choice)) {
+                    throw HttpException::unprocessable(
+                        '"' . $choice . '" is not one of the values of "' . $key . '". Use one of: '
+                        . implode(', ', array_column($spec['options'], 'value')) . '.'
+                    );
+                }
+                $current['params'][$key] = $choice;
+                continue;
+            }
             // is_finite as well as is_numeric: INF and NAN are both numeric
             // and neither can be cast to an integer. Clamping is the right
             // answer for a number that is merely too big, and INF is what a
@@ -295,7 +405,7 @@ final class Details
      */
     public static function resolve(array ...$chain): array
     {
-        $resolved = self::baseline();
+        $resolved = self::withLevel(self::baseline(), self::levelOf(...$chain));
 
         foreach ($chain as $level) {
             foreach ((array)($level['features'] ?? []) as $key => $state) {
@@ -314,6 +424,44 @@ final class Details
     }
 
     /**
+     * The quality level that applies at the end of a chain.
+     *
+     * @param array{features:array<string,int>,params:array<string,int|string>} ...$chain
+     */
+    public static function levelOf(array ...$chain): string
+    {
+        foreach (array_reverse($chain) as $level) {
+            $own = trim((string)($level['params'][self::LEVEL] ?? ''));
+            if ($own !== '') {
+                return $own;
+            }
+        }
+        return (string)(self::catalogue()['params'][self::LEVEL]['default'] ?? self::LEVEL_CLASSIC);
+    }
+
+    /**
+     * The shipped defaults with a level's answers over them.
+     *
+     * @param array{features:array<string,bool>,params:array<string,int|string>} $resolved
+     * @return array{features:array<string,bool>,params:array<string,int|string>}
+     */
+    private static function withLevel(array $resolved, string $key): array
+    {
+        if (array_key_exists(self::LEVEL, $resolved['params'])) {
+            $resolved['params'][self::LEVEL] = $key;
+        }
+        $level = self::levels()[$key] ?? null;
+        foreach (['features', 'params'] as $group) {
+            foreach ((array)($level[$group] ?? []) as $name => $value) {
+                if (array_key_exists($name, $resolved[$group])) {
+                    $resolved[$group][$name] = $value;
+                }
+            }
+        }
+        return $resolved;
+    }
+
+    /**
      * The three views one editor row needs: what this level stores, what it
      * would get without those overrides, and what actually applies.
      *
@@ -327,9 +475,19 @@ final class Details
      */
     public static function describe(array $own, array ...$ancestors): array
     {
+        // A row that is not decided here follows the quality level that is, so
+        // what it would inherit is asked with that level in place - except by
+        // the level's own row, which inherits the level above.
+        $inherited = self::resolve(...$ancestors);
+        $level = trim((string)($own['params'][self::LEVEL] ?? ''));
+        if ($level !== '') {
+            $above = $inherited['params'][self::LEVEL] ?? '';
+            $inherited = self::resolve(...$ancestors, ...[['features' => [], 'params' => [self::LEVEL => $level]]]);
+            $inherited['params'][self::LEVEL] = $above;
+        }
         return [
             'own' => $own,
-            'inherited' => self::resolve(...$ancestors),
+            'inherited' => $inherited,
             'effective' => self::resolve(...$ancestors, ...[$own]),
         ];
     }

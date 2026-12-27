@@ -7,6 +7,7 @@ use CourseForge\Ai\ScopePlanner;
 use CourseForge\Ai\StructureGenerator;
 use CourseForge\Domain\Chapters;
 use CourseForge\Domain\Pages;
+use CourseForge\Domain\Details;
 use CourseForge\Domain\Profiles;
 use CourseForge\Domain\Projects;
 use CourseForge\Domain\Research;
@@ -73,6 +74,9 @@ final class ProjectController
         }
         $name = $request->str('name', 'Untitled course');
         $project = Projects::create($me->username, $name !== '' ? $name : 'Untitled course', $request->str('topic'), $profileId);
+        if ($request->str('quality_level') !== '') {
+            Projects::patchDetails($me->username, (int)$project['id'], [], [Details::LEVEL => $request->str('quality_level')]);
+        }
 
         return ['project' => Projects::tree($me->username, (int)$project['id'])];
     }

@@ -882,7 +882,7 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
         $retry = $payload;
         $changed = false;
 
-        foreach (['temperature', 'top_p', 'presence_penalty', 'frequency_penalty'] as $param) {
+        foreach (['temperature', 'top_p', 'presence_penalty', 'frequency_penalty', 'reasoning_effort', 'reasoning'] as $param) {
             if (isset($retry[$param]) && str_contains($reason, $param)) {
                 unset($retry[$param]);
                 $changed = true;

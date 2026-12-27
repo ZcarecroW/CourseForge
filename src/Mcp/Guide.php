@@ -176,7 +176,7 @@ final class Guide
 
         if ($pages === 0
             && !Research::has($project)
-            && (Details::resolve(...Projects::chain($project))['features']['web_research'] ?? false)
+            && Research::isWanted(Details::resolve(...Projects::chain($project))['features'])
         ) {
             return self::step(
                 self::STATE_NEEDS_RESEARCH,
@@ -258,21 +258,23 @@ final class Guide
             return self::step(
                 self::STATE_WRITING,
                 '"' . $name . '": ' . $written . ' of ' . $pages . ' pages written, ' . $remaining . ' to go.',
-                'get_page_brief',
+                'get_chapter_brief',
                 Scopes::PAGES,
                 ['course_id' => $courseId],
-                'get_page_brief with no page_id hands you the brief for the next page that has no text yet: the '
-                    . 'course map with what every page alone teaches, the chapter, the formatting contract, the '
-                    . 'content details resolved for that page and where it sits in the course. Write that page from '
-                    . 'the brief, send it back with write_page, then call get_page_brief again for the next one, '
-                    . 'passing the context ids you were given as known_context so the map is not sent twice. Repeat '
-                    . 'until this tool says there are none left. Nothing is spent: you are doing the writing.'
+                'get_chapter_brief hands you everything for the next chapter with unwritten pages: the researched '
+                    . 'facts, the course map with what every page alone teaches, the chapter and its plan, the '
+                    . 'formatting contract, and a brief per page. Where a chapter is planned first, it hands you the '
+                    . 'planning before the pages. Write the pages in order, send each back with write_page, then call '
+                    . 'it again for the next chapter. Every chapter stands on its own, so give each one to a fresh '
+                    . 'context or a subagent where you can: a conversation that writes a whole course outgrows its '
+                    . 'context and loses the facts it was given at the start. Nothing is spent: you are doing the '
+                    . 'writing.'
                     . $scopes,
                 $progress,
                 $course,
-                'Loop get_page_brief then write_page ' . $remaining . ' more '
-                    . ($remaining === 1 ? 'time' : 'times') . '. You do not need to call get_next_step between '
-                    . 'pages - come back to it when get_page_brief reports nothing left.'
+                'Go chapter by chapter: get_chapter_brief, then write_page for each of its pages. ' . $remaining
+                    . ' page(s) are left. You do not need to call get_next_step in between - come back to it when '
+                    . 'get_chapter_brief reports nothing left.'
             );
         }
 

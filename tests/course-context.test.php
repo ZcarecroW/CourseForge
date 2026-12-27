@@ -159,6 +159,9 @@ test('the shared part of the prompt is byte-identical where pages share it', sta
 
 test('a page sees the sections its written neighbours actually have', static function (): void {
     ['project' => $project, 'profile' => $profile, 'pages' => $pages] = scopedCourse('ctx-written');
+    // The level a course from before 5.6 is on.
+    Projects::patchDetails('ctx-written', (int)$project['id'], [], ['quality_level' => 'classic']);
+    $project = Projects::require('ctx-written', (int)$project['id']);
 
     $before = PageGenerator::plan($profile, $project, (int)$pages[1]['id']);
     same(false, str_contains($before['user'], 'Already written'), 'nothing written yet, so nothing is said about it');

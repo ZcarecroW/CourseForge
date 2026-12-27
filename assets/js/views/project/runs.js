@@ -226,11 +226,19 @@ const STATE_TONE = {
 
 export const runTone = (job) => STATE_TONE[job.status] ?? '';
 
-export const runWhere = (job) => (job.mode === 'batch' ? 'provider queue' : 'background');
+export const runWhere = (job) => {
+  if (job.slot === 'review') return 'checking finished pages';
+  return job.mode === 'batch' ? 'provider queue' : 'background';
+};
 
 /** "3 of 40 written" reads better than a percentage nobody can act on. */
 export function runProgress(job) {
   const { total, written, failed, pending, working = 0, skipped = 0 } = job.pages;
+
+  // A batch is written from the chapter plans, so those come first.
+  if (job.status === 'preparing' && job.counts?.plans) {
+    return `planning the chapters first: ${job.counts.planned ?? 0} of ${job.counts.plans}`;
+  }
 
   if (!job.terminal) {
     const busy = working ? `, ${working} being written` : '';

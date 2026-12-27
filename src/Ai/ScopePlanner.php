@@ -53,7 +53,13 @@ final class ScopePlanner
         }
 
         $plan = self::prompt($profile, $project, $rows, $targets, $all);
-        $answer = Completion::run($profile, 'overview', $plan['system'], $plan['user']);
+        $answer = Completion::run(
+            $profile,
+            'overview',
+            $plan['system'],
+            $plan['user'],
+            for: ['project_id' => $projectId, 'kind' => 'outline'],
+        );
         $scopes = self::parse($answer);
 
         $planned = 0;

@@ -5,8 +5,10 @@ namespace CourseForge\Mcp\Handlers;
 
 use CourseForge\Ai\CourseContext;
 use CourseForge\Ai\PageGenerator;
+use CourseForge\Domain\ChapterPlans;
 use CourseForge\Domain\Chapters;
 use CourseForge\Domain\Pages;
+use CourseForge\Domain\Research;
 use CourseForge\Domain\Structure;
 use CourseForge\Domain\Typesetter;
 use CourseForge\Mcp\Args;
@@ -47,13 +49,16 @@ final class PageTools
                 name: 'get_page_brief',
                 scope: Scopes::PAGES,
                 title: 'Get the writing brief for a page',
-                description: 'The complete writing brief for one page: the system instructions and the user prompt '
+                description: 'For writing or rewriting a single page; to write a whole chapter or course use '
+                    . 'get_chapter_brief, which says everything once. The complete writing brief for one page: the system instructions and the user prompt '
                     . 'CourseForge would send a model, the content details resolved for it, and the shared '
                     . 'course context - the course map, in which every page carries the scope it alone teaches, '
                     . 'plus the chapter it belongs to. Write the page from this brief and send the result to '
                     . 'write_page. Omit page_id to be given the next page that has not been written yet. The shared '
                     . 'context is the same for page after page: pass the ids you were given back as known_context, '
                     . 'and while they still match that text is left out of the answer instead of being sent again. '
+                    . 'Pass them only while you can still see that text: if your conversation was compacted since, or '
+                    . 'you are a subagent, leave known_context out. '
                     . 'Costs nothing: no model is called.',
                 properties: [
                     'course_id' => Schema::courseId(),
@@ -69,6 +74,7 @@ final class PageTools
                 handler: static fn(Actor $actor, array $args): array => self::pageBrief($actor, Args::of($args)),
                 readOnly: true,
                 idempotent: true,
+                maxResultChars: 150000,
             ),
 
             new Tool(
@@ -285,7 +291,10 @@ final class PageTools
         $segment = static function (string $text) use ($known): array {
             $id = CourseContext::id($text);
             $held = $id !== '' && in_array($id, $known, true);
-            return [$id, $held ? '(unchanged - the text you were given under ' . $id . ')' : $text];
+            return [$id, $held
+                ? '(unchanged - the text you were given under ' . $id . '. If you cannot see that text any more, call '
+                    . 'this again without known_context.)'
+                : $text];
         };
         [$courseId, $courseText] = $segment($plan['shared']['course']);
         [$chapterId, $chapterText] = $segment($plan['shared']['chapter']);
@@ -300,18 +309,40 @@ final class PageTools
             'shared_context' => $courseText,
             'chapter_context_id' => $chapterId,
             'chapter_context' => $chapterText,
+            // The facts are sent again even when the rest is not. They are the
+            // one part whose loss nobody notices: a page written without the
+            // map repeats something, a page written without the facts teaches
+            // last year's version and reads perfectly well.
+            'researched_facts' => str_starts_with($courseText, '(unchanged') ? Research::block($project) : '',
             'system_instructions' => $plan['system'],
+            'read_first' => array_map(static fn(array $row): array => [
+                'page_id' => (int)$row['id'],
+                'title' => (string)$row['title'],
+            ], $plan['earlier'] === [] ? [] : array_values(array_filter(
+                Pages::outline((int)$project['id']),
+                static fn(array $row): bool => (int)$row['chapter_id'] === (int)$page['chapter_id']
+                    && (int)$row['idx'] < (int)$plan['page']['idx'] && $row['written'] === true
+            ))),
             'writing_brief' => $plan['user'],
             'web_research' => $research,
             'max_searches' => $research ? $maxSearches : 0,
-            'next_step' => $research
+            'next_step' => (!ChapterPlans::has(Chapters::require((int)$project['id'], (int)$page['chapter_id']))
+                    && ChapterPlans::settings($project, Chapters::require((int)$project['id'], (int)$page['chapter_id']))['wanted']
+                    ? 'This chapter is to be planned before its pages are written and has no plan yet: call '
+                        . 'get_chapter_brief with chapter_id ' . (int)$page['chapter_id'] . ' first. '
+                    : '')
+                . ($plan['earlier'] !== []
+                    ? 'This page continues the ones listed under read_first: read them with get_page unless you have '
+                        . 'just written them. '
+                    : '')
+                . ($research
                 ? 'This page asks for web research. Search the web first for the current state of the '
                     . 'topic - latest stable versions, current official documentation, recent releases '
                     . 'or deprecations' . ($maxSearches > 0 ? ' (about ' . $maxSearches . ' searches is enough)' : '')
                     . ' - then write the page from the brief above, citing what you actually read in a '
                     . 'closing "## Sources" section. Then ' . $write
-                : 'Write the page from the brief above, then ' . $write,
-            'reading_order' => 'shared_context, chapter_context, system_instructions, writing_brief. Teach what '
+                : 'Write the page from the brief above, then ' . $write),
+            'reading_order' => 'shared_context, researched_facts, chapter_context, system_instructions, writing_brief. Teach what '
                 . 'page_scope names and nothing the course map gives to another page. On the next call pass '
                 . 'known_context: "' . implode(', ', array_filter([$courseId, $chapterId])) . '".',
         ];

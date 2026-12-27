@@ -175,6 +175,9 @@ test('the outline brief carries the findings once they exist, and asks for them 
 
 test('a course that does not ask for research is not told to go and do any', function () {
     $project = researchCourse('no research wanted');
+    // The level a course from before 5.6 is on.
+    Projects::patchDetails('zed', (int)$project['id'], [], ['quality_level' => 'classic']);
+    $project = Projects::require('zed', (int)$project['id']);
     $brief = Tools::call(researchActor(), 'get_structure_brief', ['course_id' => (int)$project['id']])['data'];
 
     ok(!$brief['web_research'], 'research is off');
@@ -196,7 +199,8 @@ test('create_course can switch research on for the whole course in one call', fu
 
     $project = Projects::require('zed', (int)$answer['course_id']);
     $details = Details::resolve(Projects::settings($project));
-    same(true, $details['features']['web_research'], 'the toggle really is on for the course');
+    same([true, true, false], [$details['features']['course_research'], $details['features']['chapter_research'], $details['features']['web_research']],
+        'the course and its chapters are researched, and no page searches by itself');
     same(12, $details['params']['research_max_searches'], 'and the search budget was written too');
 });
 
@@ -218,6 +222,9 @@ test('get_next_step sends an empty research course to research before the outlin
 
 test('a course that never asked for research is never sent to do any', function () {
     $project = researchCourse('unguided');
+    // The level a course from before 5.6 is on.
+    Projects::patchDetails('zed', (int)$project['id'], [], ['quality_level' => 'classic']);
+    $project = Projects::require('zed', (int)$project['id']);
     $step = Tools::call(researchActor(), 'get_next_step', ['course_id' => (int)$project['id']])['data'];
 
     same('needs_outline', $step['state'], 'straight to the outline, as it always was');

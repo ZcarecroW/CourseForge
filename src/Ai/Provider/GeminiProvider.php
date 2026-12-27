@@ -609,7 +609,10 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
     {
         $payload = [
             'contents' => [
-                ['role' => 'user', 'parts' => [['text' => $request->user]]],
+                ['role' => 'user', 'parts' => array_map(
+                    static fn(string $text): array => ['text' => $text],
+                    $request->userParts()
+                )],
             ],
             // Paid projects created on or after 2026-10-26 keep every
             // generateContent and batchGenerateContent request in AI Studio's
@@ -648,6 +651,12 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
             // with a 400, so that refusal arrives in Google's own words.
             $config['maxOutputTokens'] = $request->maxTokens;
         }
+        // Only where the word exists: 2.5 counts its thinking in tokens and
+        // refuses a level. low, medium and high are the three that every
+        // model since Gemini 3 takes.
+        if ($request->effort !== '' && preg_match('/^(?:models\/)?gemini-(?:[3-9]|\d{2}|helium)/', trim($request->model)) === 1) {
+            $config['thinkingConfig'] = ['thinkingLevel' => $request->effort];
+        }
         if ($config !== []) {
             $payload['generationConfig'] = $config;
         }
@@ -668,12 +677,12 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
         // slider does not apply to Gemini. `candidateCount` is unsupported on
         // Gemini 3 and 4. `safetySettings` default to off on 2.5 and later, so
         // sending them can only make the filters stricter than they already
-        // are. `thinkingConfig` differs per generation in ways that are each
-        // an error somewhere: `thinkingLevel` is rejected by 2.5, `minimal`
-        // is rejected by Gemini 4 and 3.8 Flash, and `thinkingBudget` beside
-        // a level is a 400 on Gemini 4. The per-model default - medium on
-        // Carbon, Argon and 3.8 Flash, high on Neon and Hydrogen - is the
-        // right setting for prose and the one setting that is never refused.
+        // are. `thinkingConfig` without anybody asking for it: the per-model
+        // default - medium on Carbon, Argon and 3.8 Flash, high on Neon,
+        // Hydrogen and Helium - is the right setting for prose and the one
+        // that is never refused. When a course does ask, only a level goes
+        // out, never `minimal`, which Gemini 4 and 3.8 Flash reject, nor a
+        // `thinkingBudget`, which beside a level is a 400 on Gemini 4.
 
         return $payload;
     }

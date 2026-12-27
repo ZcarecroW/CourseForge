@@ -374,17 +374,21 @@ final class Settings
 
         foreach ($catalogue['params'] as $param) {
             $key = 'details.params.' . $param['key'] . '.default';
-            $text = $param['type'] === 'text';
+            $number = $param['type'] === 'int';
             $field = [
-                'key' => $key, 'group' => 'content', 'type' => $text ? 'string' : 'int',
+                'key' => $key, 'group' => 'content',
+                'type' => ['text' => 'string', 'choice' => 'enum'][$param['type']] ?? 'int',
                 'label' => (string)$param['label'],
                 'description' => self::baselineHint((string)$param['description']),
-                'default' => $text
-                    ? (string)Config::shipped($key, '')
-                    : (int)Config::shipped($key, 0),
+                'default' => $number
+                    ? (int)Config::shipped($key, 0)
+                    : (string)Config::shipped($key, ''),
                 'admin_only' => true,
             ];
-            if (!$text) {
+            if ($param['type'] === 'choice') {
+                $field['options'] = $param['options'];
+            }
+            if ($number) {
                 $field['unit'] = (string)$param['unit'];
                 $field['min'] = (int)$param['min'];
                 $field['max'] = (int)$param['max'];

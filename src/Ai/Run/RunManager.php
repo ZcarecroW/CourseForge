@@ -5,8 +5,12 @@ namespace CourseForge\Ai\Run;
 
 use CourseForge\Ai\Completion;
 use CourseForge\Ai\ModelId;
+use CourseForge\Ai\PageReviewer;
 use CourseForge\Ai\Provider\BatchCapable;
 use CourseForge\Ai\Provider\Providers;
+use CourseForge\Domain\ChapterPlans;
+use CourseForge\Domain\Chapters;
+use CourseForge\Domain\Details;
 use CourseForge\Domain\Pages;
 use CourseForge\Domain\Profiles;
 use CourseForge\Domain\Projects;
@@ -82,13 +86,29 @@ final class RunManager
         $model = ModelId::base($config['model']);
 
         $rows = [];
-        foreach ($pageIds as $pageId) {
-            $page = Pages::require($projectId, $pageId);
+        $chains = $mode === Runs::MODE_LIVE ? self::chains($project) : [];
+        foreach (self::inCourseOrder($projectId, $pageIds) as $page) {
             $rows[] = [
-                'page_id' => $pageId,
-                'custom_id' => self::customId($pageId),
+                'page_id' => (int)$page['id'],
+                'custom_id' => self::customId((int)$page['id']),
                 'title' => (string)$page['title'],
+                'chain' => $chains[(int)$page['chapter_id']] ?? null,
             ];
+        }
+        $pageIds = array_column($rows, 'page_id');
+
+        // A queued page is written from its chapter's plan and nothing else it
+        // could learn from its neighbours, so the plans have to be there before
+        // the batch is sent. That is one request per chapter and too long for
+        // whoever pressed the button to wait for: the worker makes them and
+        // then sends the batch.
+        $unplanned = $mode === Runs::MODE_BATCH ? self::unplannedChapters($project, $pageIds) : [];
+        if ($unplanned !== [] && !self::cronConfigured()) {
+            throw HttpException::unprocessable(
+                count($unplanned) . ' of these chapters have no plan yet, and a batch is written from the plans. '
+                . 'Plan the chapters first (Details, Chapter plans), or set up the scheduler, which then plans '
+                . 'them before it sends the batch.'
+            );
         }
 
         // Claim the pages first, so two tabs cannot start the same work twice
@@ -98,6 +118,7 @@ final class RunManager
             'provider' => $provider->kind(),
             'ai_id' => $config['ai_id'],
             'model' => $model,
+            'options' => $unplanned !== [] ? ['prepare' => true, 'plans' => count($unplanned)] : [],
         ], $rows);
 
         // A live run's pages are marked queued before the run is opened, not
@@ -111,7 +132,7 @@ final class RunManager
         // answers arrive hours later - so it keeps the order below, where a
         // submission that failed has nothing to undo.
         $before = [];
-        if ($mode !== Runs::MODE_BATCH) {
+        if ($mode !== Runs::MODE_BATCH || $unplanned !== []) {
             foreach ($pageIds as $pageId) {
                 $page = Pages::require($projectId, $pageId);
                 $before[$pageId] = ['status' => (string)$page['status'], 'error' => (string)$page['error']];
@@ -120,6 +141,11 @@ final class RunManager
         }
 
         try {
+            if ($unplanned !== []) {
+                // Left as it is, preparing: BatchDriver::prepareNext() takes over.
+                Projects::touch($projectId);
+                return Runs::summary(Runs::require($username, $runId));
+            }
             if ($mode === Runs::MODE_BATCH) {
                 /** @var BatchCapable $provider */
                 BatchDriver::submit($runId, $provider, $profile, $project, $pageIds, $model);
@@ -237,6 +263,103 @@ final class RunManager
     public static function customId(int $pageId): string
     {
         return 'cf-page-' . $pageId;
+    }
+
+    /**
+     * Has the worker check pages that are already written, where the course
+     * asks for a check. The pages of a batch arrive all at once and are
+     * checked here; a page written live is checked as it is written.
+     *
+     * @param array<string,mixed> $project
+     * @param int[] $pageIds
+     * @return int|null the run, or null when there is nothing to check
+     */
+    public static function startReview(string $username, array $project, array $pageIds): ?int
+    {
+        if (!self::cronConfigured()) {
+            return null;
+        }
+        $profile = Profiles::data($username, (int)($project['profile_id'] ?? 0));
+        $config = Completion::modelConfig($profile, 'page');
+        $rows = [];
+        foreach (self::inCourseOrder((int)$project['id'], $pageIds) as $row) {
+            $wanted = PageReviewer::wanted($project, Pages::require((int)$project['id'], (int)$row['id']));
+            if ($wanted['facts'] || $wanted['overlaps']) {
+                $rows[] = [
+                    'page_id' => (int)$row['id'],
+                    'custom_id' => self::customId((int)$row['id']),
+                    'title' => (string)$row['title'],
+                ];
+            }
+        }
+        if ($rows === []) {
+            return null;
+        }
+        $runId = Runs::reserve($username, (int)$project['id'], (int)$project['profile_id'], Runs::SLOT_REVIEW, [
+            'mode' => Runs::MODE_LIVE,
+            'provider' => Providers::fromProfile($profile, $config['ai_id'])->kind(),
+            'ai_id' => $config['ai_id'],
+            'model' => ModelId::base($config['model']),
+        ], $rows);
+        Runs::start($runId);
+        return $runId;
+    }
+
+    /**
+     * The pages in reading order. A course is written front to back whatever
+     * order somebody ticked the pages in.
+     *
+     * @param int[] $pageIds
+     * @return array<int,array<string,mixed>> Pages::outline() rows
+     */
+    private static function inCourseOrder(int $projectId, array $pageIds): array
+    {
+        $rows = array_values(array_filter(
+            Pages::outline($projectId),
+            static fn(array $row): bool => in_array((int)$row['id'], $pageIds, true)
+        ));
+        if (count($rows) !== count(array_unique($pageIds))) {
+            throw HttpException::notFound('Page not found.');
+        }
+        return $rows;
+    }
+
+    /**
+     * The chapters whose pages have to be written one after another: those
+     * that are planned first, or whose pages read the ones before them.
+     *
+     * @param array<string,mixed> $project
+     * @return array<int,int> chapter id => chain
+     */
+    private static function chains(array $project): array
+    {
+        $chains = [];
+        foreach (Chapters::ordered((int)$project['id']) as $chapter) {
+            $features = Details::resolve(...Projects::chain($project, Chapters::settings($chapter)))['features'];
+            if (($features['previous_pages'] ?? false) || ($features['chapter_plans'] ?? false)) {
+                $chains[(int)$chapter['id']] = (int)$chapter['id'];
+            }
+        }
+        return $chains;
+    }
+
+    /**
+     * The chapters of these pages that are to be planned and are not.
+     *
+     * @param array<string,mixed> $project
+     * @param int[] $pageIds
+     * @return int[]
+     */
+    public static function unplannedChapters(array $project, array $pageIds): array
+    {
+        $chapterIds = array_unique(array_map(
+            static fn(array $row): int => (int)$row['chapter_id'],
+            self::inCourseOrder((int)$project['id'], $pageIds)
+        ));
+        return array_values(array_filter($chapterIds, static function (int $chapterId) use ($project): bool {
+            $chapter = Chapters::require((int)$project['id'], $chapterId);
+            return !ChapterPlans::has($chapter) && ChapterPlans::settings($project, $chapter)['wanted'];
+        }));
     }
 
     /** Whether a background run has any chance of being picked up. */

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CourseForge\Ai\Run;
 
 use CourseForge\Ai\PageGenerator;
+use CourseForge\Ai\PageReviewer;
 use CourseForge\Domain\Pages;
 use CourseForge\Domain\Profiles;
 use CourseForge\Domain\Projects;
@@ -68,6 +69,15 @@ final class LiveDriver
 
         try {
             while (microtime(true) < $deadline) {
+                // Batches waiting for chapter plans first: each step is short,
+                // and until the last one is done nothing of the batch runs.
+                if (BatchDriver::prepareNext()) {
+                    if (!Lock::renew($slot, $lease, $owner)) {
+                        break;
+                    }
+                    continue;
+                }
+
                 $item = Runs::claimNextItem();
                 if ($item === null) {
                     break;
@@ -125,6 +135,10 @@ final class LiveDriver
      */
     private static function writeOne(array $item): ?bool
     {
+        if ((string)($item['slot'] ?? '') === Runs::SLOT_REVIEW) {
+            return self::reviewOne($item);
+        }
+
         $runId = (int)$item['job_id'];
         $pageId = (int)$item['page_id'];
         $customId = (string)$item['custom_id'];
@@ -184,6 +198,40 @@ final class LiveDriver
         Projects::touch($projectId);
         Runs::closeIfDone($runId);
 
+        return true;
+    }
+
+    /**
+     * Checks one page of a review run.
+     *
+     * The page is written and stays as it is whatever happens here, so unlike
+     * a page being written its status is never touched: a check that fails is
+     * an item that failed, not a page that did.
+     *
+     * @param array<string,mixed> $item
+     */
+    private static function reviewOne(array $item): bool
+    {
+        $runId = (int)$item['job_id'];
+        $customId = (string)$item['custom_id'];
+        $owner = (string)($item['owner'] ?? '');
+        try {
+            $project = Projects::require((string)$item['username'], (int)$item['project_id']);
+            $profile = Profiles::data((string)$item['username'], (int)$project['profile_id']);
+            $wanted = PageReviewer::wanted($project, Pages::require((int)$item['project_id'], (int)$item['page_id']));
+            if ($wanted['facts'] || $wanted['overlaps']) {
+                PageReviewer::run($profile, $project, (int)$item['page_id'], $wanted['facts'], $wanted['overlaps']);
+            }
+            Runs::settleItem($runId, $customId, Runs::ITEM_DONE, '', Runs::ITEM_WORKING, $owner);
+        } catch (Throwable $e) {
+            if ((int)$item['attempts'] >= max(1, Config::int('app.cron_max_attempts', 3))
+                || !Runs::requeueItem($runId, $customId, $e->getMessage(), $owner)) {
+                Runs::settleItem($runId, $customId, 'errored', $e->getMessage(), Runs::ITEM_WORKING, $owner);
+            }
+            Runs::closeIfDone($runId);
+            return false;
+        }
+        Runs::closeIfDone($runId);
         return true;
     }
 
@@ -272,7 +320,9 @@ final class LiveDriver
 
             if ((int)$item['attempts'] < $maxAttempts) {
                 if (Runs::requeueItem($runId, $customId, '', $owner)) {
-                    self::requeuePage($projectId, $pageId);
+                    if ((string)($item['slot'] ?? '') !== Runs::SLOT_REVIEW) {
+                        self::requeuePage($projectId, $pageId);
+                    }
                     $released++;
                 } elseif (self::releaseFromStoppedRun($runId, $customId, $projectId, $pageId, Runs::ITEM_WORKING, $owner)) {
                     // The run was stopped while this page was in flight and its
@@ -283,7 +333,8 @@ final class LiveDriver
             }
 
             $why = 'Generation was interrupted repeatedly and was given up on.';
-            if (Runs::settleItem($runId, $customId, 'errored', $why, Runs::ITEM_WORKING, $owner)) {
+            if (Runs::settleItem($runId, $customId, 'errored', $why, Runs::ITEM_WORKING, $owner)
+                && (string)($item['slot'] ?? '') !== Runs::SLOT_REVIEW) {
                 PageGenerator::fail($pageId, $why);
             }
         }

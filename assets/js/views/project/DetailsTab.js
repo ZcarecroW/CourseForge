@@ -1,6 +1,6 @@
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import { state, openCourse, currentProfile, featureByKey, paramByKey, declareUnsaved, go } from '@/core/store.js';
-import { busy, patchDetails, saveResearch } from '@/views/project/actions.js';
+import { busy, patchDetails, saveResearch, runResearch } from '@/views/project/actions.js';
 import { plural } from '@/core/format.js';
 import { useScrollSync } from '@/core/scrollsync.js';
 
@@ -8,6 +8,9 @@ import AppIcon from '@/components/AppIcon.js';
 import EmptyState from '@/components/EmptyState.js';
 import DetailEditor from '@/components/DetailEditor.js';
 import MarkdownPreview from '@/components/MarkdownPreview.js';
+import QualityLevel from '@/components/QualityLevel.js';
+import ChapterPlans from '@/views/project/ChapterPlans.js';
+import Overlaps from '@/views/project/Overlaps.js';
 
 /**
  * The briefing is Markdown - headings, bullets and a list of sources - and it is
@@ -31,7 +34,7 @@ const MarkdownEditor = defineAsyncComponent({
 
 export const DetailsTab = {
   name: 'DetailsTab',
-  components: { AppIcon, EmptyState, DetailEditor, MarkdownEditor, MarkdownPreview },
+  components: { AppIcon, EmptyState, DetailEditor, MarkdownEditor, MarkdownPreview, QualityLevel, ChapterPlans, Overlaps },
   setup() {
     const project = openCourse;
     const showInherited = ref(false);
@@ -49,7 +52,7 @@ export const DetailsTab = {
         })),
         ...Object.entries(own.params ?? {}).map(([key, value]) => ({
           label: paramByKey.value[key]?.label ?? key,
-          value: String(value),
+          value: paramByKey.value[key]?.options?.find((option) => option.value === value)?.label ?? String(value),
           tone: 'badge--accent',
         })),
       ];
@@ -96,12 +99,39 @@ export const DetailsTab = {
       go('profiles');
     };
 
+    /* ------------------------------------------------------- quality level */
+
+    const level = computed({
+      get: () => project.value.details.own.params?.quality_level ?? '',
+      set: (value) => onChange({ features: {}, params: { quality_level: value || null } }),
+    });
+    const inheritedLevel = computed(() => project.value.details.inherited.params.quality_level ?? '');
+
+    /** What was decided by hand among the things a level decides, by name. */
+    const decidedByHand = computed(() => {
+      const { features = {}, params = {} } = project.value.details.own;
+      const names = (own, byKey, touched) => Object.keys(own)
+        .filter((key) => key !== 'quality_level' && touched.some((lvl) => key in lvl))
+        .map((key) => byKey[key]?.label ?? key);
+      return [
+        ...names(features, featureByKey.value, state.levels.map((lvl) => lvl.features)),
+        ...names(params, paramByKey.value, state.levels.map((lvl) => lvl.params)),
+      ];
+    });
+
+    /** Shows a page in the Content tab. */
+    const openPage = (pageId) => {
+      state.pageFocus = pageId;
+      state.projectTab = 'content';
+    };
+
     const autoLinksOn = computed(() => project.value.details.effective.features.auto_links === true);
     const linkStats = computed(() => project.value.stats.links ?? { markers: 0, resolved: 0, pending: 0 });
 
     /* ------------------------------------------------------------ research */
 
-    const researchOn = computed(() => project.value.details.effective.features.web_research === true);
+    const researchOn = computed(() => ['course_research', 'web_research']
+      .some((key) => project.value.details.effective.features[key] === true));
     const research = computed(() => project.value.research ?? { text: '', freshness: 'none stored', source: '' });
 
     // A local copy, because the box is edited over several keystrokes and the
@@ -147,6 +177,19 @@ export const DetailsTab = {
     };
     const revert = () => { draft.value = research.value.text ?? ''; };
 
+    /** Has the outline model search the web and write the briefing. */
+    const researching = ref(false);
+    const startResearch = async () => {
+      researching.value = true;
+      saving.value = true;
+      try {
+        await runResearch();
+      } finally {
+        researching.value = false;
+        saving.value = false;
+      }
+    };
+
     /* -- the two halves --------------------------------------------------- */
 
     /**
@@ -176,6 +219,7 @@ export const DetailsTab = {
     return {
       state, project, busy, onChange, overrides, clearOverride, showInherited, autoLinksOn, linkStats, plural,
       profileDecides, parentLabel, inheritLabel, openProfileDefaults, currentProfile,
+      level, inheritedLevel, decidedByHand, openPage, researching, startResearch,
       researchOn, research, draft, dirty, tooLong, sourceLabel, save, revert, saving,
       researchView, researchEditor, researchPreview,
       syncEnabled: sync.enabled, toggleSync: sync.toggle, claim: sync.claim,
@@ -185,6 +229,26 @@ export const DetailsTab = {
   template: `
     <div class="view-scroll">
       <div class="view-pad container col gap-5">
+
+        <section class="card" data-tour="quality-level">
+          <div class="card__head">
+            <span class="tile tile--accent"><app-icon name="layers" :size="17"/></span>
+            <div class="card__heading">
+              <span class="card__title">Quality level</span>
+              <span class="card__desc">
+                How much this course spends on research, planning and checking. It can be changed at any time
+                and applies to what is written from then on.
+              </span>
+            </div>
+          </div>
+          <div class="card__body col gap-3">
+            <quality-level v-model="level" :inherited="inheritedLevel" :parent-label="parentLabel" :busy="busy"/>
+            <p v-if="decidedByHand.length" class="note-strip">
+              <app-icon name="pencil" :size="14" class="c-accent"/>
+              <span>Decided by hand below, so the level leaves it alone: {{ decidedByHand.join(', ') }}.</span>
+            </p>
+          </div>
+        </section>
 
         <section class="card">
           <div class="card__head">
@@ -270,8 +334,8 @@ export const DetailsTab = {
           <div class="card__head">
             <span class="tile" :class="researchOn ? 'tile--accent' : ''"><app-icon name="search" :size="17"/></span>
             <div class="card__heading">
-              <span class="card__title">Research</span>
-              <span class="card__desc">What is true about this subject today, established once and read by the outline and every page.</span>
+              <span class="card__title">Course briefing</span>
+              <span class="card__desc">What is true about this subject today, established once and read by the outline, the chapter plans and every page.</span>
             </div>
             <span class="badge none" :class="research.text ? 'badge--success' : ''">{{ research.freshness }}</span>
           </div>
@@ -283,11 +347,18 @@ export const DetailsTab = {
               something that moves stays current without researching the same facts once per page.
             </p>
             <p class="t-sm muted">
-              An MCP client does this best and for nothing: connect Claude Code, call
-              <code>get_research_brief</code>, let it search the web with its own tools, and it posts the
-              findings back through <code>store_research</code> — they appear here. You can also just write
-              them yourself, or edit what it found.
+              A course that asks for it is researched before its outline is designed: by the profile's outline
+              model, if that one can search the web, or for nothing by a connected client, which gets the
+              assignment from <code>get_research_brief</code> and posts its findings back. You can also write
+              them yourself, or edit what was found.
             </p>
+            <div v-if="currentProfile" class="row wrap gap-2">
+              <button class="btn btn--sm" :disabled="busy || researching || dirty" @click="startResearch">
+                <app-icon :name="researching ? 'refresh' : 'search'" :size="12" :spin="researching"/>
+                {{ researching ? 'Searching the web…' : (research.text ? 'Research again' : 'Research now') }}
+              </button>
+              <span class="hint">One request with web searches on the profile's outline model{{ research.text ? '; replaces what is stored' : '' }}.</span>
+            </div>
 
             <div class="research-split">
               <div class="research-split__head row gap-2">
@@ -350,12 +421,16 @@ export const DetailsTab = {
               That is longer than the server stores. Shorten it, or it will be cut at a line boundary on save.
             </p>
             <p v-if="!researchOn" class="hint">
-              Web research is switched off for this course, so nothing asks for these facts to be found or
-              refreshed — but anything stored here is still sent with every page. Turn on
-              <strong>Web research</strong> above to have the briefs ask for it.
+              This course does not ask to be researched, so nothing looks these facts up by itself — but anything
+              stored here is still sent with every page. Choose a quality level, or switch on
+              <strong>Course briefing</strong> above, to have it done before the outline is designed.
             </p>
           </div>
         </section>
+
+        <chapter-plans/>
+
+        <overlaps @open-page="openPage"/>
 
         <section class="card">
           <div class="card__head">

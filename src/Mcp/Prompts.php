@@ -147,11 +147,14 @@ final class Prompts
             . 'Two things worth doing well rather than quickly:' . "\n\n"
             . '- The outline decides everything downstream. get_structure_brief gives you the format it must be in '
             . 'and the rules it has to follow. Read the whole brief before designing it.' . "\n"
+            . '- Write chapter by chapter, and give each chapter to a subagent or a fresh context if you have one. '
+            . 'get_chapter_brief brings everything a chapter needs, so nothing has to be carried over - and a '
+            . 'conversation that writes a whole course forgets the facts it started with.' . "\n"
             . '- Each page brief carries the length bounds, the content elements that page is meant to have, and '
             . 'what the pages either side of it cover. Honour them - they are what keeps a fifty-page course from '
             . 'reading like fifty separate articles.' . "\n\n"
             . 'While you are in the page-writing loop you can go straight from write_page to the next '
-            . 'get_page_brief without checking in; come back to get_next_step when get_page_brief says there is '
+            . 'get_chapter_brief without checking in; come back to get_next_step when get_chapter_brief says there is '
             . 'nothing left. Tell me how many pages there are once the outline is applied, so I know what I am '
             . 'waiting for.';
     }

@@ -488,7 +488,7 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
             }
             $input[] = ['role' => 'developer', 'content' => $parts];
         }
-        $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $request->user]]];
+        $input[] = ['role' => 'user', 'content' => self::userTurn($request, 'input_text', $explicit)];
 
         $payload = [
             'model' => $request->model,
@@ -509,6 +509,8 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
         }
         if (!self::isReasoning($request->model)) {
             $payload['temperature'] = $request->temperature;
+        } elseif ($request->effort !== '') {
+            $payload['reasoning'] = ['effort' => $request->effort];
         }
         if ($request->hasContext()) {
             $payload['prompt_cache_key'] = $request->cacheKey();
@@ -534,7 +536,7 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
         $reason = strtolower($res->errorMessage(500));
         $changed = false;
 
-        foreach (['temperature', 'max_tool_calls'] as $param) {
+        foreach (['temperature', 'max_tool_calls', 'reasoning'] as $param) {
             if (isset($payload[$param]) && str_contains($reason, $param)) {
                 unset($payload[$param]);
                 $changed = true;
@@ -624,6 +626,10 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
     {
         $payload = parent::payload($request);
 
+        if ($request->effort !== '' && self::isReasoning($request->model)) {
+            $payload['reasoning_effort'] = $request->effort;
+        }
+
         // Added here rather than in the shared builder because it is not a
         // shared field: OpenRouter, Groq, Together and the rest of the
         // compatible lane have never heard of it, and OpenRouter - which does
@@ -651,6 +657,9 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
                     ];
                 }
                 $payload['messages'][0] = ['role' => 'system', 'content' => $parts];
+                if ($request->earlier !== []) {
+                    $payload['messages'][1]['content'] = self::userTurn($request, 'text', true);
+                }
                 // Explicit only: the brief behind the last point is never
                 // written to the cache, so never billed as a write.
                 $payload['prompt_cache_options'] = ['mode' => 'explicit'];
@@ -658,6 +667,21 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
         }
 
         return $payload;
+    }
+
+    /**
+     * The user's turn as content parts, with a cache point behind the last of
+     * the earlier pages - the one place in it the next page will share.
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    private static function userTurn(AiRequest $request, string $type, bool $explicit): array
+    {
+        $parts = array_map(static fn(string $text): array => ['type' => $type, 'text' => $text], $request->userParts());
+        if ($explicit && $request->earlier !== []) {
+            $parts[count($parts) - 2]['prompt_cache_breakpoint'] = ['mode' => 'explicit'];
+        }
+        return $parts;
     }
 
     /** Whether this model bills cache writes and takes explicit cache points (gpt-5.6 and later). */

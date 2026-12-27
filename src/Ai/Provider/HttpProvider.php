@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CourseForge\Ai\Provider;
 
+use CourseForge\Ai\Usage;
 use CourseForge\Support\Config;
 use CourseForge\Support\Http;
 use CourseForge\Support\HttpException;
@@ -67,7 +68,12 @@ abstract class HttpProvider implements Provider
         try {
             // follow: false – the key travels in a custom header, and cURL only
             // strips `Authorization` across a redirect, not `x-api-key`.
-            return Http::json($method, $url, $this->headers(), $payload, $timeout, false);
+            $res = Http::json($method, $url, $this->headers(), $payload, $timeout, false);
+            // Counted here because everything a page takes passes here: the
+            // resumed search and the second half of a long answer as much as
+            // the first request. See Usage.
+            Usage::note($res->data);
+            return $res;
         } catch (Throwable $e) {
             throw HttpException::badRequest(
                 $this->label() . ': the request to ' . $url . ' crashed – ' . $e->getMessage()

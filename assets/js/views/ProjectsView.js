@@ -20,6 +20,7 @@ import { excerpt } from '@/core/markdown.js';
 import AppIcon from '@/components/AppIcon.js';
 import AppModal from '@/components/AppModal.js';
 import EmptyState from '@/components/EmptyState.js';
+import QualityLevel from '@/components/QualityLevel.js';
 import ViewHeader from '@/components/ViewHeader.js';
 
 const SORTS = {
@@ -40,14 +41,20 @@ const STEPS = [
 
 export const ProjectsView = {
   name: 'ProjectsView',
-  components: { AppIcon, AppModal, EmptyState, ViewHeader },
+  components: { AppIcon, AppModal, EmptyState, QualityLevel, ViewHeader },
   setup() {
     const search = ref('');
     const sort = ref('updated');
     const ownerFilter = ref('');
     const showCreate = ref(false);
     const creating = ref(false);
-    const draft = reactive({ name: '', topic: '', profile_id: null });
+    const draft = reactive({ name: '', topic: '', profile_id: null, quality_level: '' });
+
+    /** The level a course gets while none is chosen: its profile's, or the installation's. */
+    const inheritedLevel = computed(() => {
+      const profile = state.profiles.find((entry) => entry.id === draft.profile_id);
+      return profile?.data.details?.params?.quality_level ?? state.baseline.params.quality_level ?? '';
+    });
     const confirmDelete = ref(null);
 
     watch(() => state.profiles, (profiles) => {
@@ -99,9 +106,11 @@ export const ProjectsView = {
           name: draft.name.trim() || 'Untitled course',
           topic: draft.topic.trim(),
           profile_id: draft.profile_id,
+          quality_level: draft.quality_level,
         });
         draft.name = '';
         draft.topic = '';
+        draft.quality_level = '';
         showCreate.value = false;
         await loadProjects();
         state.project = data.project;
@@ -175,7 +184,7 @@ export const ProjectsView = {
     const open = (id) => attempt(() => openProject(id), 'Open course');
 
     return {
-      state, isAdmin, search, sort, projects, showCreate, creating, draft, confirmDelete,
+      state, isAdmin, search, sort, projects, showCreate, creating, draft, inheritedLevel, confirmDelete,
       ownerFilter, owners, showOwners, isForeign, deleting, deleteScope,
       create, remove, open, profileName, standing, subtitle, STEPS, go,
       relativeTime, percent, plural, excerpt,
@@ -319,7 +328,7 @@ export const ProjectsView = {
       </div>
     </div>
 
-    <app-modal v-if="showCreate" title="New course" icon="book" @close="showCreate = false">
+    <app-modal v-if="showCreate" title="New course" icon="book" wide @close="showCreate = false">
       <div class="col gap-4">
         <div class="form-row">
           <label for="new-topic">What should this course teach?</label>
@@ -339,6 +348,10 @@ export const ProjectsView = {
               <option v-for="profile in state.profiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
             </select>
           </div>
+        </div>
+        <div class="form-row">
+          <span class="t-sm muted">Quality level: how much is spent on research, planning and checking</span>
+          <quality-level v-model="draft.quality_level" :inherited="inheritedLevel" parent-label="the default"/>
         </div>
         <p v-if="!state.profiles.length" class="note-strip note-strip--warning">
           <app-icon name="alert" :size="14" class="c-warning"/>

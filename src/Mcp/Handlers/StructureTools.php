@@ -258,7 +258,7 @@ final class StructureTools
         // before it designs, and told what is already known so it does not go
         // and find it a second time.
         $details = Details::resolve(...Projects::chain($project));
-        $research = (bool)($details['features']['web_research'] ?? false);
+        $research = Research::isWanted($details['features']);
         $searches = Research::searchBudget($details['params']);
         $stored = Research::of($project);
         $courseId = (int)$project['id'];
@@ -729,9 +729,7 @@ final class StructureTools
             // brief that left the researched facts out would be asking the
             // client to design from memory while the server designed from
             // what was found.
-            Research::has($project)
-                ? Prompt::slotOrDefault($library, 'research_block', $vars, '{{research_block}}')
-                : '',
+            Research::forOutline($library, $vars, $project),
             Prompt::slotOrDefault(
                 $library,
                 'language_instruction',
@@ -971,7 +969,7 @@ final class StructureTools
         $result['next_step'] = match (true) {
             (int)($result['pages'] ?? 0) === 0 => 'Fix the outline and apply it again. preview_structure shows '
                 . 'what CourseForge understands from a draft without changing anything.',
-            $unwritten > 0 => 'Call get_page_brief with course_id ' . $courseId . ' for the next unwritten page, '
+            $unwritten > 0 => 'Call get_chapter_brief with course_id ' . $courseId . ' for the next chapter to write, '
                 . 'or start_run to write the whole course through the model the profile names.',
             default => 'Every page of this course already has text. publish_course pushes it to BookStack.',
         };

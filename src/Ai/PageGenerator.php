@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CourseForge\Ai;
 
+use CourseForge\Domain\ChapterPlans;
 use CourseForge\Domain\Chapters;
 use CourseForge\Domain\Details;
 use CourseForge\Domain\Pages;
@@ -46,6 +47,9 @@ use Throwable;
  */
 final class PageGenerator
 {
+    /** The most earlier text one page is given: fifty thousand tokens, roughly. */
+    private const EARLIER_CHARS = 200000;
+
     /** Enforced in code because the rest of the app depends on it. */
     private const NO_HEADING_RULE =
         'Never output a level-1 heading (`# `). The page title is owned by the platform. '
@@ -69,6 +73,8 @@ final class PageGenerator
         Pages::update($pageId, ['status' => 'generating', 'error' => '']);
 
         try {
+            ChapterPlanner::ensure($profile, $project, (int)Pages::require((int)$project['id'], $pageId)['chapter_id']);
+
             $plan = self::plan($profile, $project, $pageId, $feedback);
             $content = Completion::run(
                 $profile,
@@ -78,12 +84,63 @@ final class PageGenerator
                 $plan['research'],
                 $plan['max_searches'],
                 $plan['context'],
+                $plan['earlier'],
+                $plan['effort'],
+                self::usedFor($project, $plan['page']),
             );
-            return self::store($project, $plan['page'], $content);
+
+            self::store($project, $plan['page'], $content);
+
+            // The page is written, paid for and stored by now. A check that
+            // fails is reported in the log and costs the check, not the page.
+            PageReviewer::runQuietly($profile, $project, $pageId);
+
+            return Pages::detail((int)$project['id'], $pageId);
         } catch (Throwable $e) {
             self::fail($pageId, $e->getMessage());
             throw $e;
         }
+    }
+
+    /**
+     * What a page's request is filed under. See UsageLog.
+     *
+     * @param array<string,mixed> $project
+     * @param array<string,mixed> $page
+     * @return array{project_id:int,chapter_id:int,page_id:int,kind:string}
+     */
+    public static function usedFor(array $project, array $page, string $kind = 'page'): array
+    {
+        return [
+            'project_id' => (int)$project['id'],
+            'chapter_id' => (int)$page['chapter_id'],
+            'page_id' => (int)$page['id'],
+            'kind' => $kind,
+        ];
+    }
+
+    /**
+     * What every request about a course opens with: the researched facts, then
+     * the course and its map.
+     *
+     * The facts come first and stand on their own. They used to follow the
+     * map, in one block with it, and that block opens by telling the model
+     * never to repeat or summarise what is in it - which is right for a table
+     * of contents and exactly wrong for the facts a page is supposed to teach.
+     *
+     * @param array<string,string> $library
+     * @param array<string,scalar|null> $vars
+     * @param array<string,mixed> $project
+     */
+    public static function courseSegment(array $library, array $vars, array $project): string
+    {
+        return Prompt::join(
+            Research::has($project)
+                ? Prompt::slotOrDefault($library, 'research_block', $vars, '{{research_block}}')
+                : '',
+            Prompt::slotOrDefault($library, 'page_context_block', $vars,
+                "Course: {{book_title}}\nBrief: {{topic}}\n{{book_description}}\n\nCourse map:\n\n{{course_structure}}"),
+        );
     }
 
     /**
@@ -99,7 +156,10 @@ final class PageGenerator
      * `shared` is the same two segments by name, for a consumer that hands them
      * out separately - get_page_brief, which lets a client skip the ones it holds.
      *
-     * @return array{page:array<string,mixed>,context:string[],shared:array{course:string,chapter:string},system:string,user:string,research:bool,max_searches:int}
+     * `earlier` is the full text of the pages before this one in its chapter,
+     * when the course asks for them; it goes in front of the brief.
+     *
+     * @return array{page:array<string,mixed>,context:string[],shared:array{course:string,chapter:string},system:string,earlier:string[],user:string,research:bool,max_searches:int,effort:string}
      */
     public static function plan(array $profile, array $project, int $pageId, string $feedback = ''): array
     {
@@ -119,7 +179,9 @@ final class PageGenerator
         $features = $details['features'];
         $params = $details['params'];
 
-        $vars = self::vars($profile, $project, $page, $pages, $params, $feedback);
+        $earlier = ($features['previous_pages'] ?? false) ? self::earlierPages($projectId, $library, $pages, $page) : [];
+
+        $vars = self::vars($profile, $project, $page, $pages, $params, $feedback, $earlier !== []);
 
         $wantsLength = (int)($params['min_length'] ?? 0) > 0 || (int)($params['max_length'] ?? 0) > 0;
 
@@ -130,17 +192,16 @@ final class PageGenerator
         $chapterInBrief = str_contains($briefTemplate, '{{chapter_description}}');
 
         $shared = [
-            'course' => Prompt::join(
-                Prompt::slotOrDefault($library, 'page_context_block', $vars,
-                    "Course: {{book_title}}\nBrief: {{topic}}\n{{book_description}}\n\nCourse map:\n\n{{course_structure}}"),
-                // Only when somebody actually researched the course. Part of
-                // the course segment because it is about the course: read by
-                // every page, and cached with the map.
-                Research::has($project)
-                    ? Prompt::slotOrDefault($library, 'research_block', $vars, '{{research_block}}')
+            'course' => self::courseSegment($library, $vars, $project),
+            // The chapter's plan goes with the chapter: the same for all its
+            // pages, and cached with it.
+            'chapter' => Prompt::join(
+                $chapterInBrief ? '' : Prompt::slot($library, 'page_chapter_block', $vars),
+                (string)$vars['chapter_plan'] !== ''
+                    ? Prompt::slotOrDefault($library, 'page_plan_block', $vars,
+                        "The plan of this chapter. Write the part headed with your page's title:\n\n{{chapter_plan}}")
                     : '',
             ),
-            'chapter' => $chapterInBrief ? '' : Prompt::slot($library, 'page_chapter_block', $vars),
         ];
         $context = array_values(array_filter($shared, static fn(string $segment): bool => $segment !== ''));
 
@@ -197,9 +258,11 @@ final class PageGenerator
             'context' => $context,
             'shared' => $shared,
             'system' => $system,
+            'earlier' => $earlier,
             'user' => $user,
             'research' => (bool)($features['web_research'] ?? false),
             'max_searches' => max(0, (int)($params['research_max_searches'] ?? 0)),
+            'effort' => (string)($params['page_effort'] ?? ''),
         ];
     }
 
@@ -224,7 +287,7 @@ final class PageGenerator
         }
         $content = self::setPunctuation($project, $content);
 
-        Pages::update($pageId, ['content' => $content, 'status' => 'generated', 'error' => '']);
+        Pages::update($pageId, ['content' => $content, 'status' => 'generated', 'error' => '', 'review' => '']);
         Projects::touch($projectId);
 
         return Pages::detail($projectId, $pageId);
@@ -311,6 +374,48 @@ final class PageGenerator
     }
 
     /**
+     * The pages before this one in its chapter, in full, one entry each.
+     *
+     * One entry each and always from the first, so that what one page is sent
+     * is the beginning of what the next page is sent and a provider's cache
+     * can serve it. The cap is far beyond an ordinary chapter; when it does
+     * bite it takes the chapter's first pages, whose content the plan and the
+     * map still name.
+     *
+     * @param array<string,string> $library
+     * @param array<int,array<string,mixed>> $pages Pages::outline() rows
+     * @param array<string,mixed> $page
+     * @return string[]
+     */
+    private static function earlierPages(int $projectId, array $library, array $pages, array $page): array
+    {
+        $before = array_values(array_filter(
+            $pages,
+            static fn(array $row): bool => (int)$row['chapter_id'] === (int)$page['chapter_id']
+                && (int)$row['idx'] < (int)$page['idx']
+                && $row['written'] === true
+        ));
+        if ($before === []) {
+            return [];
+        }
+
+        $text = Pages::contents($projectId, array_map(static fn(array $row): int => (int)$row['id'], $before));
+        $parts = [];
+        $length = 0;
+        foreach (array_reverse($before) as $row) {
+            $part = '=== Page ' . CourseContext::ref($row) . ' "' . (string)$row['title'] . "\" ===\n\n" . ($text[(int)$row['id']] ?? '');
+            $length += mb_strlen($part);
+            if ($parts !== [] && $length > self::EARLIER_CHARS) {
+                break;
+            }
+            array_unshift($parts, $part);
+        }
+
+        $intro = trim((string)($library['page_earlier_block'] ?? ''));
+        return [($intro !== '' ? $intro : 'The pages of this chapter that are already written:') , ...$parts];
+    }
+
+    /**
      * Every placeholder a page prompt may use.
      *
      * @param array<string,mixed> $profile
@@ -320,8 +425,15 @@ final class PageGenerator
      * @param array<string,int|string> $params
      * @return array<string,scalar>
      */
-    private static function vars(array $profile, array $project, array $page, array $pages, array $params, string $feedback): array
-    {
+    private static function vars(
+        array $profile,
+        array $project,
+        array $page,
+        array $pages,
+        array $params,
+        string $feedback,
+        bool $hasEarlier = false,
+    ): array {
         $projectId = (int)$project['id'];
         $pageId = (int)$page['id'];
         $global = (int)$page['global_idx'];
@@ -330,6 +442,13 @@ final class PageGenerator
 
         $effectiveTags = Tags::resolved($projectId)['effective']['page'][$pageId] ?? [];
         $tags = Tags::names($effectiveTags);
+        $plan = '';
+        foreach ($chapters as $chapter) {
+            if ((int)$chapter['id'] === (int)$page['chapter_id']) {
+                $plan = ChapterPlans::of($chapter);
+            }
+        }
+
         $previous = $pages[$global - 1] ?? null;
         $next = $pages[$global + 1] ?? null;
 
@@ -366,6 +485,7 @@ final class PageGenerator
             'chapter_index' => (int)$page['chapter_idx'] + 1,
             'chapter_title' => (string)$page['chapter_title'],
             'chapter_description' => (string)$page['chapter_description'],
+            'chapter_plan' => $plan,
             'page_index' => (int)$page['idx'] + 1,
             'page_title' => (string)$page['title'],
             'page_ref' => CourseContext::ref($page),
@@ -381,8 +501,12 @@ final class PageGenerator
             'next_page_titles' => implode(', ', array_slice($titles, $global + 1, 3)),
             'previous_page' => $previous !== null ? CourseContext::line($previous) : '(none - this is the first page)',
             'next_page' => $next !== null ? CourseContext::line($next) : '(none - this is the last page)',
+            // A page that is given the pages before it in full needs the
+            // headings only of those that come after it.
             'written_pages' => CourseContext::writtenNeighbours(
-                $pages,
+                $hasEarlier
+                    ? array_values(array_filter($pages, static fn(array $row): bool => (int)$row['idx'] >= (int)$page['idx']))
+                    : $pages,
                 $page,
                 static fn(array $ids): array => Pages::contents($projectId, $ids),
             ),

@@ -309,6 +309,9 @@ test('a background run leaves alone a page written by hand after it was queued, 
 
 test('a page started through RunManager is queued before a worker can reach it, and is written', static function (): void {
     [$project, $pageId, $profile] = b2LiveCourse('b2-start');
+    // The level a course from before 5.6 is on.
+    Projects::patchDetails('b2-start', (int)$project['id'], [], ['quality_level' => 'classic']);
+    $project = Projects::require('b2-start', (int)$project['id']);
     $model = new B2Model();
     Providers::$factory = static fn(array $account): ?B2Model => ($account['id'] ?? '') === 'b2-live' ? $model : null;
     Config::set('app.cron_token', 'b2-token');
@@ -742,7 +745,7 @@ test('a detail value too large for an integer is clamped rather than a 500', sta
         $catalogue = Details::catalogue();
         $param = null;
         foreach ($catalogue['params'] as $key => $spec) {
-            if ($spec['type'] !== 'text') {
+            if ($spec['type'] === 'int') {
                 $param = $key;
                 break;
             }

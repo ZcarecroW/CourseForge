@@ -641,7 +641,7 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
         $payload = [
             'model' => $request->model,
             'max_tokens' => $this->maxTokens($request),
-            'messages' => [['role' => 'user', 'content' => $request->user]],
+            'messages' => [['role' => 'user', 'content' => self::userTurn($request)]],
         ];
 
         if ($request->systemParts() !== []) {
@@ -663,6 +663,12 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
                 : self::basicSearchTool($request->maxSearches)];
         }
 
+        // Only a level the listing says this model has: a model without the
+        // setting - Haiku 4.5 is one - answers 400 to the field.
+        if ($request->effort !== '' && in_array($request->effort, (array)($record['effort'] ?? []), true)) {
+            $payload['output_config'] = ['effort' => $request->effort];
+        }
+
         // A model can decline a page for what it is about - a security course
         // is the usual case. This has the API retry on the model Anthropic
         // recommends for that kind of refusal, in place of failing the page.
@@ -679,6 +685,27 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
         // queued one would only say so a day later. See VERSION.
 
         return $payload;
+    }
+
+    /**
+     * The user's turn, with a breakpoint behind the earlier pages.
+     *
+     * One block per page and the breakpoint on the last of them. The next page
+     * sends the same blocks and one more, and the API looks back from its
+     * breakpoint for the longest prefix it has seen - which is everything the
+     * request before it sent. Blocks joined into one text would be a new text
+     * every time and never be read back.
+     *
+     * @return string|array<int,array<string,mixed>>
+     */
+    private static function userTurn(AiRequest $request): string|array
+    {
+        if ($request->earlier === []) {
+            return $request->user;
+        }
+        $blocks = array_map(static fn(string $text): array => ['type' => 'text', 'text' => $text], $request->userParts());
+        $blocks[count($blocks) - 2]['cache_control'] = ['type' => 'ephemeral'];
+        return $blocks;
     }
 
     /** @return array<string,mixed> */
@@ -749,12 +776,11 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
      * A part shorter than CACHE_MIN_BYTES is sent without a breakpoint of its
      * own; the next breakpoint still covers it, because the cache is a prefix.
      *
-     * `output_config.effort` is not sent, so every model runs at its own
-     * default (medium on Claude Opus 5.6, Sonnet 5.6 and Haiku 5.5, high on
-     * Fable 5.2, as of December 2026). If a profile ever sets it, it has to
-     * hold still across a run: the value is rendered into the prompt, so it is
-     * a change between requests that costs the cache, not the field itself -
-     * sending a model's default is the same as leaving it out.
+     * `output_config.effort` is sent only when a course decides it; without it
+     * every model runs at its own default (medium on Claude Opus 5.6, Sonnet 5.6
+     * and Haiku 5.5, high on Fable 5.2, as of December 2026). The value is
+     * rendered into the prompt, so pages that ask for different efforts do not
+     * share a cache entry - one more reason to decide it for the whole course.
      *
      * @return string|array<int,array<string,mixed>>
      */
@@ -769,7 +795,8 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
             $control['ttl'] = '1h';
         }
 
-        // Anthropic allows four breakpoints; the parts are at most three.
+        // Anthropic allows four breakpoints. The parts are at most three, and
+        // the fourth is the user's turn's - see userTurn().
         $blocks = [];
         $prefix = 0;
         foreach ($request->systemParts() as $part) {
@@ -1062,10 +1089,8 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
         $thinking = is_array($capabilities['thinking'] ?? null) ? $capabilities['thinking'] : [];
         $effort = is_array($capabilities['effort'] ?? null) ? $capabilities['effort'] : [];
 
-        // The effort levels this model offers, and which kinds of thinking:
-        // what an effort control would have to be built from. Nothing gates on
-        // them since 2026-10-21 took sampling away from every model, which is
-        // what they used to decide.
+        // The effort levels this model offers, which is what decides whether a
+        // course's thinking effort is sent, and which kinds of thinking.
         $levels = [];
         if (($effort['supported'] ?? null) === true) {
             foreach (['low', 'medium', 'high', 'xhigh', 'max'] as $level) {

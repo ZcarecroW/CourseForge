@@ -80,6 +80,7 @@ export const BaselineEditor = {
     const shipped = (field) => {
       if (field.type === 'bool') return field.default ? 'on' : 'off';
       if (field.default === '' || field.default === null || field.default === undefined) return 'empty';
+      if (field.type === 'enum') return field.options.find((option) => option.value === field.default)?.label ?? field.default;
       return field.unit ? `${field.default} ${field.unit}` : String(field.default);
     };
 
@@ -146,7 +147,10 @@ export const BaselineEditor = {
                 </div>
               </div>
               <div class="param-input">
-                <input v-if="entry.field.type === 'int'" v-model.number="draft[entry.field.key]" type="number"
+                <select v-if="entry.field.type === 'enum'" v-model="draft[entry.field.key]" :disabled="busy" :aria-label="entry.field.label">
+                  <option v-for="option in entry.field.options" :key="option.value" :value="option.value" :title="option.description">{{ option.label }}</option>
+                </select>
+                <input v-else-if="entry.field.type === 'int'" v-model.number="draft[entry.field.key]" type="number"
                        :min="entry.field.min" :max="entry.field.max" :disabled="busy"
                        :aria-label="entry.field.label + (entry.field.unit ? ' in ' + entry.field.unit : '')">
                 <input v-else v-model="draft[entry.field.key]" type="text" :disabled="busy"

@@ -9,7 +9,7 @@ import { get, put, post } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 import { useFuzzy } from '@/core/fuzzy.js';
 import { useScrollSync } from '@/core/scrollsync.js';
-import { compactNumber, plural } from '@/core/format.js';
+import { compactNumber, plural, relativeTime } from '@/core/format.js';
 import {
   busy, patchDetails, tagAdd, tagRemove, tagInherit, tagToggle, inheritedTags, saveChapter,
   fixTypography, typographyCount,
@@ -238,7 +238,10 @@ export const ContentTab = {
         loaded.value = null;
         attempt(loadRuns, 'Load runs');
       }
-      const first = allPages.value[0];
+      // Somebody may have come here for one page in particular.
+      const wanted = allPages.value.find((p) => p.id === state.pageFocus);
+      state.pageFocus = null;
+      const first = wanted ?? allPages.value[0];
       if (first && selection.id === null) selectPage(first);
     }, { immediate: true });
 
@@ -331,6 +334,23 @@ export const ContentTab = {
       toast.success('Page written.');
     }, 'Generate page');
 
+    /** Has the page model check the open page against its facts and the pages before it. */
+    const checking = ref(false);
+    const checkPage = () => attempt(async () => {
+      const id = selectedPage.value.id;
+      checking.value = true;
+      try {
+        const { page, result } = await post(`projects/${project.value.id}/pages/${id}/review`);
+        mergePage(page);
+        if (selection.type === 'page' && selection.id === id) await loadPage(id);
+        toast.success(result.changes.length ? `${plural(result.changes.length, 'passage')} corrected.` : 'Nothing had to change.');
+      } finally {
+        checking.value = false;
+      }
+    }, 'Check page');
+
+    const review = computed(() => loaded.value?.review ?? null);
+
     // A page waiting in a batch is excluded from every live selection. Writing
     // it now would race the answer that is already on its way: whichever landed
     // second would win, and the user asked for neither outcome.
@@ -356,10 +376,28 @@ export const ContentTab = {
       // left - against course 0 once the tab had gone - and every one of them
       // came back as a "Page failed" toast on whatever screen was open by then.
       const course = project.value.id;
-      const pending = [...ids];
+
+      // Pages of a chapter that is planned first, or whose pages continue each
+      // other, are written one after another: a page started beside the one
+      // before it would find that one missing. They go into one line, and the
+      // workers take a line each - so several chapters still go side by side.
+      const lines = [];
+      const lineOf = new Map();
+      for (const id of ids) {
+        const chapter = project.value.chapters.find((c) => c.pages.some((p) => p.id === id));
+        const features = chapter?.details.effective.features ?? {};
+        const line = features.previous_pages || features.chapter_plans ? lineOf.get(chapter.id) : null;
+        if (line) { line.push(id); continue; }
+        lines.push([id]);
+        if (chapter) lineOf.set(chapter.id, lines[lines.length - 1]);
+      }
+
+      const going = () => !gen.stop && !unmounted && project.value.id === course;
       const worker = async () => {
-        while (pending.length && !gen.stop && !unmounted && project.value.id === course) {
-          const id = pending.shift();
+        let line = [];
+        while (going() && (line.length || lines.length)) {
+          if (!line.length) line = lines.shift();
+          const id = line.shift();
           try {
             await generateOne(id);
           } catch (error) {
@@ -590,7 +628,7 @@ export const ContentTab = {
       confirmBackground, backgroundAnyway, writeHereInstead,
       onDetailChange, detailTarget, detailEntity, tagAdd, tagRemove, tagInherit, tagToggle, inheritedTags,
       wordCount, pushing, pushPage, pushChapter, typesetPage, typesetChapter, confirmDiscard, discardAndGo,
-      concurrency, compactNumber,
+      concurrency, compactNumber, checking, checkPage, review, relativeTime, plural,
       editor, previewPane, editorKey,
       syncEnabled: sync.enabled, toggleSync: sync.toggle, claim: sync.claim,
       fromEditor: sync.fromEditor, fromPreview: sync.fromPreview, realign: sync.realign,
@@ -1000,6 +1038,32 @@ export const ContentTab = {
                     {{ regenerating ? 'Writing…' : (selectedPage.has_content ? 'Rewrite this page' : 'Write this page') }}
                   </button>
                   <p class="hint">Leaving the box empty writes the page from scratch.</p>
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="col gap-2">
+                  <span class="eyebrow row gap-2"><app-icon name="check-circle" :size="12"/> Check</span>
+                  <button class="btn btn--block" :disabled="gen.running || checking || dirty || !selectedPage.has_content"
+                          @click="checkPage">
+                    <app-icon :name="checking ? 'refresh' : 'check-circle'" :size="14" :spin="checking"/>
+                    {{ checking ? 'Checking…' : 'Check this page' }}
+                  </button>
+                  <p class="hint">
+                    One request on the page model. It corrects what contradicts the researched facts and shortens
+                    what repeats an earlier page. Everything else stays word for word.
+                  </p>
+                  <div v-if="review" class="col gap-2">
+                    <p class="t-sm">
+                      Checked {{ relativeTime(review.at) }}:
+                      {{ review.changes.length ? plural(review.changes.length, 'passage') + ' corrected.' : 'nothing had to change.' }}
+                    </p>
+                    <details v-for="(change, index) in review.changes" :key="index" class="review-change">
+                      <summary>{{ change.why }}</summary>
+                      <p class="review-change__before">{{ change.before }}</p>
+                      <p class="review-change__after">{{ change.after || '(taken out)' }}</p>
+                    </details>
+                  </div>
                 </div>
 
                 <div class="divider"></div>
