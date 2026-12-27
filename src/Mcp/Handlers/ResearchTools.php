@@ -99,6 +99,7 @@ final class ResearchTools
                 ],
                 required: ['course_id', 'findings'],
                 handler: static fn(Actor $actor, array $args): array => self::storeResearch($actor, Args::of($args)),
+                destructive: true,
                 idempotent: true,
             ),
 

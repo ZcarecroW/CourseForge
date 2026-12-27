@@ -125,7 +125,10 @@ final class Text
     public static function words(string $value): int
     {
         $cjk = '\p{Han}\p{Hiragana}\p{Katakana}';
-        $pattern = '/[' . $cjk . ']|(?:(?![' . $cjk . '])[\p{L}\p{N}])(?:(?![' . $cjk . '])[\p{L}\p{N}\'’\-])*/u';
+        // Marks as well as letters: the vowels of Hindi, Bengali or Tamil are
+        // signs on the letter before them, and so are those of Arabic and
+        // Hebrew where they are written. Without them every one ended a word.
+        $pattern = '/[' . $cjk . ']|(?:(?![' . $cjk . '])[\p{L}\p{N}])(?:(?![' . $cjk . '])[\p{L}\p{M}\p{N}\'’\-])*/u';
 
         return preg_match_all($pattern, $value) ?: 0;
     }
@@ -210,7 +213,7 @@ final class Text
     {
         $out = [];
         // The commas and semicolons of Chinese, Japanese and Arabic as well.
-        foreach (preg_split('/[,;\n\x{FF0C}\x{3001}\x{FF1B}\x{060C}]+/u', $list) ?: [] as $part) {
+        foreach (preg_split('/[,;\n{}\x{FF0C}\x{3001}\x{FF1B}\x{060C}]+/u', $list) ?: [] as $part) {
             $name = self::tagName((string)$part);
             if ($name !== '') {
                 $out = self::mergeUnique($out, [$name]);

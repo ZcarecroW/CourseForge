@@ -906,3 +906,42 @@ test('the tidying up after the quality tests', static function (): void {
     Providers::$factory = null;
     ok(true, 'done');
 });
+
+test('repetition is found in languages that write no spaces, and in little memory', static function (): void {
+    $texts = [
+        "## 响应式基础\n\nVue 的响应式系统基于 Proxy 实现。当你用 ref 或 reactive 创建一个响应式对象时，Vue 会在读取属性时收集依赖，在修改属性时触发更新。因此，只要数据发生变化，所有使用这些数据的组件都会自动重新渲染。直接解构 reactive 对象会丢失响应性，此时应当使用 toRefs。",
+        "## 路由配置\n\nVue Router 是官方的路由管理器。你需要先定义一个路由表，把每个路径映射到一个组件，然后创建路由实例，并把它安装到应用中。导航守卫可以在进入页面之前检查用户是否已经登录，如果没有登录，就把用户重定向到登录页面。",
+        "## 列表渲染\n\n使用 v-for 指令可以根据数组渲染一个列表。每个列表项都应当有一个唯一的 key，这样才能在顺序变化时正确地复用元素。不要把索引当作 key，因为插入或删除元素之后索引会改变，从而导致状态混乱。",
+        "## 状态共享\n\n在组件之间共享状态时，我们再次用到响应式系统。Vue 在读取属性时收集依赖，在修改属性时触发更新，它的实现基于 Proxy。用 ref 或 reactive 创建的响应式对象发生变化时，使用这些数据的组件会自动重新渲染。解构会丢失响应性，所以要用 toRefs。",
+        "## 部署应用\n\n构建命令会把应用打包成静态文件，输出到 dist 目录。你可以把这些文件上传到任何静态托管服务。由于路由使用历史模式，服务器必须把所有未知路径重定向，否则刷新页面时会出现错误。环境变量应当在构建时注入。",
+    ];
+    $project = Projects::create('q-cjk', 'C', 'T', null);
+    Projects::applyStructure($project, "# C\n\nB.\n\n1. One\n   A.\n   1. P1\n   2. P2\n   3. P3\n   4. P4\n   5. P5\n");
+    $id = (int)$project['id'];
+    foreach (Pages::outline($id) as $i => $page) {
+        Pages::update((int)$page['id'], ['content' => $texts[$i], 'status' => 'generated']);
+    }
+    same([['响应式基础', '状态共享']], array_map(static fn(array $pair): array => [$pair['earlier']['heading'], $pair['page']['heading']], Overlaps::find($id)), 'the two that explain the same');
+
+    // Two hundred pages of two thousand words, which used to be a hundred megabytes and more.
+    mt_srand(5);
+    $words = array_map(static fn(int $n): string => 'w' . base_convert((string)($n * 7919 + 40000), 10, 26), range(1, 3000));
+    $outline = "# L\n\nB.\n\n1. One\n   A.\n" . implode('', array_map(static fn(int $n): string => "   $n. Page $n\n", range(1, 200)));
+    $large = Projects::create('q-large', 'L', 'T', null);
+    Projects::applyStructure($large, $outline);
+    $pages = Pages::outline((int)$large['id']);
+    foreach ($pages as $page) {
+        $text = '';
+        for ($p = 0; $p < 15; $p++) {
+            $text .= implode(' ', array_map(static fn(): string => $words[mt_rand(0, 2999)], range(1, 130))) . ".\n\n";
+        }
+        Db::run("UPDATE pages SET content = ?, status = 'generated' WHERE id = ?", [$text, (int)$page['id']]);
+    }
+    if (function_exists('memory_reset_peak_usage')) { // PHP 8.2
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        same([], Overlaps::find((int)$large['id'], (int)$pages[199]['id']), 'nothing repeats');
+        $used = (memory_get_peak_usage() - $before) / 1048576;
+        ok($used < 25, 'one page against all others in ' . round($used) . ' MB');
+    }
+});

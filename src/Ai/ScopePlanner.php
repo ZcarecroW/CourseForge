@@ -70,6 +70,10 @@ final class ScopePlanner
                 $unanswered[] = CourseContext::ref($row) . ' ' . (string)$row['title'];
                 continue;
             }
+            // What somebody wrote while the model was thinking is theirs, and stays.
+            if ((string)(Pages::find($projectId, (int)$row['id'])['scope'] ?? $row['scope']) !== (string)$row['scope']) {
+                continue;
+            }
             Pages::update((int)$row['id'], ['scope' => $scope]);
             $planned++;
         }
@@ -147,7 +151,8 @@ final class ScopePlanner
     {
         $out = [];
         foreach (preg_split('/\R/u', $answer) ?: [] as $line) {
-            $line = trim(str_replace(['**', '__'], '', $line));
+            // Bold, and nothing else: `__init__` is something a page may teach.
+            $line = trim(str_replace('**', '', $line));
             if (preg_match('/^(?:[-*+]\s*)?(\d+)\.(\d+)\.?\s*[:)\x{2013}\x{2014}-]?\s+(.+)$/u', $line, $m) !== 1) {
                 continue;
             }

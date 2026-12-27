@@ -19,7 +19,6 @@ use CourseForge\Security\Actor;
 use CourseForge\Support\Audit;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Runtime;
-use CourseForge\Support\Text;
 
 /**
  * Publishing: moving a finished course out of CourseForge and into a wiki.
@@ -49,6 +48,9 @@ use CourseForge\Support\Text;
  */
 final class PublishTools
 {
+    /** For how many references that lead nowhere the title is looked up that may have been meant. */
+    private const MAX_SUGGESTIONS = 300;
+
     /** Below this a "closest title" is a guess not worth showing. */
     private const SUGGESTION_FLOOR = 0.45;
 
@@ -239,49 +241,13 @@ final class PublishTools
     {
         ['project' => $project, 'owner' => $owner] = Resolve::course($actor, $args->id());
         $tree = Projects::tree($owner, (int)$project['id']);
-
-        $chapters = ['total' => 0, 'in_sync' => 0, 'changed' => 0, 'never_published' => 0];
-        $pages = ['total' => 0, 'written' => 0, 'in_sync' => 0, 'changed' => 0, 'never_published' => 0, 'nothing_to_push' => 0];
-
-        // "changed" is asked before "never published", and that order is the
-        // whole of it once a course can publish to several wikis. An item that
-        // is in one of them and not in another is not in sync everywhere, so
-        // `pushed` is false - but it has certainly been published, and putting
-        // it in "never published" would say the opposite of what happened.
-        // `dirty` is the honest bucket for it: a push would write it.
-        foreach ($tree['chapters'] as $chapter) {
-            $chapters['total']++;
-            if ($chapter['dirty']) {
-                $chapters['changed']++;
-            } elseif (!$chapter['pushed']) {
-                $chapters['never_published']++;
-            } else {
-                $chapters['in_sync']++;
-            }
-
-            foreach ($chapter['pages'] as $page) {
-                $pages['total']++;
-                if (!$page['has_content']) {
-                    $pages['nothing_to_push']++;
-                    continue;
-                }
-                $pages['written']++;
-                if ($page['dirty']) {
-                    $pages['changed']++;
-                } elseif (!$page['pushed']) {
-                    $pages['never_published']++;
-                } else {
-                    $pages['in_sync']++;
-                }
-            }
-        }
+        [$chapters, $pages] = self::standing($tree);
 
         $links = $tree['stats']['links'];
         $blocking = self::blockingReasons($project, $owner);
         $warnings = self::warnings($project);
         $bookId = $tree['book_id'];
-        $changed = $chapters['changed'] + $pages['changed'] + ($bookId !== null && $tree['dirty'] ? 1 : 0);
-        $missing = $chapters['never_published'] + $pages['never_published'];
+        ['changed' => $changed, 'missing' => $missing] = self::behind($tree);
 
         return [
             'course_id' => (int)$project['id'],
@@ -403,7 +369,7 @@ final class PublishTools
             ],
             'log' => $result['log'],
             'warnings' => self::warnings($project),
-            'next_step' => self::publishNextStep($part, (int)$result['links']['pending'], $after),
+            'next_step' => self::publishNextStep($part, (int)$result['links']['pending'], $after, (int)$result['failed']),
         ];
     }
 
@@ -587,6 +553,56 @@ final class PublishTools
     {
         $key = !$args->has('part') && $args->has('scope') ? 'scope' : 'part';
         return $args->enum($key, ['all', 'book', 'chapter', 'page'], 'all');
+    }
+
+    /**
+     * How the chapters and pages of a course stand against its wikis.
+     *
+     * @param array<string,mixed> $tree Projects::tree()
+     * @return array{0:array<string,int>,1:array<string,int>} chapters, pages
+     */
+    private static function standing(array $tree): array
+    {
+        $chapters = ['total' => 0, 'in_sync' => 0, 'changed' => 0, 'never_published' => 0];
+        $pages = ['total' => 0, 'written' => 0, 'in_sync' => 0, 'changed' => 0, 'never_published' => 0, 'nothing_to_push' => 0];
+
+        // "changed" is asked before "never published", and that order is the
+        // whole of it once a course can publish to several wikis. An item that
+        // is in one of them and not in another is not in sync everywhere, so
+        // `pushed` is false - but it has certainly been published, and putting
+        // it in "never published" would say the opposite of what happened.
+        // `dirty` is the honest bucket for it: a push would write it.
+        foreach ($tree['chapters'] as $chapter) {
+            $chapters['total']++;
+            $chapters[$chapter['dirty'] ? 'changed' : ($chapter['pushed'] ? 'in_sync' : 'never_published')]++;
+            foreach ($chapter['pages'] as $page) {
+                $pages['total']++;
+                if (!$page['has_content']) {
+                    $pages['nothing_to_push']++;
+                    continue;
+                }
+                $pages['written']++;
+                $pages[$page['dirty'] ? 'changed' : ($page['pushed'] ? 'in_sync' : 'never_published')]++;
+            }
+        }
+        return [$chapters, $pages];
+    }
+
+    /**
+     * What a push would write: items that changed since the last one, and items
+     * that have never been pushed. Shared with Guide, which may only say that a
+     * course is done when both are nothing.
+     *
+     * @param array<string,mixed> $tree Projects::tree()
+     * @return array{changed:int,missing:int}
+     */
+    public static function behind(array $tree): array
+    {
+        [$chapters, $pages] = self::standing($tree);
+        return [
+            'changed' => $chapters['changed'] + $pages['changed'] + ($tree['book_id'] !== null && $tree['dirty'] ? 1 : 0),
+            'missing' => $chapters['never_published'] + $pages['never_published'],
+        ];
     }
 
     /**
@@ -902,6 +918,7 @@ final class PublishTools
         $resolved = 0;
         $waiting = 0;
         $unmatched = 0;
+        $suggested = 0;
         $rows = [];
 
         foreach ($pages as $page) {
@@ -927,7 +944,11 @@ final class PublishTools
 
             $misses = [];
             foreach ($applied['unknown'] as $title) {
-                $misses[] = ['marker' => $title, 'closest_title' => self::closest($title, $targets)];
+                // A suggestion for a person to judge, never something to link
+                // automatically: the lookup that failed was already lenient. Not
+                // for hundreds of them - a course like that needs its outline
+                // looked at, not its references one by one.
+                $misses[] = ['marker' => $title, 'closest_title' => $suggested++ < self::MAX_SUGGESTIONS ? $index->closest($title, self::SUGGESTION_FLOOR) : null];
             }
 
             $rows[] = [
@@ -952,35 +973,6 @@ final class PublishTools
         ];
     }
 
-    /**
-     * The title a mistyped marker probably meant.
-     *
-     * The lookup that failed was already lenient, so anything found here is
-     * below its floor - a suggestion for a person to judge, never something to
-     * link automatically.
-     *
-     * @param array<int,array<string,mixed>> $targets
-     */
-    private static function closest(string $wanted, array $targets): ?string
-    {
-        $key = Text::key($wanted);
-        if ($key === '') {
-            return null;
-        }
-
-        $best = null;
-        $bestScore = self::SUGGESTION_FLOOR;
-        foreach ($targets as $target) {
-            $score = Text::similarity($key, Text::key((string)$target['title']));
-            if ($score > $bestScore) {
-                $bestScore = $score;
-                $best = (string)$target['title'];
-            }
-        }
-
-        return $best;
-    }
-
     /** @param array<int,string> $blocking */
     private static function statusNextStep(array $blocking, ?int $bookId, int $changed, int $missing, int $unresolved): string
     {
@@ -997,8 +989,12 @@ final class PublishTools
     }
 
     /** @param array<string,mixed> $after */
-    private static function publishNextStep(string $part, int $pending, array $after): string
+    private static function publishNextStep(string $part, int $pending, array $after, int $failed): string
     {
+        if ($failed > 0) {
+            return $failed . ' of the wikis did not take everything: "instances" and the log say which and why. What did '
+                . 'arrive stays, and calling publish_course again carries on from there.';
+        }
         if ($part !== 'all') {
             return 'A partial push does not touch cross references. Call resolve_links, then get_publish_status.';
         }
@@ -1006,8 +1002,9 @@ final class PublishTools
             return $pending . ' cross reference(s) still point at items that were not published in this run. Call '
                 . 'resolve_links once they are, and list_unresolved_links to see what is left.';
         }
-        if ((int)$after['stats']['pages'] > (int)$after['stats']['pushed']) {
-            return 'Some pages were skipped because they have no text yet. Write them, then publish again.';
+        $empty = self::standing($after)[1]['nothing_to_push'];
+        if ($empty > 0) {
+            return $empty . ' page(s) were skipped because they have no text yet. Write them, then publish again.';
         }
         return 'The course is published. list_unresolved_links shows any cross reference that went out as plain text.';
     }

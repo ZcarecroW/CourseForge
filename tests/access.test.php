@@ -25,6 +25,7 @@ if (PHP_SAPI !== 'cli') {
 use CourseForge\Domain\Projects;
 use CourseForge\Security\Access;
 use CourseForge\Security\Actor;
+use CourseForge\Security\Users;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 
@@ -88,12 +89,18 @@ test('a listing narrows to the account, and widens for an administrator', static
 });
 
 test('an administrator can narrow a listing to one account on purpose', static function () use ($root): void {
+    Users::create('bob', 'Some-Passw0rd-1', 'user', 'Bob');
     same('bob', Access::listingOwner($root, 'bob'), 'the account asked for');
+    same('bob', Access::listingOwner($root, ' BOB '), 'however it was typed');
     same(null, Access::listingOwner($root), 'and everybody when none was');
 
     $his = Projects::all(Access::listingOwner($root, 'bob'));
     same(1, count($his), 'one course');
     same('Bridges', (string)$his[0]['name'], 'and it is bob\'s');
+
+    $said = raises(static fn() => Access::listingOwner($root, 'nobody'), 'an account there is not')->getMessage();
+    ok(str_contains($said, '"nobody"'), 'is named, rather than answered with an empty list');
+    Db::run("DELETE FROM users WHERE username = 'bob'");
 });
 
 test('a normal account may not list somebody else', static function () use ($alice): void {

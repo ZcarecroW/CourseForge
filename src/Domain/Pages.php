@@ -234,10 +234,15 @@ final class Pages
         if ($set === []) {
             return;
         }
+        // The page is found in its chapter's plan by its title.
+        $before = array_key_exists('title', $fields) ? Db::row('SELECT title, chapter_id FROM pages WHERE id = ?', [$id]) : null;
         $set[] = 'updated_at = ?';
         $args[] = time();
         $args[] = $id;
         Db::run('UPDATE pages SET ' . implode(', ', $set) . ' WHERE id = ?', $args);
+        if ($before !== null) {
+            ChapterPlans::renamePage((int)$before['chapter_id'], (string)$before['title'], (string)$fields['title']);
+        }
     }
 
     /** @return array{features:array<string,int>,params:array<string,int|string>} */

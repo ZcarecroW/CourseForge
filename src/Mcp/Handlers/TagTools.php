@@ -445,7 +445,9 @@ final class TagTools
         $name = $args->requiredStr('name');
         $value = $args->str('value');
         [$type, $entityId] = self::entity($project, $args);
-        $inherit = $args->bool('inherit');
+        // Left out, a tag that inherits goes on doing so: attached again to
+        // change its value, it used to disappear from every page below.
+        $inherit = $args->has('inherit') ? $args->bool('inherit') : null;
 
         // ensure() is called for its return value - attach() does the same work
         // internally but hands nothing back, and the answer needs the tag id.
@@ -468,7 +470,7 @@ final class TagTools
             'target_id' => $entityId,
             'inherit' => (bool)($link['inherit'] ?? false),
         ];
-        if ($inherit && $type === 'page') {
+        if ($inherit === true && $type === 'page') {
             $result['note'] = 'inherit was ignored: a page has nothing below it.';
         }
         $result['next_step'] = 'get_course_tags shows the whole course; publish_course pushes the change to BookStack.';

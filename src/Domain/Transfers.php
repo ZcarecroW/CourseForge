@@ -73,10 +73,18 @@ final class Transfers
 
         $hadProfile = $project['profile_id'] !== null;
 
-        $moved = Db::transaction(static function () use ($projectId, $to): array {
+        // What the profile decided for the course - its quality level, how long
+        // its pages are - is written into the course before it loses the
+        // profile. It would otherwise go on, unasked, with the defaults of the
+        // installation, which may cost several times as much.
+        $decided = Projects::profileSettings($project);
+        $own = Projects::settings($project);
+        $taken = ['features' => $own['features'] + $decided['features'], 'params' => $own['params'] + $decided['params']];
+
+        $moved = Db::transaction(static function () use ($projectId, $to, $taken): array {
             Db::run(
-                'UPDATE projects SET username = ?, profile_id = NULL, updated_at = ? WHERE id = ?',
-                [$to, time(), $projectId]
+                'UPDATE projects SET username = ?, profile_id = NULL, settings = ?, updated_at = ? WHERE id = ?',
+                [$to, Details::encode($taken), time(), $projectId]
             );
 
             $runs = Db::run('UPDATE batch_jobs SET username = ? WHERE project_id = ?', [$to, $projectId])->rowCount();
@@ -134,6 +142,12 @@ final class Transfers
         if ($hadProfile) {
             $notes[] = 'The profile was cleared - it belonged to ' . $from . ', and a profile carries an API key. '
                 . $to . ' has to choose one of their own before this course can generate anything.';
+        }
+        if ($taken !== $own) {
+            $notes[] = 'What the profile had decided about the pages - ' . implode(', ', array_map(
+                static fn(string $key): string => mb_strtolower((string)(Details::catalogue()['features'][$key]['label'] ?? Details::catalogue()['params'][$key]['label'] ?? $key)),
+                array_keys(array_diff_key($decided['features'], $own['features']) + array_diff_key($decided['params'], $own['params']))
+            )) . ' - now stands in the course itself, so that it goes on as it was.';
         }
         if ($moved['tags'] > 0) {
             $notes[] = $moved['tags'] . ' tag(s) were re-pointed at ' . $to . "'s library, "

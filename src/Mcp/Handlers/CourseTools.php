@@ -186,6 +186,7 @@ final class CourseTools
                 ],
                 required: ['course_id'],
                 handler: static fn(Actor $actor, array $args): array => self::updateCourse($actor, Args::of($args)),
+                destructive: true,
                 idempotent: true,
             ),
 

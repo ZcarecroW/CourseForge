@@ -85,7 +85,8 @@ final class Access
             }
             return $actor->username;
         }
-        return $requested === '' ? null : $requested;
+        // As the account is spelt: "Anna" for anna answered that there was nothing yet.
+        return $requested === '' ? null : (string)Users::require($requested)['username'];
     }
 
     /**

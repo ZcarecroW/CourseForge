@@ -78,13 +78,29 @@ final class Tags
         return $row === null ? null : self::shape($row);
     }
 
-    /** @return array<string,mixed> */
-    public static function create(string $username, string $name, string $value = ''): array
+    /**
+     * A tag's name as it is stored. Without what an outline writes tags with -
+     * {{One, Two}} - because "Vue, React" came back out of it as two tags.
+     */
+    private static function name(string $name): string
     {
         $name = Text::tidy($name);
         if ($name === '') {
             throw HttpException::unprocessable('A tag needs a name.');
         }
+        $names = Text::splitList($name);
+        if (count($names) !== 1) {
+            throw HttpException::unprocessable(
+                'A tag\'s name cannot hold a comma, a semicolon or braces: outlines use them to write several tags. Add them one by one.'
+            );
+        }
+        return $names[0]; // "#vue" is the hashtag of vue
+    }
+
+    /** @return array<string,mixed> */
+    public static function create(string $username, string $name, string $value = ''): array
+    {
+        $name = self::name($name);
         if (self::byName($username, $name) !== null) {
             throw HttpException::unprocessable('A tag named "' . $name . '" already exists.');
         }
@@ -108,11 +124,8 @@ final class Tags
     /** @return array<string,mixed> */
     public static function update(string $username, int $id, string $name, string $value): array
     {
-        self::require($username, $id);
-        $name = Text::tidy($name);
-        if ($name === '') {
-            throw HttpException::unprocessable('A tag needs a name.');
-        }
+        // One that is there may keep what a new one is not given.
+        $name = Text::tidy($name) === self::require($username, $id)['name'] ? Text::tidy($name) : self::name($name);
         $clash = self::byName($username, $name);
         if ($clash !== null && (int)$clash['id'] !== $id) {
             throw HttpException::unprocessable('Another tag named "' . $name . '" already exists.');
@@ -133,6 +146,10 @@ final class Tags
     public static function ensure(string $username, string $name, string $value = ''): array
     {
         $existing = self::byName($username, $name);
+        if ($existing === null) {
+            $name = self::name($name);
+            $existing = self::byName($username, $name);
+        }
         if ($existing === null) {
             try {
                 return self::create($username, $name, $value);
@@ -159,6 +176,11 @@ final class Tags
         $target = strtolower(trim($target));
 
         if ($target === '' || $target === 'course' || $target === 'project') {
+            // An id without a word for what it is the id of. Taken as "the
+            // course", a tag meant for one page went onto all of them.
+            if ($targetId !== null && $targetId !== $projectId) {
+                throw HttpException::unprocessable('target_id ' . $targetId . ' needs a target beside it: "chapter" or "page". Nothing was changed.');
+            }
             return ['project', $projectId];
         }
         if ($target === 'chapter') {
@@ -172,12 +194,15 @@ final class Tags
         throw HttpException::unprocessable('Unknown target "' . $target . '" – expected course, chapter or page.');
     }
 
-    /** @param array<string,mixed> $project */
-    public static function attach(string $username, array $project, string $target, ?int $targetId, string $name, string $value, bool $inherit, bool $auto = false): void
+    /**
+     * @param array<string,mixed> $project
+     * @param bool|null $inherit null leaves a link that is there as it is, and makes a new one that does not
+     */
+    public static function attach(string $username, array $project, string $target, ?int $targetId, string $name, string $value, ?bool $inherit, bool $auto = false): void
     {
         [$type, $entityId] = self::resolveEntity($project, $target, $targetId);
         $tag = self::ensure($username, $name, $value);
-        $inherit = $inherit && $type !== 'page'; // a page has no children
+        $inherit = $type === 'page' ? false : $inherit; // a page has no children
 
         // Attaching by hand promotes an AI link to a real one and re-enables it.
         // One statement, because looking first and writing then answered the
@@ -185,8 +210,9 @@ final class Tags
         Db::run(
             'INSERT INTO tag_links (tag_id, project_id, entity_type, entity_id, inherit, auto, enabled) VALUES (?,?,?,?,?,?,1)
              ON CONFLICT (tag_id, entity_type, entity_id) DO UPDATE
-                SET inherit = excluded.inherit, project_id = excluded.project_id, auto = excluded.auto, enabled = 1',
-            [$tag['id'], (int)$project['id'], $type, $entityId, $inherit ? 1 : 0, $auto ? 1 : 0]
+                SET inherit = ' . ($inherit === null ? 'inherit' : 'excluded.inherit') . ', project_id = excluded.project_id,
+                    auto = excluded.auto, enabled = 1',
+            [$tag['id'], (int)$project['id'], $type, $entityId, $inherit === true ? 1 : 0, $auto ? 1 : 0]
         );
     }
 

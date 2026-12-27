@@ -161,7 +161,8 @@ final class StructureTools
                     . 'then costs nothing - so the model is never called twice over the same decision. Pass '
                     . 'confirm_removals to have it applied whatever it removes. Pass feedback to revise the existing '
                     . 'outline rather than design a new one. It blocks while the model works, which on a large '
-                    . 'course takes a minute or two. To design an outline without spending anything at all, use '
+                    . 'course takes a minute or two. A course that is to be researched and has no findings yet is '
+                    . 'researched first, which is one more request with web searches. To design an outline without spending anything at all, use '
                     . 'get_structure_brief and apply_structure instead.',
                 properties: [
                     'course_id' => Schema::courseId(),
@@ -226,15 +227,20 @@ final class StructureTools
                 title: 'Check outline Markdown before applying it',
                 description: 'Parses outline Markdown and reports what CourseForge understood from it - the book '
                     . 'title, the description, every chapter with its pages, and any {{Tag}} markers - without '
-                    . 'touching any course. It takes no course_id and changes nothing. Use it whenever an outline was '
+                    . 'touching any course. With a course_id it also says what applying it would do to that course: which '
+                    . 'pages would stay, come and go, and which of those have text. Use it whenever an outline was '
                     . 'assembled by hand, because apply_structure deletes every page the outline leaves out and there '
                     . 'is no undo. Reports duplicate titles, chapters with no pages and anything the parser could not '
                     . 'read. Costs nothing.',
                 properties: [
                     'structure' => Schema::text('The outline Markdown to check.'),
+                    'course_id' => Schema::int(
+                        'Compare it with this course: which pages it would keep, move, add and delete, and which of the '
+                        . 'deleted ones have text. Omit to check the Markdown alone.'
+                    ),
                 ],
                 required: ['structure'],
-                handler: static fn(Actor $actor, array $args): array => self::previewStructure(Args::of($args)),
+                handler: static fn(Actor $actor, array $args): array => self::previewStructure($actor, Args::of($args)),
                 readOnly: true,
                 idempotent: true,
             ),
@@ -601,10 +607,11 @@ final class StructureTools
     }
 
     /** @return array<string,mixed> */
-    private static function previewStructure(Args $args): array
+    private static function previewStructure(Actor $actor, Args $args): array
     {
         $markdown = $args->requiredRaw('structure');
         $parsed = Structure::parse($markdown);
+        $project = $args->has('course_id') ? Resolve::course($actor, $args->id())['project'] : null;
 
         $chapters = [];
         $pageCount = 0;
@@ -696,6 +703,7 @@ final class StructureTools
             'chapters' => $chapters,
             'tags_found' => $tags,
             'problems' => $problems,
+            'in_the_course' => $project === null || !$canApply ? null : self::wouldChange($project, $parsed['chapters'], $markdown),
             'next_step' => $canApply
                 ? 'If this is the course you meant, call apply_structure with the same Markdown and a course_id. '
                     . 'Every page the outline does not name is deleted, text included.'
@@ -704,6 +712,40 @@ final class StructureTools
     }
 
     /* -------------------------------------------------------------- helpers */
+
+    /**
+     * What an outline would do to a course, by the matching that applies it.
+     *
+     * @param array<string,mixed> $project
+     * @param array<int,array<string,mixed>> $chapters
+     * @return array<string,mixed>
+     */
+    private static function wouldChange(array $project, array $chapters, string $markdown): array
+    {
+        $match = Projects::matchOutline((int)$project['id'], $chapters);
+        $new = [];
+        $renamed = [];
+        $kept = 0;
+        foreach ($chapters as $c => $chapter) {
+            $stored = $match['chapters'][$c];
+            if ($stored !== null && (string)$stored['title'] !== $chapter['title']) {
+                $renamed[] = ['from' => (string)$stored['title'], 'to' => $chapter['title']];
+            }
+            foreach ($chapter['pages'] as $p => $page) {
+                $match['pages'][$c][$p] === null ? $new[] = $page['title'] : $kept++;
+            }
+        }
+        $titles = static fn(array $rows): array => array_map(static fn(array $row): string => (string)$row['title'], $rows);
+        return [
+            'course_id' => (int)$project['id'],
+            'pages_kept' => $kept,
+            'pages_added' => $new,
+            'pages_deleted' => $titles($match['removed_pages']),
+            'deleted_with_text' => Projects::pagesLosingContent($project, $markdown),
+            'chapters_deleted' => $titles($match['removed_chapters']),
+            'chapters_renamed' => $renamed,
+        ];
+    }
 
     /**
      * The instruction set StructureGenerator would have sent for this course.

@@ -88,9 +88,14 @@ final class PageTools
                     'course_id' => Schema::courseId(),
                     'page_id' => Schema::int('The page this text belongs to.'),
                     'content' => Schema::text('The finished page, in Markdown.'),
+                    'content_hash' => Schema::string(
+                        'The content_hash get_page gave you with the text you started from. If somebody has changed the '
+                        . 'page since, nothing is stored and you are told. Give it whenever you change a page that has text.'
+                    ),
                 ],
                 required: ['course_id', 'page_id', 'content'],
                 handler: static fn(Actor $actor, array $args): array => self::writePage($actor, Args::of($args)),
+                destructive: true,
                 idempotent: true,
             ),
 
@@ -148,6 +153,10 @@ final class PageTools
                         . 'Every page brief shows every page\'s scope. An empty string removes it.'
                     ),
                     'content' => Schema::text('New Markdown for the page.'),
+                    'content_hash' => Schema::string(
+                        'The content_hash get_page gave you with the text you started from. If somebody has changed the '
+                        . 'page since, nothing is stored and you are told. Give it whenever you change a page that has text.'
+                    ),
                     'extra_context' => Schema::text(
                         'Notes that are added to this page\'s brief - things this page in particular must cover, or '
                         . 'must not. They are instructions to the writer, not text that appears on the page.'
@@ -155,6 +164,7 @@ final class PageTools
                 ],
                 required: ['course_id', 'page_id'],
                 handler: static fn(Actor $actor, array $args): array => self::updatePage($actor, Args::of($args)),
+                destructive: true,
                 idempotent: true,
             ),
 
@@ -182,7 +192,9 @@ final class PageTools
                 description: 'CourseForge calls the course\'s own model and writes one page, start to finish, and '
                     . 'stores it. This is the opposite of get_page_brief: the work happens on the server and is '
                     . 'billed to the profile\'s AI account. It blocks until the page is finished, which on a long '
-                    . 'page can take minutes - to write a whole course, use start_run instead.',
+                    . 'page can take minutes - to write a whole course, use start_run instead. Depending on the quality '
+                    . 'level it is more than one request: a chapter without a plan is planned first, with web searches '
+                    . 'where the level researches, and a finished page may be checked afterwards.',
                 properties: [
                     'course_id' => Schema::courseId(),
                     'page_id' => Schema::int('The page to write. Omit for the next unwritten one.'),
@@ -196,6 +208,7 @@ final class PageTools
                 ],
                 required: ['course_id'],
                 handler: static fn(Actor $actor, array $args): array => self::generatePage($actor, Args::of($args)),
+                destructive: true,
                 spends: true,
             ),
 
@@ -350,13 +363,34 @@ final class PageTools
         ];
     }
 
+    /**
+     * Refuses to write over text the client has not seen: what somebody saved
+     * after it read the page is the newer one.
+     *
+     * @param array<string,mixed> $page
+     */
+    private static function assertUnchanged(Args $args, array $page): void
+    {
+        $hash = $args->str('content_hash');
+        if ($hash !== '' && $hash !== Pages::contentHash($page)) {
+            throw new HttpException(
+                'Somebody has changed this page since you read it, so nothing was stored. Read it again with get_page and '
+                . 'make your change in the text that is there now.',
+                409
+            );
+        }
+    }
+
     /** @return array<string,mixed> */
     private static function writePage(Actor $actor, Args $args): array
     {
         ['project' => $project] = Resolve::course($actor, $args->id());
         $page = Resolve::page($project, $args->id('page_id'));
+        self::assertUnchanged($args, $page);
 
-        $stored = PageGenerator::store($project, $page, $args->requiredRaw('content'));
+        // With the hash given, compared once more in the moment it is written.
+        $stored = PageGenerator::store($project, $page, $args->requiredRaw('content'),
+            $args->str('content_hash') !== '' ? (string)$page['content'] : null);
         $remaining = self::countPages($project, 'unwritten');
 
         return [
@@ -448,6 +482,7 @@ final class PageTools
     {
         ['project' => $project, 'owner' => $owner] = Resolve::course($actor, $args->id());
         $page = Resolve::page($project, $args->id('page_id'));
+        self::assertUnchanged($args, $page);
 
         $fields = [];
         if ($args->has('title')) {

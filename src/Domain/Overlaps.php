@@ -21,6 +21,13 @@ use CourseForge\Support\Text;
  * that weight they have in common (tf-idf and the cosine, the standard way of
  * asking whether two texts are about the same thing). A run of words that is
  * the same in both counts as a repetition whatever the rest looks like.
+ * Languages that put no spaces between their words are compared by pairs of
+ * characters instead, which is how search engines index them.
+ *
+ * The text is read a few pages at a time and let go. What is kept of a passage
+ * is its words as numbers, packed into strings: held as arrays, a course of
+ * four hundred long pages took more memory than a server gives a request, and
+ * the check that runs after every page ended the worker.
  *
  * It finds candidates, not mistakes. A page that builds on another uses its
  * words too, and telling a reminder from a repetition takes a reader - a
@@ -35,6 +42,9 @@ final class Overlaps
     /** How many of its rarest words a passage is looked up by. The rest only add to a score. */
     private const KEYWORDS = 24;
 
+    /** What its keywords alone have to come to before a pair is compared in full. */
+    private const PROMISING = 0.07;
+
     /** The share of five-word runs that makes a passage a copy. */
     private const COPIED = 0.2;
 
@@ -43,6 +53,15 @@ final class Overlaps
 
     /** Words are compared by their first letters, which is stemming enough for the languages courses are in. */
     private const STEM = 7;
+
+    /** How many pages are read from the database at a time, and kept for looking a passage up again. */
+    private const PAGES_AT_ONCE = 20;
+
+    /** Scripts whose words are not set apart by spaces, or carry their grammar at the end: compared by pairs of characters. */
+    private const PAIRED = '\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}';
+
+    /** The same for scripts of letters and vowel signs, where four of them say about as much. */
+    private const QUARTETS = '\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}';
 
     /**
      * Every pair of repeated passages in a course, the strongest first.
@@ -59,30 +78,22 @@ final class Overlaps
         if (count($rows) < 2) {
             return [];
         }
-        $text = Pages::contents($projectId, array_map(static fn(array $row): int => (int)$row['id'], $rows));
-
-        $passages = [];
-        foreach ($rows as $order => $row) {
-            foreach (self::passages($text[(int)$row['id']] ?? '') as $passage) {
-                $passages[] = $passage + ['order' => $order];
-            }
-        }
-
         $only = null;
         if ($pageId !== null) {
             $only = array_search($pageId, array_map(static fn(array $row): int => (int)$row['id'], $rows), true);
             if ($only === false) {
                 return [];
             }
+            // What comes after this page has nothing to do with the question,
+            // except for how common its words are.
         }
 
         // One line per pair of pages and heading: three passages of one
         // section that match three of another are one repetition.
         $found = [];
-        foreach (self::compare($passages, $only === null ? null : (int)$only) as [$a, $b, $score, $copied, $words]) {
-            [$first, $second] = $passages[$a]['order'] < $passages[$b]['order'] ? [$a, $b] : [$b, $a];
-            $key = $passages[$first]['order'] . '|' . $passages[$first]['heading'] . '|'
-                . $passages[$second]['order'] . '|' . $passages[$second]['heading'];
+        self::$pages = []; // from an earlier search, and the pages may have changed since
+        foreach (self::compare($projectId, $rows, $only) as [$first, $second, $score, $copied, $words]) {
+            $key = $first['order'] . '|' . $first['heading'] . '|' . $second['order'] . '|' . $second['heading'];
             if (isset($found[$key]) && $found[$key]['score'] >= $score) {
                 continue;
             }
@@ -90,11 +101,12 @@ final class Overlaps
                 'score' => round($score, 2),
                 'copied' => $copied,
                 'shared' => $words,
-                'page' => self::side($rows, $passages[$second]),
-                'earlier' => self::side($rows, $passages[$first]),
+                'page' => self::side($rows, $second),
+                'earlier' => self::side($rows, $first),
             ];
         }
 
+        self::$pages = [];
         usort($found, static fn(array $x, array $y): int => $y['score'] <=> $x['score']);
         return array_slice($found, 0, $limit);
     }
@@ -147,113 +159,248 @@ final class Overlaps
     }
 
     /**
-     * @param array<int,array{heading:string,text:string,order:int}> $passages
-     * @return iterable<int,array{0:int,1:int,2:float,3:bool,4:string[]}> index, index, score, copied, shared words
+     * The passages of some pages, a few pages at a time.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @return iterable<int,array{order:int,heading:string,text:string}>
      */
-    private static function compare(array $passages, ?int $only): iterable
+    private static function read(int $projectId, array $rows, int $from = 0, ?int $to = null): iterable
     {
-        $counts = [];
-        $names = [];
-        $code = [];
-        $in = [];
-        foreach ($passages as $i => $passage) {
-            preg_match_all('/\p{L}[\p{L}\p{N}_]{2,}/u', $passage['heading'] . ' ' . self::plain($passage['text']), $m);
-            $counts[$i] = [];
-            foreach ($m[0] as $word) {
-                // A name out of code - onWatcherCleanup, min_length - is not
-                // inflected, and says more than any word of prose.
-                $name = preg_match('/_|\p{Ll}\p{Lu}/u', $word) === 1;
-                $stem = $name ? $word : mb_substr(mb_strtolower($word), 0, self::STEM);
-                $code[$stem] = $name;
-                $counts[$i][$stem] = ($counts[$i][$stem] ?? 0) + 1;
-                $names[$stem] ??= $word;
-            }
-            foreach ($counts[$i] as $stem => $_) {
-                $in[$stem] = ($in[$stem] ?? 0) + 1;
-            }
-        }
-
-        // A word in every third passage says nothing about any of them.
-        $total = count($passages);
-        $weights = [];
-        $lists = [];
-        foreach ($counts as $i => $words) {
-            // Empty for a passage of nothing but numbers, or of words that
-            // are everywhere.
-            $weights[$i] = [];
-            $sum = 0.0;
-            foreach ($words as $stem => $n) {
-                if ($total > 12 && $in[$stem] > $total / 3) {
-                    continue;
+        foreach (array_chunk(array_slice($rows, $from, $to === null ? null : $to - $from, true), self::PAGES_AT_ONCE, true) as $some) {
+            $text = Pages::contents($projectId, array_map(static fn(array $row): int => (int)$row['id'], $some));
+            foreach ($some as $order => $row) {
+                foreach (self::passages($text[(int)$row['id']] ?? '') as $passage) {
+                    yield $passage + ['order' => (int)$order];
                 }
-                $weight = (1 + log($n)) * log(1 + $total / $in[$stem]) * ($code[$stem] ? 1.6 : 1.0);
-                $weights[$i][$stem] = $weight;
-                $sum += $weight * $weight;
-            }
-            $length = sqrt($sum);
-            foreach ($weights[$i] as $stem => $weight) {
-                $weights[$i][$stem] = $weight / $length;
-            }
-            arsort($weights[$i]);
-            foreach (array_slice(array_keys($weights[$i]), 0, self::KEYWORDS) as $stem) {
-                $lists[$stem][] = $i;
-            }
-        }
-
-        $runs = [];
-        foreach ($passages as $i => $passage) {
-            if ($only !== null && $passage['order'] !== $only) {
-                continue;
-            }
-            // Passages that share at least three of the words both are known
-            // by. Only those are compared in full.
-            $near = [];
-            foreach (array_slice(array_keys($weights[$i]), 0, self::KEYWORDS) as $stem) {
-                foreach ($lists[$stem] ?? [] as $j) {
-                    $near[$j] = ($near[$j] ?? 0) + 1;
-                }
-            }
-            foreach ($near as $j => $keywords) {
-                // Each pair once, and never within a page. With one page asked
-                // about, only against the pages before it.
-                if ($keywords < 3
-                    || ($only === null ? $passages[$j]['order'] <= $passage['order'] : $passages[$j]['order'] >= $only)) {
-                    continue;
-                }
-                $score = 0.0;
-                foreach ($weights[$i] as $stem => $weight) {
-                    $score += $weight * ($weights[$j][$stem] ?? 0.0);
-                }
-                if ($score < self::SIMILAR / 2) {
-                    continue;
-                }
-                $runs[$i] ??= self::runs($passage['text']);
-                $runs[$j] ??= self::runs($passages[$j]['text']);
-                $same = count(array_intersect_key($runs[$i], $runs[$j]));
-                $copied = $same >= 8 && $same / max(1, min(count($runs[$i]), count($runs[$j]))) >= self::COPIED;
-                if ($score < self::SIMILAR && !$copied) {
-                    continue;
-                }
-                $shared = [];
-                foreach ($weights[$i] as $stem => $weight) {
-                    if (isset($weights[$j][$stem])) {
-                        $shared[$stem] = $weight * $weights[$j][$stem];
-                    }
-                }
-                arsort($shared);
-                yield [$i, $j, $copied ? max($score, 0.9) : $score, $copied,
-                    array_map(static fn(int|string $stem): string => $names[$stem], array_slice(array_keys($shared), 0, 6))];
             }
         }
     }
 
-    /** @return array<string,true> every run of five words */
+    /**
+     * The pairs that say the same, the earlier passage first.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @return iterable<int,array{0:array<string,mixed>,1:array<string,mixed>,2:float,3:bool,4:string[]}>
+     */
+    private static function compare(int $projectId, array $rows, ?int $only): iterable
+    {
+        $numbers = []; // word => its number
+        $in = [];      // number => in how many passages it stands
+        $code = [];    // number => whether it is a name out of code
+        $places = [];  // passage => [page in reading order, which passage of it]
+        $words = [];   // passage => the numbers of its words, packed
+        $times = [];   // passage => how often each of them, packed
+        foreach (self::read($projectId, $rows) as $passage) {
+            ['counts' => $counts, 'code' => $names] = self::terms($passage);
+            $own = [];
+            foreach ($counts as $term => $_) {
+                $number = $numbers[$term] ??= count($numbers);
+                $in[$number] = ($in[$number] ?? 0) + 1;
+                $code[$number] = isset($names[$term]);
+                $own[] = $number;
+            }
+            $last = $places === [] ? null : $places[count($places) - 1];
+            $places[] = [$passage['order'], $last !== null && $last[0] === $passage['order'] ? $last[1] + 1 : 0];
+            $words[] = pack('V*', ...$own);
+            $times[] = pack('C*', ...array_map(static fn(int $n): int => min(255, $n), array_values($counts)));
+        }
+        unset($numbers);
+
+        // How much each word of a passage says about it, the strongest first:
+        // nothing if it stands in every third passage.
+        $total = count($places);
+        $weigh = static function (int $i) use (&$words, &$times, $in, $code, $total): array {
+            $often = unpack('C*', $times[$i]) ?: [];
+            $weights = [];
+            $sum = 0.0;
+            foreach (unpack('V*', $words[$i]) ?: [] as $n => $number) {
+                if ($total > 12 && $in[$number] > $total / 3) {
+                    continue;
+                }
+                $weight = (1 + log($often[$n])) * log(1 + $total / $in[$number]) * ($code[$number] ? 1.6 : 1.0);
+                $weights[$number] = $weight;
+                $sum += $weight * $weight;
+            }
+            $length = sqrt($sum);
+            foreach ($weights as $number => $weight) {
+                $weights[$number] = $weight / $length;
+            }
+            arsort($weights);
+            return $weights;
+        };
+
+        // Which passages are known by a word. Asked about one page, its own
+        // are entered first and those before it held against them; otherwise
+        // every passage is held against the ones before it, and then entered.
+        // Either way each pair comes up once, and never within a page.
+        $known = [];
+        $kept = [];
+        $enter = static function (int $i, array $weights) use (&$known, &$kept): void {
+            $kept[$i] = [pack('V*', ...array_keys($weights)), pack('g*', ...array_values($weights))];
+            foreach (array_slice($weights, 0, self::KEYWORDS, true) as $number => $weight) {
+                $known[$number][0][] = $i;
+                $known[$number][1][] = $weight;
+            }
+        };
+        if ($only !== null) {
+            foreach ($places as $i => [$order]) {
+                if ($order === $only) {
+                    $enter($i, $weigh($i));
+                }
+            }
+        }
+        foreach ($places as $i => [$order]) {
+            if ($only !== null && $order >= $only) {
+                break;
+            }
+            $weights = $weigh($i);
+            $near = [];
+            $shares = [];
+            foreach (array_slice($weights, 0, self::KEYWORDS, true) as $number => $weight) {
+                foreach ($known[$number][0] ?? [] as $n => $j) {
+                    $shares[$j] = ($shares[$j] ?? 0) + 1;
+                    $near[$j] = ($near[$j] ?? 0.0) + $weight * $known[$number][1][$n];
+                }
+            }
+            foreach ($near as $j => $score) {
+                if ($shares[$j] < 3 || $score < self::PROMISING || $places[$j][0] === $order) {
+                    continue;
+                }
+                $theirs = unpack('g*', $kept[$j][1]) ?: [];
+                $shared = [];
+                foreach (unpack('V*', $kept[$j][0]) ?: [] as $n => $number) {
+                    if (isset($weights[$number])) {
+                        $shared[$number] = $weights[$number] * $theirs[$n];
+                    }
+                }
+                if (array_sum($shared) < self::SIMILAR / 2) {
+                    continue;
+                }
+                [$first, $second] = $only !== null ? [$i, $j] : [$j, $i];
+                $earlier = self::passageAt($projectId, $rows, ...$places[$first]);
+                $later = self::passageAt($projectId, $rows, ...$places[$second]);
+                $match = self::judge($earlier, $later, $shared, unpack('V*', $words[$second]) ?: []);
+                if ($match !== null) {
+                    yield [$earlier, $later, ...$match];
+                }
+            }
+            if ($only === null) {
+                $enter($i, $weights);
+            }
+        }
+    }
+
+    /** @var array<int,array<int,array{heading:string,text:string}>> the pages looked up last, by id */
+    private static array $pages = [];
+
+    /**
+     * One passage again, by its place on its page.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @return array{heading:string,text:string,order:int}
+     */
+    private static function passageAt(int $projectId, array $rows, int $order, int $at): array
+    {
+        $id = (int)$rows[$order]['id'];
+        if (!isset(self::$pages[$id])) {
+            if (count(self::$pages) >= self::PAGES_AT_ONCE) {
+                unset(self::$pages[array_key_first(self::$pages)]); // not array_shift(), which gives them new numbers
+            }
+            self::$pages[$id] = self::passages(Pages::contents($projectId, [$id])[$id] ?? '');
+        }
+        return (self::$pages[$id][$at] ?? ['heading' => '', 'text' => '']) + ['order' => $order];
+    }
+
+    /**
+     * Whether two passages explain the same thing: how alike they are, whether
+     * one is a copy, and the words that say so.
+     *
+     * @param array{heading:string,text:string} $earlier
+     * @param array{heading:string,text:string} $later
+     * @param array<int,float> $shared what each word they share adds, by its number
+     * @param array<int,int> $numbers the words of $later, in the order terms() has them
+     * @return array{0:float,1:bool,2:string[]}|null
+     */
+    private static function judge(array $earlier, array $later, array $shared, array $numbers): ?array
+    {
+        $score = array_sum($shared);
+        $a = self::runs($earlier['text']);
+        $b = self::runs($later['text']);
+        $same = count(array_intersect_key($a, $b));
+        $copied = $same >= 8 && $same / max(1, min(count($a), count($b))) >= self::COPIED;
+        if ($score < self::SIMILAR && !$copied) {
+            return null;
+        }
+        arsort($shared);
+        $named = array_combine($numbers, self::terms($later, true)['names']);
+        return [
+            $copied ? max($score, 0.9) : $score,
+            $copied,
+            array_map(static fn(int $number): string => $named[$number] ?? '', array_slice(array_keys($shared), 0, 6)),
+        ];
+    }
+
+    /**
+     * The words of a passage as they are compared: how often each stands in it,
+     * which of them are names out of code, and how each was written.
+     *
+     * @param array{heading:string,text:string} $passage
+     * @return array{counts:array<int|string,int>,code:array<int|string,true>,names:array<int,string>}
+     */
+    private static function terms(array $passage, bool $asWritten = false): array
+    {
+        $text = $passage['heading'] . ' ' . self::plain($passage['text']);
+
+        // A name out of code - onWatcherCleanup, min_length - is not inflected,
+        // and says more than any word of prose. All of them at once, because
+        // looking at every word took longer than everything else together.
+        preg_match_all('/(?<![\p{L}\p{N}_])\p{L}[\p{L}\p{N}]*(?:_|\p{Ll}\p{Lu})[\p{L}\p{N}_]*/u', $text, $m);
+        $code = array_fill_keys($m[0], true);
+
+        $counts = [];
+        $names = [];
+        $part = '[\p{L}\p{M}\p{N}_]';
+        $dense = self::PAIRED . self::QUARTETS;
+        preg_match_all('/((?![' . $dense . '])\p{L}(?:(?![' . $dense . '])' . $part . '){2,' . (self::STEM - 1) . '})(?:(?![' . $dense . '])' . $part . ')*/u', $text, $m);
+        foreach ($m[0] as $i => $word) {
+            $term = isset($code[$word]) ? $word : mb_strtolower($m[1][$i]);
+            $counts[$term] = ($counts[$term] ?? 0) + 1;
+            $names[$term] ??= $word;
+        }
+        foreach ([2 => self::PAIRED, 4 => self::QUARTETS] as $long => $scripts) {
+            if (preg_match_all('/[' . $scripts . '][' . $scripts . '\p{M}]*/u', $text, $m) === 0) {
+                continue;
+            }
+            foreach ($m[0] as $run) {
+                $letters = mb_str_split($run);
+                for ($at = 0, $end = count($letters) - $long; $at <= $end; $at++) {
+                    $term = implode('', array_slice($letters, $at, $long));
+                    if ($long === 2 && preg_match('/^\p{Hiragana}+$/u', $term) === 1) {
+                        continue; // the grammar of a Japanese sentence, not its subject
+                    }
+                    $counts[$term] = ($counts[$term] ?? 0) + 1;
+                    $names[$term] ??= $term;
+                }
+            }
+        }
+        return ['counts' => $counts, 'code' => $code, 'names' => $asWritten ? array_values($names) : []];
+    }
+
+    /**
+     * Every run of five words, or of twelve characters where there are no
+     * spaces to tell words by.
+     *
+     * @return array<int,true>
+     */
     private static function runs(string $text): array
     {
-        preg_match_all('/[\p{L}\p{N}_]+/u', mb_strtolower(self::plain($text)), $m);
+        $text = mb_strtolower(self::plain($text));
+        $dense = '[' . self::PAIRED . self::QUARTETS . ']';
+        preg_match_all('/' . $dense . '|(?:(?!' . $dense . ')[\p{L}\p{M}\p{N}_])+/u', $text, $m);
+        $long = count(preg_grep('/^' . $dense . '/u', $m[0]) ?: []) * 2 > count($m[0]) ? 12 : 5;
         $out = [];
-        for ($i = 0, $n = count($m[0]) - 4; $i < $n; $i++) {
-            $out[implode(' ', array_slice($m[0], $i, 5))] = true;
+        for ($i = 0, $n = count($m[0]) - $long + 1; $i < $n; $i++) {
+            $out[crc32(implode(' ', array_slice($m[0], $i, $long)))] = true;
         }
         return $out;
     }
@@ -264,9 +411,12 @@ final class Overlaps
         return (string)preg_replace(['/\]\([^)\s]*\)/u', '#https?://\S+#u'], [']', ' '], $text);
     }
 
+    /** Words; in a text without spaces three characters count as two, which is about what they are. */
     private static function countWords(string $text): int
     {
-        return (int)preg_match_all('/[\p{L}\p{N}]+/u', $text);
+        $dense = '[' . self::PAIRED . self::QUARTETS . ']';
+        $characters = (int)preg_match_all('/' . $dense . '/u', $text);
+        return (int)preg_match_all('/(?:(?!' . $dense . ')[\p{L}\p{M}\p{N}])+/u', $text) + (int)round($characters * 0.6);
     }
 
     /**

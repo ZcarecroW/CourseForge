@@ -24,7 +24,7 @@ const TITLE_MAX_WORDS = 10;
 const SENTENCE_MIN_CHARS = 25;
 
 const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
-const WORD = new RegExp(`[${CJK}]|(?:(?![${CJK}])[\\p{L}\\p{N}])(?:(?![${CJK}])[\\p{L}\\p{N}'’-])*`, 'gu');
+const WORD = new RegExp(`[${CJK}]|(?:(?![${CJK}])[\\p{L}\\p{N}])(?:(?![${CJK}])[\\p{L}\\p{M}\\p{N}'’-])*`, 'gu');
 
 /** Word count that behaves on non-ASCII text - the same rule as Text::words(). */
 export const words = (text) => (String(text ?? '').match(WORD) ?? []).length;
@@ -51,7 +51,7 @@ export function mergeUnique(a, b) {
 /** Splits "Tag1, Tag2; Tag3" into a clean, case-insensitively unique list. */
 export function splitList(list) {
   let out = [];
-  for (const part of String(list ?? '').split(/[,;\n\uFF0C\u3001\uFF1B\u060C]+/u)) {
+  for (const part of String(list ?? '').split(/[,;\n{}\uFF0C\u3001\uFF1B\u060C]+/u)) {
     const name = tagName(part);
     if (name !== '') out = mergeUnique(out, [name]);
   }

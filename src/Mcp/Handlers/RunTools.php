@@ -118,6 +118,7 @@ final class RunTools
                 ],
                 required: ['course_id'],
                 handler: static fn(Actor $actor, array $args): array => self::startRun($actor, Args::of($args)),
+                destructive: true, // pages "all" writes over the text there is
                 spends: true,
             ),
 

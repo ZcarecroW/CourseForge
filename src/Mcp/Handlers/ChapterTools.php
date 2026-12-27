@@ -49,6 +49,9 @@ use CourseForge\Support\Runtime;
  */
 final class ChapterTools
 {
+    /** How many pairs find_overlaps lists: the strongest, and enough for one sitting. */
+    private const MAX_PAIRS = 60;
+
     /** @return array<int,Tool> */
     public static function tools(): array
     {
@@ -95,6 +98,7 @@ final class ChapterTools
                 ],
                 required: ['course_id', 'chapter_id', 'plan'],
                 handler: static fn(Actor $actor, array $args): array => self::storePlan($actor, Args::of($args)),
+                destructive: true,
                 idempotent: true,
             ),
 
@@ -169,6 +173,7 @@ final class ChapterTools
                 ],
                 required: ['course_id', 'chapter_id'],
                 handler: static fn(Actor $actor, array $args): array => self::generatePlan($actor, Args::of($args)),
+                destructive: true,
                 spends: true,
             ),
 
@@ -185,6 +190,7 @@ final class ChapterTools
                 properties: ['course_id' => Schema::courseId()],
                 required: ['course_id'],
                 handler: static fn(Actor $actor, array $args): array => self::generateResearch($actor, Args::of($args)),
+                destructive: true,
                 spends: true,
             ),
 
@@ -204,6 +210,7 @@ final class ChapterTools
                 ],
                 required: ['course_id', 'page_id'],
                 handler: static fn(Actor $actor, array $args): array => self::check($actor, Args::of($args)),
+                destructive: true,
                 spends: true,
             ),
         ];
@@ -256,6 +263,13 @@ final class ChapterTools
 
         if (!ChapterPlans::has($chapter) && ChapterPlans::settings($project, $chapter)['wanted']) {
             return $head + self::planningBrief($profile, $project, $chapter);
+        }
+
+        if (ChapterPlans::isOutdated($chapter, $pages)) {
+            $without = ChapterPlans::without(ChapterPlans::of($chapter), $pages);
+            $head['plan_outdated'] = 'The pages of this chapter, or what they teach, have changed since it was planned.'
+                . ($without === [] ? '' : ' The plan has no part for: ' . implode(', ', $without) . '.')
+                . ' Correct it with store_chapter_plan before you write, or go by the scopes where the two disagree.';
         }
 
         $toWrite = array_values(array_filter($pages, $open));
@@ -389,14 +403,10 @@ final class ChapterTools
      */
     private static function missing(array $project, int $chapterId): array
     {
-        $plan = mb_strtolower(ChapterPlans::of(Chapters::require((int)$project['id'], $chapterId)));
-        $titles = [];
-        foreach (Pages::outline((int)$project['id']) as $row) {
-            if ((int)$row['chapter_id'] === $chapterId && !str_contains($plan, mb_strtolower((string)$row['title']))) {
-                $titles[] = (string)$row['title'];
-            }
-        }
-        return $titles;
+        return ChapterPlans::without(
+            ChapterPlans::of(Chapters::require((int)$project['id'], $chapterId)),
+            array_filter(Pages::outline((int)$project['id']), static fn(array $row): bool => (int)$row['chapter_id'] === $chapterId)
+        );
     }
 
     /** @return array<string,mixed> */
@@ -422,11 +432,14 @@ final class ChapterTools
         $pairs = array_map(static function (array $pair): array {
             unset($pair['page']['text'], $pair['earlier']['text']);
             return $pair;
-        }, Overlaps::find((int)$project['id'], $pageId, 60));
+        }, Overlaps::find((int)$project['id'], $pageId, self::MAX_PAIRS + 1));
+        $more = count($pairs) > self::MAX_PAIRS;
+        $pairs = array_slice($pairs, 0, self::MAX_PAIRS);
 
         return [
             'course_id' => (int)$project['id'],
             'count' => count($pairs),
+            'there_are_more' => $more,
             'overlaps' => $pairs,
             'how_to_read' => '"page" is the later of the two in reading order and "earlier" the one the reader has met by '
                 . 'then. score runs from 0 to 1; copied means whole runs of words are the same.',

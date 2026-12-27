@@ -4,9 +4,11 @@ declare(strict_types=1);
 namespace CourseForge\Mcp;
 
 use CourseForge\Domain\Details;
+use CourseForge\Domain\Pages;
 use CourseForge\Domain\Projects;
 use CourseForge\Domain\Research;
 use CourseForge\Mcp\Handlers\PublishTools;
+use CourseForge\Publish\Targets;
 use CourseForge\Security\Access;
 use CourseForge\Security\Actor;
 use CourseForge\Support\Db;
@@ -50,7 +52,6 @@ final class Guide
     /** Several courses exist and the call did not say which. */
     public const STATE_CHOOSE_COURSE = 'choose_course';
 
-    /** The course exists but has no chapters or pages yet. */
     /**
      * The course asks for web research and has none, and nothing is written yet.
      *
@@ -63,10 +64,14 @@ final class Guide
      */
     public const STATE_NEEDS_RESEARCH = 'needs_research';
 
+    /** The course exists but has no chapters or pages yet. */
     public const STATE_NEEDS_OUTLINE = 'needs_outline';
 
     /** The outline is applied and some pages have no text. */
     public const STATE_WRITING = 'writing';
+
+    /** Every page without text is in a run, or being written this moment. */
+    public const STATE_RUNNING = 'running';
 
     /** Every page is written and a BookStack destination is set. */
     public const STATE_READY_TO_PUBLISH = 'ready_to_publish';
@@ -174,10 +179,12 @@ final class Guide
 
         /* ------------------------------------------------------- no research */
 
-        if ($pages === 0
+        // Only for a connection that can do something about it. Without the
+        // research tools the outline can be designed all the same.
+        $unresearched = $pages === 0
             && !Research::has($project)
-            && Research::isWanted(Details::resolve(...Projects::chain($project))['features'])
-        ) {
+            && Research::isWanted(Details::resolve(...Projects::chain($project))['features']);
+        if ($unresearched && Scopes::holds(Scopes::RESEARCH)) {
             return self::step(
                 self::STATE_NEEDS_RESEARCH,
                 '"' . $name . '" asks for web research and has none stored. The outline is designed from it, so '
@@ -193,7 +200,9 @@ final class Guide
                     . 'and by every single page.',
                 $progress,
                 $course,
-                'Then store_research with what you found, and call get_next_step again.'
+                'Then store_research with what you found, and call get_next_step again. If you have no web search, go on '
+                    . 'without: call get_structure_brief and design the outline from what you know, and say so to the '
+                    . 'person you work for. set_details with features {"course_research": -1} stops the course asking for it.'
             );
         }
 
@@ -231,7 +240,11 @@ final class Guide
                 'get_structure_brief hands you the same instructions CourseForge would have sent a model - the '
                     . 'persona, the format the outline has to be in, the course topic and the tagging rules. Design '
                     . 'the outline yourself from that brief, then store it with apply_structure. No model is called '
-                    . 'and nothing is spent: you are the one writing it.',
+                    . 'and nothing is spent: you are the one writing it.'
+                    . ($unresearched
+                        ? ' The course asks for web research first and this connection cannot store any. Design it from what '
+                            . 'you know, and tell the person you work for: a connection with the research group could do better.'
+                        : ''),
                 $progress,
                 $course,
                 'Then apply_structure with the outline you wrote. After that, call get_next_step again.'
@@ -239,6 +252,35 @@ final class Guide
         }
 
         /* ---------------------------------------------------- pages to write */
+
+        $waiting = (int)(Db::row(
+            "SELECT COUNT(*) AS n FROM pages WHERE project_id = ? AND status IN ('queued', 'generating') AND NOT (" . Pages::hasText() . ')',
+            [$courseId]
+        )['n'] ?? 0);
+        if ($remaining > 0 && $waiting >= $remaining) {
+            // Every page that is left is in somebody's hands already. Sent to
+            // write them, a client was told there was nothing to write, and
+            // sent back here.
+            $run = Db::row(
+                "SELECT id FROM batch_jobs WHERE project_id = ? AND slot = 'page' AND status NOT IN ('completed', 'failed', 'canceled') ORDER BY id DESC",
+                [$courseId]
+            );
+            return self::step(
+                self::STATE_RUNNING,
+                '"' . $name . '": ' . $written . ' of ' . $pages . ' pages written, and the other ' . $remaining
+                    . ' are being written by CourseForge itself.',
+                $run === null ? 'get_next_step' : 'poll_run',
+                $run === null ? Scopes::COURSES : Scopes::RUNS,
+                $run === null ? ['course_id' => $courseId] : ['run_id' => (int)$run['id']],
+                'There is nothing for you to write. ' . ($run === null
+                    ? 'Ask again in a few minutes.'
+                    : 'poll_run says how far it is. A run goes on without you: look again in a few minutes, or tomorrow if '
+                        . 'it is a batch. To write these pages yourself instead, stop it with cancel_run first.'),
+                $progress,
+                $course,
+                'When the run is finished, call get_next_step again.'
+            );
+        }
 
         if ($remaining > 0) {
             // A page with no scope is one the others can only guess about. Said
@@ -289,7 +331,9 @@ final class Guide
             return self::step(
                 self::STATE_WRITTEN,
                 '"' . $name . '" is fully written: all ' . $pages . ' pages have text. '
-                    . 'There is no BookStack destination set, so there is nothing left to do.',
+                    . (Targets::all($courseId) === []
+                        ? 'There is no BookStack destination set, so there is nothing left to do.'
+                        : 'It cannot be published at the moment.'),
                 null,
                 null,
                 [],
@@ -304,10 +348,13 @@ final class Guide
             );
         }
 
-        if ($published >= $pages) {
+        // Pushed is not the same as up to date: a page rewritten since, a title
+        // that changed, a second wiki that was not reached.
+        $behind = PublishTools::behind(Projects::tree($owner, $courseId));
+        if ($behind['changed'] + $behind['missing'] === 0) {
             return self::step(
                 self::STATE_DONE,
-                '"' . $name . '" is written, and every page is in BookStack.',
+                '"' . $name . '" is written, and BookStack has all of it as it is now.',
                 null,
                 null,
                 [],
@@ -323,8 +370,10 @@ final class Guide
 
         return self::step(
             self::STATE_READY_TO_PUBLISH,
-            '"' . $name . '" is fully written. ' . ($pages - $published) . ' of ' . $pages
-                . ' pages are not in BookStack yet.',
+            '"' . $name . '" is fully written. ' . implode(' and ', array_filter([
+                $behind['missing'] > 0 ? $behind['missing'] . ' chapter(s) and page(s) are not in BookStack yet' : '',
+                $behind['changed'] > 0 ? $behind['changed'] . ' item(s) changed since they were published' : '',
+            ])) . '.',
             'publish_course',
             Scopes::PUBLISH,
             ['course_id' => $courseId],

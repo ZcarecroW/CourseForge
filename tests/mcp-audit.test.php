@@ -24,6 +24,7 @@ use CourseForge\Domain\Pages;
 use CourseForge\Domain\Profiles;
 use CourseForge\Domain\Projects;
 use CourseForge\Domain\Research;
+use CourseForge\Domain\Runs;
 use CourseForge\Mcp\Server;
 use CourseForge\Mcp\Tools;
 use CourseForge\Publish\Targets;
@@ -320,4 +321,63 @@ test('an answer that is too long all the same says so first, and is measured in 
     $cut = $bounded->invoke(null, ['text' => str_repeat('Ж', 130000), 'data' => ['x' => 1]], 'whoami');
     ok(str_starts_with($cut['text'], '[CourseForge: this result was 130,000 characters'), 'the notice comes first');
     ok(mb_check_encoding($cut['text'], 'UTF-8') && $cut['data'] === null, 'and it is still text');
+});
+
+/* ------------------------------------------------------------ what is next */
+
+test('a client is not sent in circles', static function (): void {
+    $id = (int)maCourse('ma-next', maProfile('ma-next'))['id'];
+    $next = static fn(): array => maCall('ma-next', 'get_next_step', ['course_id' => $id]);
+    same('writing', $next()['state'], 'pages to write');
+
+    $pages = array_column(Pages::outline($id), 'id');
+    $run = Runs::reserve('ma-next', $id, null, 'page', ['mode' => Runs::MODE_BATCH, 'provider' => 'x', 'ai_id' => 'ma', 'model' => 'm'],
+        array_map(static fn(mixed $page): array => ['page_id' => (int)$page, 'custom_id' => 'cf-page-' . $page, 'title' => 'P'], $pages));
+    array_map(static fn(mixed $page) => Pages::update((int)$page, ['status' => 'queued']), $pages);
+    $step = $next();
+    same(['running', 'poll_run', ['run_id' => $run]], [$step['state'], $step['next']['tool'], $step['next']['arguments']], 'all of them in a run');
+    Runs::discard($run);
+
+    foreach ($pages as $page) {
+        Pages::update((int)$page, ['status' => 'generated', 'content' => '## Text']);
+    }
+    same('written', $next()['state'], 'nowhere to publish to');
+    Targets::replaceAll('ma-next', $id, [['instance_id' => 'live']]);
+    same('ready_to_publish', $next()['state'], 'then something to publish');
+});
+
+test('research that cannot be done is not demanded for ever', static function (): void {
+    $project = Projects::create('ma-stuck', 'Book', 'Topic', null);
+    $id = (int)$project['id'];
+    $step = maCall('ma-stuck', 'get_next_step', ['course_id' => $id]);
+    same('needs_research', $step['state'], 'the default level researches');
+    ok(str_contains($step['then'], 'no web search') && str_contains($step['then'], 'get_structure_brief'), 'and there is a way on without: ' . $step['then']);
+
+    $step = (array)Tools::call(Actor::make('ma-stuck', 'ma-stuck', Actor::ROLE_USER), 'get_next_step', ['course_id' => $id],
+        ['courses', 'structure', 'pages'])['data'];
+    same(['needs_outline', 'get_structure_brief'], [$step['state'], $step['next']['tool']], 'a connection without the research tools designs the outline');
+});
+
+test('text somebody else saved is not written over by a client that read the old one', static function (): void {
+    $id = (int)maCourse('ma-hash')['id'];
+    $page = (int)Pages::outline($id)[0]['id'];
+    Pages::update($page, ['content' => 'First', 'status' => 'generated']);
+    $hash = maCall('ma-hash', 'get_page', ['course_id' => $id, 'page_id' => $page])['page']['content_hash'];
+    Pages::update($page, ['content' => 'Second, by a person']);
+    $e = raises(static fn() => maCall('ma-hash', 'write_page', ['course_id' => $id, 'page_id' => $page, 'content' => 'Mine', 'content_hash' => $hash]), 'the late one');
+    same(409, $e->status(), 'is told');
+    same('Second, by a person', Pages::require($id, $page)['content'], 'and nothing is lost');
+    maCall('ma-hash', 'write_page', ['course_id' => $id, 'page_id' => $page, 'content' => 'Mine']);
+    same('Mine', Pages::require($id, $page)['content'], 'without the hash it is written, as before');
+});
+
+test('a preview says what an outline would do to a course', static function (): void {
+    $id = (int)maCourse('ma-preview')['id'];
+    Pages::update((int)Pages::outline($id)[1]['id'], ['content' => 'Text', 'status' => 'generated']);
+    $outline = "# Book\n\nAbout it.\n\n1. Uno\n   A.\n   1. First\n      s1\n2. More\n   B.\n   1. Third\n      s3\n";
+    $would = maCall('ma-preview', 'preview_structure', ['structure' => $outline, 'course_id' => $id])['in_the_course'];
+    same([1, ['Third'], ['Second'], ['Second'], [['from' => 'One', 'to' => 'Uno']]],
+        [$would['pages_kept'], $would['pages_added'], $would['pages_deleted'], $would['deleted_with_text'], $would['chapters_renamed']], 'kept, added, deleted, with text, renamed');
+    same(null, maCall('ma-preview', 'preview_structure', ['structure' => $outline])['in_the_course'], 'and nothing about a course nobody named');
+    same(2, count(Pages::outline($id)), 'nothing was changed');
 });

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CourseForge\Domain;
 
+use CourseForge\Support\Db;
 use CourseForge\Support\Text;
 
 /**
@@ -80,6 +81,71 @@ final class ChapterPlans
         return self::has($chapter)
             && (string)($chapter['plan_key'] ?? '') !== ''
             && (string)$chapter['plan_key'] !== self::key($pages);
+    }
+
+    /**
+     * Pages the plan has no part for: no heading in it is their title. Such a
+     * page is told that nothing was planned for it.
+     *
+     * @param array<int,array<string,mixed>> $pages
+     * @return string[] their titles
+     */
+    public static function without(string $plan, array $pages): array
+    {
+        $lines = explode("\n", $plan);
+        return array_values(array_filter(
+            array_map(static fn(array $page): string => (string)$page['title'], $pages),
+            static fn(string $title): bool => self::headed($lines, $title) === null
+        ));
+    }
+
+    /**
+     * Gives a page's part of its chapter's plan the title the page has now. A
+     * page is found in the plan by its title, and one that was corrected - by a
+     * person, or by the typesetter putting a curly apostrophe into it - was
+     * told that it had no part, and to keep away from what is planned for the
+     * others. So nobody wrote it.
+     */
+    public static function renamePage(int $chapterId, string $from, string $to): void
+    {
+        $chapter = $from === $to ? null : Db::row('SELECT plan_md FROM chapters WHERE id = ?', [$chapterId]);
+        if ($chapter === null || self::of($chapter) === '') {
+            return;
+        }
+        $lines = explode("\n", (string)$chapter['plan_md']);
+        $old = self::headed($lines, $from);
+        if ($old !== null && self::headed($lines, $to) === null) {
+            $lines[$old[0]] = $old[1] . $to;
+            Db::run('UPDATE chapters SET plan_md = ? WHERE id = ?', [implode("\n", $lines), $chapterId]);
+        }
+    }
+
+    /**
+     * The line of a plan that is headed with a title: a heading or a line in
+     * bold, with or without a number or a word like "Page:" in front.
+     *
+     * @param string[] $lines
+     * @return array{0:int,1:string}|null which line, and what stands in it before the title
+     */
+    private static function headed(array $lines, string $title): ?array
+    {
+        $bare = static fn(string $text): string => Text::titleKey(str_replace(['**', '__', '`'], '', $text));
+        $wanted = $bare($title);
+        foreach ($lines as $i => $line) {
+            if (preg_match('/^(\s{0,3}#{1,6}\s+)(.+?)\s*#*\s*$/u', $line, $m) !== 1) {
+                if (preg_match('/^\s{0,3}\*\*(.+)\*\*:?\s*$/u', $line, $m) !== 1) {
+                    continue;
+                }
+                $m = ['', '## ', $m[1]];
+            }
+            // The title alone, behind "Page: ", behind "2.1 ", or behind both.
+            foreach (['', '[^:]{1,40}:\s+', '\d+(?:\.\d+)*[.)]?\s+', '[^:]{1,40}:\s+\d+(?:\.\d+)*[.)]?\s+'] as $before) {
+                if (preg_match('/^(' . $before . ')(.+)$/u', $m[2], $part) === 1 && $bare($part[2]) === $wanted) {
+                    return [$i, $m[1] . $part[1]];
+                }
+            }
+        }
+        return null;
     }
 
     /**

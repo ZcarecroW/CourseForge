@@ -335,6 +335,16 @@ final class Projects
             // marker there is nothing to say about tags, and the ones an earlier
             // outline brought stay.
             $marked = array_merge($parsed['tags'], ...array_values($autoTags['chapter']), ...array_values($autoTags['page'])) !== [];
+            $pool = (int)($project['tag_pool_strict'] ?? 0) === 1 ? Text::splitList((string)($project['tag_pool'] ?? '')) : [];
+            if ($pool !== []) {
+                // "Only these" is a promise, and asking the model for it is not keeping it.
+                $allowed = array_combine(array_map(mb_strtolower(...), $pool), $pool);
+                foreach ($autoTags as $type => $entities) {
+                    foreach ($entities as $entity => $names) {
+                        $autoTags[$type][$entity] = array_values(array_intersect_key($allowed, array_flip(array_map(mb_strtolower(...), $names))));
+                    }
+                }
+            }
             if ($marked || (int)($project['auto_tags'] ?? 0) === 1) {
                 Tags::syncAuto($username, $project, $autoTags);
             }
@@ -465,7 +475,7 @@ final class Projects
      *   removed_pages:array<int,array<string,mixed>>
      * }
      */
-    private static function matchOutline(int $projectId, array $chapters): array
+    public static function matchOutline(int $projectId, array $chapters): array
     {
         // LEFT JOIN, so a page whose chapter has gone missing is still seen -
         // and therefore still counted as removed rather than left behind.

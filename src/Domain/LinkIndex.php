@@ -157,6 +157,20 @@ final class LinkIndex
             return $this->entries[$same[count($same) - 1]];
         }
 
+        // Looked for once. A course whose outline was designed again is full of
+        // markers for titles that are gone, and each of them went through every
+        // title there is, on every opening of the course.
+        $guess = $this->guesses[$key] ??= $this->guess($key) ?? -1;
+        return $guess === -1 ? null : $this->entries[$guess];
+    }
+
+    /**
+     * The title a marker most likely means although it is not written like it.
+     *
+     * @return int|null its place among the entries
+     */
+    private function guess(string $key): ?int
+    {
         // A unique prefix is unambiguous enough: "Reactive state" → "Reactive
         // state with ref". Only if it is actually a prefix of something,
         // though, and not merely its first letter.
@@ -187,29 +201,61 @@ final class LinkIndex
                 }
             }
             if (count($prefixHits) === 1) {
-                return $this->entries[$prefixHits[0]];
+                return $prefixHits[0];
             }
         }
 
-        // Nearly the same words with another number in them are another page:
-        // "Arrays, part 1" is not a misspelling of "Arrays, part 2".
+        return $this->nearest($key, self::SIMILARITY_FLOOR, true);
+    }
+
+    /** The title somebody may have meant by a marker nothing answers to, for a person to judge. */
+    public function closest(string $title, float $floor): ?string
+    {
+        $key = self::keyOf($title);
+        $at = $key === '' ? null : $this->nearest($key, $floor, false);
+        return $at === null ? null : $this->entries[$at]['title'];
+    }
+
+    /**
+     * The entry whose title is most like a key, if one is more than $floor.
+     *
+     * @param bool $strict nearly the same words with another number in them are another page:
+     *        "Arrays, part 1" is not a misspelling of "Arrays, part 2"
+     */
+    private function nearest(string $key, float $floor, bool $strict): ?int
+    {
         $numbers = static fn(string $of): string => trim((string)preg_replace('/\D+/', ' ', $of));
         $wanted = $numbers($key);
+        $length = strlen($key);
+        $letters = count_chars($key, 1);
 
         $best = null;
-        $bestScore = self::SIMILARITY_FLOOR;
-        foreach ($this->entries as $entry) {
-            if ($numbers($entry['key']) !== $wanted) {
+        $bestScore = $floor;
+        foreach ($this->entries as $i => $entry) {
+            // No more alike than the letters they have in common allow. That is
+            // counted in no time, and leaves next to nothing to compare in full.
+            $theirs = $this->letters[$i] ??= count_chars($entry['key'], 1);
+            $common = 0;
+            foreach ($letters as $letter => $n) {
+                $common += min($n, $theirs[$letter] ?? 0);
+            }
+            if (2 * $common <= $bestScore * ($length + strlen($entry['key'])) || ($strict && $numbers($entry['key']) !== $wanted)) {
                 continue;
             }
             $score = Text::similarity($key, $entry['key']);
             if ($score > $bestScore) {
                 $bestScore = $score;
-                $best = $entry;
+                $best = $i;
             }
         }
         return $best;
     }
+
+    /** @var array<string,int> marker => the entry it was taken to mean, -1 for none */
+    private array $guesses = [];
+
+    /** @var array<int,array<int,int>> entry => how often each byte stands in its title */
+    private array $letters = [];
 
     private function chapterOf(int $pageId): int
     {
