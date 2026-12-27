@@ -37,3 +37,32 @@ test('every fixture the browser parser is checked against is still what the PHP 
     }
     same(count(outlineFixtures()), count($stored), 'and the file holds nothing else');
 });
+
+test('and so is which stored chapter and page an outline means', static function (): void {
+    $stored = json_decode((string)file_get_contents(CF_ROOT . '/tools/outline-matches.json'), true);
+    $byName = array_column(is_array($stored) ? $stored : [], null, 'name');
+    foreach (outlineMatches() as $name => $case) {
+        ok(isset($byName[$name]), 'the file knows "' . $name . '" - run php tools/outline-fixtures.php');
+        same([$case['stored'], $case['outline']], [$byName[$name]['stored'], $byName[$name]['outline']], 'the course and the outline of "' . $name . '"');
+        same($byName[$name]['expected'], outlineMatched($case), 'and "' . $name . '" is matched the same way');
+    }
+    same(count(outlineMatches()), count($byName), 'and the file holds nothing else');
+});
+
+test('writing an outline and reading it back changes no title', static function (): void {
+    $titles = ['Первый сервер', 'התקנה', 'प्रॉपर्टी', '第一', 'Blood type A-', 'Intro:', '__init__', '#define', '**a** and **b**', 'C# – part one:',
+        'Was ist der Unterschied zwischen computed und watch und wann nutzt man welches?', '如何在 Vue 中使用响应式数据和计算属性?',
+        'これは十分に長い文章であり、タイトルではなく説明文として読まれるべきです。', 'It’s “here” – now…', '100% of {{ it }} x', '\\## odd'];
+    foreach ($titles as $title) {
+        $title = Structure::canonicalTitle($title);
+        ok(mb_check_encoding($title, 'UTF-8'), 'text stays text');
+        same($title, Structure::canonicalTitle($title), 'canonical is canonical: ' . $title);
+        foreach ([[], ['Tag', 'C#']] as $tags) {
+            $read = Structure::parse(Structure::toMarkdown('B', 'D.', [['title' => $title, 'description' => '', 'tags' => $tags,
+                'pages' => [['title' => $title, 'tags' => $tags, 'scope' => 'What it is about.']]]]))['chapters'];
+            same([$title, $title, $tags, $tags, 'What it is about.'],
+                [$read[0]['title'], $read[0]['pages'][0]['title'], $read[0]['tags'], $read[0]['pages'][0]['tags'], $read[0]['pages'][0]['scope']],
+                'as a chapter and as a page' . ($tags === [] ? '' : ', with tags') . ': ' . $title);
+        }
+    }
+});

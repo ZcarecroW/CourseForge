@@ -282,15 +282,18 @@ final class Targets
                 continue; // it is the one now at the front
             }
             // The destination being replaced. Naming a different instance means
-            // the course does not publish to this one any more.
-            if ($current !== null && (int)$target['id'] === (int)$current['id']) {
+            // the course does not publish to this one any more - which is not
+            // to forget the book it has there. With a book it stays, paused:
+            // dropped, a course sent back to it would have made a second one.
+            $replaced = $current !== null && (int)$target['id'] === (int)$current['id'];
+            if ($replaced && $target['book_id'] === null) {
                 continue;
             }
             $list[] = [
                 'instance_id' => (string)$target['instance_id'],
                 'shelf_id' => $target['shelf_id'] === null ? null : (int)$target['shelf_id'],
                 'shelf_name' => (string)$target['shelf_name'],
-                'enabled' => (int)$target['enabled'],
+                'enabled' => $replaced ? 0 : (int)$target['enabled'],
             ];
         }
 

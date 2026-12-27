@@ -629,7 +629,7 @@
       "group": "page",
       "order": 30,
       "label": "Page – length rules",
-      "description": "Appended to the page system prompt whenever a minimum or maximum length is configured for the course, chapter or page. This is where {{max_length}} and {{min_length}} are turned into an instruction. Empty means no length instruction is sent at all.",
+      "description": "Appended to the page system prompt whenever a minimum or maximum length is configured for the course, chapter or page. This is where {{max_length}} and {{min_length}} are turned into an instruction. When only one of them is set, a sentence about that one is sent instead. Empty means no length instruction is sent at all.",
       "placeholders": [
         "min_length",
         "max_length",

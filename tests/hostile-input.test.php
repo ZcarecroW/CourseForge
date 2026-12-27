@@ -61,7 +61,8 @@ test('an MCP argument of INF is refused', function () {
         static fn() => Args::of(['pages' => [json_decode('1e400')]])->ids('pages'),
         'a list of ids must refuse INF'
     );
-    same(7, Args::of(['limit' => json_decode('1e400')])->int('limit', 7), 'int() falls back to its default');
+    raises(static fn() => Args::of(['limit' => json_decode('1e400')])->int('limit', 7), 'int() must not take it for "nothing was said"');
+    same(7, Args::of(['limit' => null])->int('limit', 7), 'which null is');
 });
 
 /* --------------------------------------------------- lists where scalars go */

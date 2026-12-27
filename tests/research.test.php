@@ -160,7 +160,8 @@ test('the outline brief carries the findings once they exist, and asks for them 
     Tools::call(researchActor(), 'store_research', ['course_id' => $id, 'findings' => 'WordPress 7.2 is current.']);
 
     $after = Tools::call(researchActor(), 'get_structure_brief', ['course_id' => $id])['data'];
-    ok(str_contains($after['stored_research'], 'WordPress 7.2'), 'now the brief carries what was found');
+    ok(str_contains($after['system_instructions'], 'WordPress 7.2'), 'now the brief carries what was found');
+    same('(in system_instructions)', $after['stored_research'], 'once');
     same('', $after['research_brief'], 'and stops asking for it again');
     ok(str_contains($after['next_step'], 'design the outline against them'), 'and says to design against it');
 

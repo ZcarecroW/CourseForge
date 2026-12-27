@@ -76,6 +76,12 @@ final class McpClients
         $name = trim($name) !== '' ? mb_substr(trim($name), 0, 60) : 'Claude';
         $token = self::PREFIX . rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
         $expires = $ttlDays > 0 ? time() + ($ttlDays * 86400) : 0;
+        // What a connection issues ends with it at the latest. One made for a
+        // week could otherwise see to it that it never ends.
+        $limit = $parentId > 0 ? (int)(Db::row('SELECT expires_at FROM mcp_clients WHERE id = ?', [$parentId])['expires_at'] ?? 0) : 0;
+        if ($limit > 0) {
+            $expires = $expires > 0 ? min($expires, $limit) : $limit;
+        }
 
         Db::run(
             'INSERT INTO mcp_clients (username, name, token_hash, scopes, note, expires_at, created_at, last_used_at, uses, parent_id)

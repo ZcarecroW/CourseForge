@@ -911,6 +911,56 @@ final class Db
             $settings['params'] = (array)($settings['params'] ?? []) + ['quality_level' => 'classic'];
             $update->execute([json_encode($settings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), (int)$row['id']]);
         }
+        self::mendTitles($pdo);
+    }
+
+    /**
+     * Titles that were stored without the last bytes of their last letter.
+     *
+     * Before 5.6 a tag marker behind a title took part of that letter along
+     * wherever it ends in a byte a dash ends in: "сервер", "התקנה", "第一". What
+     * is left is not text - a wiki shows a question mark, and the next outline
+     * does not find the page and replaces it.
+     */
+    private static function mendTitles(PDO $pdo): void
+    {
+        $broken = [];
+        foreach (['chapters', 'pages'] as $table) {
+            foreach ($pdo->query('SELECT id, project_id, title FROM ' . $table)->fetchAll() as $row) {
+                if (!mb_check_encoding((string)$row['title'], 'UTF-8')) {
+                    $broken[(int)$row['project_id']][] = [$table, (int)$row['id'], (string)$row['title']];
+                }
+            }
+        }
+        foreach ($broken as $projectId => $rows) {
+            $outline = (string)$pdo->query('SELECT structure_md FROM projects WHERE id = ' . $projectId)->fetchColumn();
+            foreach ($rows as [$table, $id, $title]) {
+                $whole = self::mended($title, $outline);
+                $pdo->prepare('UPDATE ' . $table . ' SET title = ? WHERE id = ?')->execute([$whole, $id]);
+                // Where a rename has written the outline anew, it says the same.
+                $outline = preg_replace('/' . preg_quote($title, '/') . '(?![\x80-\xBF])/', addcslashes($whole, '\\$'), $outline) ?? $outline;
+            }
+            $pdo->prepare('UPDATE projects SET structure_md = ? WHERE id = ?')->execute([$outline, $projectId]);
+        }
+    }
+
+    /**
+     * The whole of such a title: as the outline it came from still has it, or
+     * with the letter these scripts mostly end in there, or without the piece.
+     */
+    private static function mended(string $title, string $outline): string
+    {
+        if (preg_match('/' . preg_quote($title, '/') . '([\x80-\xBF]{1,2})(?![\x80-\xBF])/', $outline, $m) === 1
+            && mb_check_encoding($title . $m[1], 'UTF-8')) {
+            return $title . $m[1];
+        }
+        foreach (["\xD1" => "\x80", "\xD7" => "\x94", "\xE0\xA5" => "\x80", "\xE3\x82" => "\x93", "\xE4\xB8" => "\x80"] as $start => $end) {
+            if (str_ends_with($title, $start) && mb_check_encoding($title . $end, 'UTF-8')) {
+                return $title . $end;
+            }
+        }
+        $without = rtrim((string)preg_replace('/[\xC0-\xFF][\x80-\xBF]*$/', '', $title));
+        return $without !== '' && mb_check_encoding($without, 'UTF-8') ? $without : mb_scrub($title, 'UTF-8');
     }
 
     private static function schemaVersion(PDO $pdo): int

@@ -5,6 +5,7 @@ namespace CourseForge\Mcp;
 
 use Closure;
 use CourseForge\Security\Actor;
+use CourseForge\Support\HttpException;
 
 /**
  * One tool, declared once.
@@ -110,6 +111,102 @@ final class Tool
     /** @param array<string,mixed> $arguments */
     public function run(Actor $actor, array $arguments): mixed
     {
+        $this->check($arguments, $this->properties, '');
         return ($this->handler)($actor, $arguments);
+    }
+
+    /** Names arguments used to have. Still read, never offered. */
+    private const FORMER = ['instance_id' => ['bookstack_id', 'instance'], 'scope' => ['part']];
+
+    /**
+     * Refuses an argument this tool does not have, or cannot read.
+     *
+     * The schema says additionalProperties: false, and not every client holds a
+     * model to it. Ignored, a misspelt name turns into the opposite of what was
+     * asked for: start_run with "page_ids" wrote every page of the course, and
+     * a connection made with "scope" and "ttl" got every permission there is,
+     * for ever. Saying so costs one more call and nothing else.
+     *
+     * @param array<string,mixed> $given
+     * @param array<string,mixed> $declared
+     */
+    private function check(array $given, array $declared, string $in): void
+    {
+        foreach ($given as $name => $value) {
+            $schema = $declared[$name] ?? null;
+            if ($schema === null) {
+                if (array_intersect(self::FORMER[$name] ?? [], array_keys($declared)) !== []) {
+                    continue;
+                }
+                $closest = self::closest((string)$name, array_keys($declared));
+                throw HttpException::unprocessable(
+                    $this->name . ' has no argument "' . $in . mb_substr((string)$name, 0, 60) . '"'
+                    . ($closest !== '' ? ' - did you mean "' . $in . $closest . '"?' : '.') . ' Nothing was done. '
+                    . ($declared === [] ? 'It takes none.' : 'It takes: ' . implode(', ', array_keys($declared)) . '.')
+                );
+            }
+            if ($value === null) {
+                continue;
+            }
+            $wrong = self::unreadable($value, $schema);
+            if ($wrong !== '') {
+                throw HttpException::unprocessable(
+                    '"' . $in . $name . '" must be ' . $wrong . '. Nothing was done.'
+                );
+            }
+            // A list of objects with fields of its own, or one such object.
+            $fields = $schema['items']['properties'] ?? null;
+            if (is_array($fields) && is_array($value)) {
+                foreach ($value as $i => $entry) {
+                    $this->check((array)$entry, $fields, $name . '[' . $i . '].');
+                }
+            }
+        }
+    }
+
+    /**
+     * What a value should have been, or '' when it can be read as that. A
+     * number or a yes written as text is one: not every client keeps them apart.
+     *
+     * @param array<string,mixed> $schema
+     */
+    private static function unreadable(mixed $value, array $schema): string
+    {
+        if (isset($schema['anyOf'])) {
+            $wanted = array_map(static fn(array $one): string => self::unreadable($value, $one), $schema['anyOf']);
+            return in_array('', $wanted, true) ? '' : implode(' or ', $wanted);
+        }
+        [$fits, $wanted] = match ($schema['type'] ?? '') {
+            'string' => [is_scalar($value), 'text'],
+            'integer' => [$value === '' || Args::isWhole($value), 'a whole number'],
+            'number' => [is_numeric($value), 'a number'],
+            'boolean' => [is_scalar($value) && filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) !== null, 'true or false'],
+            'array' => [is_array($value) && array_is_list($value), 'a list'],
+            'object' => [is_array($value) && ($value === [] || !array_is_list($value)), 'an object'],
+            default => [true, ''],
+        };
+        return $fits ? '' : $wanted;
+    }
+
+    /**
+     * The declared name somebody most likely meant, if one is close.
+     *
+     * @param array<int,int|string> $names
+     */
+    private static function closest(string $given, array $names): string
+    {
+        $best = '';
+        $most = 55.0;
+        foreach ($names as $name) {
+            similar_text(strtolower($given), (string)$name, $alike);
+            if (str_contains($given, (string)$name) || str_contains((string)$name, $given)) {
+                $alike += 30;
+            }
+            if ($alike > $most) {
+                $most = $alike;
+                $best = (string)$name;
+            }
+        }
+        return $best;
     }
 }

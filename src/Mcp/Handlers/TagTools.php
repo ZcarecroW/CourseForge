@@ -132,9 +132,8 @@ final class TagTools
                 title: 'Read every tag in a course',
                 description: 'Every tag in play anywhere in one course: what is attached at the course, at each '
                     . 'chapter and at each page, which of those inherit downwards, which CourseForge created itself '
-                    . 'from {{Tag}} markers in the outline, and which are switched off. Each item also carries its '
-                    . 'effective tags - what would actually be published for it, its own plus everything inherited '
-                    . 'from above. Items with no tags at all are left out. Costs nothing: no model is called.',
+                    . 'from {{Tag}} markers in the outline, and which are switched off. Each item also names what it '
+                    . 'inherits from above. Items with no tags at all are left out. Costs nothing: no model is called.',
                 properties: [
                     'course_id' => Schema::courseId(),
                 ],
@@ -142,6 +141,7 @@ final class TagTools
                 handler: static fn(Actor $actor, array $args): array => self::courseTags($actor, Args::of($args)),
                 readOnly: true,
                 idempotent: true,
+                maxResultChars: 500000,
             ),
 
             new Tool(
@@ -382,7 +382,7 @@ final class TagTools
             foreach ($byChapter[$chapterId] ?? [] as $page) {
                 $pageId = (int)$page['id'];
                 $tags = self::tagsOf($resolved, 'page', $pageId);
-                if ($tags['attached'] === [] && $tags['effective'] === []) {
+                if ($tags['attached'] === [] && $tags['inherited'] === []) {
                     $untaggedPages++;
                     continue;
                 }
@@ -390,7 +390,7 @@ final class TagTools
             }
 
             $tags = self::tagsOf($resolved, 'chapter', $chapterId);
-            if ($tags['attached'] === [] && $tags['effective'] === [] && $pages === []) {
+            if ($tags['attached'] === [] && $tags['inherited'] === [] && $pages === []) {
                 continue;
             }
             $chapters[] = [
@@ -428,8 +428,8 @@ final class TagTools
                 'switched_off' => $switchedOff,
                 'pages_with_no_tags' => $untaggedPages,
             ],
-            'note' => '"attached" is what is linked directly to that item; "effective" is what would be published '
-                . 'for it, its own tags plus everything inheriting from above. An automatic tag came from a {{Tag}} '
+            'note' => '"attached" is what is linked directly to that item; "inherited" is what comes to it from above. '
+                . 'What is published for it is both together, without the ones that are switched off. An automatic tag came from a {{Tag}} '
                 . 'marker the outline generator wrote. A switched-off link is kept but ignored everywhere.',
             'next_step' => 'attach_tag adds one, detach_tag removes a link, set_tag_link switches an automatic tag '
                 . 'off without deleting it, and publish_course pushes the result to BookStack.',
@@ -653,7 +653,7 @@ final class TagTools
      * What is attached to one item, and what actually applies to it.
      *
      * @param array{own:array<string,mixed>,effective:array<string,mixed>} $resolved
-     * @return array{attached:array<int,array<string,mixed>>,effective:array<int,array<string,mixed>>}
+     * @return array{attached:array<int,array<string,mixed>>,inherited:string[]}
      */
     private static function tagsOf(array $resolved, string $type, int $entityId): array
     {
@@ -678,12 +678,12 @@ final class TagTools
                 'automatic' => (bool)$tag['auto'],
                 'enabled' => (bool)$tag['enabled'],
             ], array_values($own)),
-            'effective' => array_map(static fn(array $tag): array => [
-                'tag_id' => (int)$tag['id'],
-                'name' => (string)$tag['name'],
-                'value' => (string)$tag['value'],
-                'inherited' => !isset($here[mb_strtolower((string)$tag['name'])]),
-            ], array_values($effective)),
+            // Only what comes from above: the rest is in "attached", and a
+            // course of a hundred tagged pages said everything twice.
+            'inherited' => array_values(array_map(
+                static fn(array $tag): string => $tag['name'] . ((string)$tag['value'] !== '' ? ': ' . $tag['value'] : ''),
+                array_filter($effective, static fn(array $tag): bool => !isset($here[mb_strtolower((string)$tag['name'])]))
+            )),
         ];
     }
 

@@ -395,10 +395,13 @@ test('a destination the profile no longer has is refused before anything is sent
 test('what leaves the outline and stays in the wiki is named', static function (): void {
     ['id' => $id] = paCourse('pa-left');
     paPush('pa-left', $id);
-    $left = Projects::applyStructure(Projects::require('pa-left', $id), "# A book\n\nB.\n\n1. Uno\n   C.\n   1. First\n      s", true)['left_in_wiki'];
-    same([['chapter', 'One'], ['page', 'Second']], array_map(static fn(array $item): array => [$item['type'], $item['title']], $left), 'the old chapter and the page');
-    ok(str_starts_with($left[1]['url'], 'https://alpha.test/'), 'with their address');
-    same([], Projects::applyStructure(Projects::require('pa-left', $id), "# A book\n\nB.\n\n1. Uno\n   C.\n   1. First\n      s", true)['left_in_wiki'], 'once');
+    $apply = static fn(string $chapters): array => array_map(
+        static fn(array $item): array => [$item['type'], $item['title'], str_starts_with($item['url'], 'https://alpha.test/')],
+        Projects::applyStructure(Projects::require('pa-left', $id), "# A book\n\nB.\n\n" . $chapters, true)['left_in_wiki']
+    );
+    same([['page', 'Second', true]], $apply("1. Uno\n   C.\n   1. First\n      s"), 'the page, with its address; the chapter is only renamed');
+    same([], $apply("1. Uno\n   C.\n   1. First\n      s"), 'once');
+    same([['chapter', 'Uno', true], ['page', 'First', true]], $apply("1. Other\n   C.\n   1. Else\n      s"), 'and a chapter that goes');
 });
 
 test('a course handed over finds its book again', static function (): void {

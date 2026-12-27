@@ -41,7 +41,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -81,7 +82,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -109,7 +111,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -147,7 +150,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -170,7 +174,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -193,6 +198,10 @@
                         }
                     ]
                 }
+            ],
+            "prose": [
+                "Install the toolchain before you start, because every example assumes it is present.",
+                "a very long title that goes on a very long title that goes on a very long title that goes on a very long title that goes on a very long title that goes on a very long title that goes on a very long title that goes on a very long title that goes on"
             ]
         }
     },
@@ -216,7 +225,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -244,7 +254,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -272,7 +283,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -307,7 +319,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -330,7 +343,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -355,7 +369,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -384,7 +399,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -397,14 +413,9 @@
             "chapters": [
                 {
                     "title": "章",
-                    "description": "",
+                    "description": "1. これは十分に長い文章であり、タイトルではなく説明文として読まれるべきです。本当にそうです。",
                     "tags": [],
                     "pages": [
-                        {
-                            "title": "これは十分に長い文章であり、タイトルではなく説明文として読まれるべきです。本当にそうです。",
-                            "tags": [],
-                            "scope": ""
-                        },
                         {
                             "title": "ページ",
                             "tags": [],
@@ -412,6 +423,9 @@
                         }
                     ]
                 }
+            ],
+            "prose": [
+                "これは十分に長い文章であり、タイトルではなく説明文として読まれるべきです。本当にそうです。"
             ]
         }
     },
@@ -440,7 +454,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -450,7 +465,8 @@
             "title": "Book",
             "description": "Just a description, nothing else.",
             "tags": [],
-            "chapters": []
+            "chapters": [],
+            "prose": []
         }
     },
     {
@@ -460,7 +476,8 @@
             "title": "",
             "description": "",
             "tags": [],
-            "chapters": []
+            "chapters": [],
+            "prose": []
         }
     },
     {
@@ -490,7 +507,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -520,7 +538,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -548,7 +567,8 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
         }
     },
     {
@@ -571,7 +591,351 @@
                         }
                     ]
                 }
-            ]
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "a title in another script keeps its last letter in front of a tag",
+        "markdown": "# Курс {{Сеть}}\n\n1. Первый сервер – {{node}}\n   1. התקנה {{x}}\n   2. प्रॉपर्टी: {{x}}\n   3. 第一 {{x}}\n   4. みなさん {{x}}\n   5. Все {{x}}\n",
+        "expected": {
+            "title": "Курс",
+            "description": "",
+            "tags": [
+                "Сеть"
+            ],
+            "chapters": [
+                {
+                    "title": "Первый сервер",
+                    "description": "",
+                    "tags": [
+                        "node"
+                    ],
+                    "pages": [
+                        {
+                            "title": "התקנה",
+                            "tags": [
+                                "x"
+                            ],
+                            "scope": ""
+                        },
+                        {
+                            "title": "प्रॉपर्टी",
+                            "tags": [
+                                "x"
+                            ],
+                            "scope": ""
+                        },
+                        {
+                            "title": "第一",
+                            "tags": [
+                                "x"
+                            ],
+                            "scope": ""
+                        },
+                        {
+                            "title": "みなさん",
+                            "tags": [
+                                "x"
+                            ],
+                            "scope": ""
+                        },
+                        {
+                            "title": "Все",
+                            "tags": [
+                                "x"
+                            ],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "a question without spaces between its words is a title",
+        "markdown": "# 课程\n\n1. 基础\n   1. 如何在 Vue 中使用响应式数据和计算属性?\n   2. Vue में रिएक्टिव डेटा का उपयोग कैसे करें?\n   3. ทำไมต้องใช้ตัวแปรในการเขียนโปรแกรม?\n",
+        "expected": {
+            "title": "课程",
+            "description": "",
+            "tags": [],
+            "chapters": [
+                {
+                    "title": "基础",
+                    "description": "",
+                    "tags": [],
+                    "pages": [
+                        {
+                            "title": "如何在 Vue 中使用响应式数据和计算属性?",
+                            "tags": [],
+                            "scope": ""
+                        },
+                        {
+                            "title": "Vue में रिएक्टिव डेटा का उपयोग कैसे करें?",
+                            "tags": [],
+                            "scope": ""
+                        },
+                        {
+                            "title": "ทำไมต้องใช้ตัวแปรในการเขียนโปรแกรม?",
+                            "tags": [],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "an answer that talks around its fence",
+        "markdown": "Here is the outline you asked for:\n\n```markdown\n# Fenced\n\nDescription.\n\n1. Chapter\n   Its goal.\n   1. Page\n```\n\nLet me know if you want changes.\n",
+        "expected": {
+            "title": "Fenced",
+            "description": "Description.",
+            "tags": [],
+            "chapters": [
+                {
+                    "title": "Chapter",
+                    "description": "Its goal.",
+                    "tags": [],
+                    "pages": [
+                        {
+                            "title": "Page",
+                            "tags": [],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "a description that shows code is not a fence around the outline",
+        "markdown": "# Book\n\nYou start with this:\n\n```\n1. npm install\n```\n\n1. Chapter\n   1. Page\n",
+        "expected": {
+            "title": "Book",
+            "description": "You start with this:\n\n```",
+            "tags": [],
+            "chapters": [
+                {
+                    "title": "npm install",
+                    "description": "```",
+                    "tags": [],
+                    "pages": []
+                },
+                {
+                    "title": "Chapter",
+                    "description": "",
+                    "tags": [],
+                    "pages": [
+                        {
+                            "title": "Page",
+                            "tags": [],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "bold with its marker behind it",
+        "markdown": "# **The Book** {{Vue}}\n\n1. **Reactivity** {{Core}}\n   1. **What is the difference between computed and watch and when do you use which one?** {{Vue}}\n   2. **Bold** and **brave**\n   3. ***Both***\n",
+        "expected": {
+            "title": "The Book",
+            "description": "",
+            "tags": [
+                "Vue"
+            ],
+            "chapters": [
+                {
+                    "title": "Reactivity",
+                    "description": "",
+                    "tags": [
+                        "Core"
+                    ],
+                    "pages": [
+                        {
+                            "title": "What is the difference between computed and watch and when do you use which one?",
+                            "tags": [
+                                "Vue"
+                            ],
+                            "scope": ""
+                        },
+                        {
+                            "title": "**Bold** and **brave**",
+                            "tags": [],
+                            "scope": ""
+                        },
+                        {
+                            "title": "Both",
+                            "tags": [],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "names that look like markup",
+        "markdown": "# Python\n\n1. Classes\n   1. __init__\n   2. #define and #include\n   3. ## __Getting started__\n   4. *args and **kwargs\n",
+        "expected": {
+            "title": "Python",
+            "description": "",
+            "tags": [],
+            "chapters": [
+                {
+                    "title": "Classes",
+                    "description": "",
+                    "tags": [],
+                    "pages": [
+                        {
+                            "title": "__init__",
+                            "tags": [],
+                            "scope": ""
+                        },
+                        {
+                            "title": "#define and #include",
+                            "tags": [],
+                            "scope": ""
+                        },
+                        {
+                            "title": "Getting started",
+                            "tags": [],
+                            "scope": ""
+                        },
+                        {
+                            "title": "*args and **kwargs",
+                            "tags": [],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "a byte order mark",
+        "markdown": "﻿# Book\n\n1. Chapter\n   1. Page\n",
+        "expected": {
+            "title": "Book",
+            "description": "",
+            "tags": [],
+            "chapters": [
+                {
+                    "title": "Chapter",
+                    "description": "",
+                    "tags": [],
+                    "pages": [
+                        {
+                            "title": "Page",
+                            "tags": [],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "template syntax in a scope or a description is text",
+        "markdown": "# Book\n\nHow to write {{ name }}\n\n1. Chapter\n   Ends with {{ msg }}\n   1. Interpolation\n      Text with {{ msg }}\n   2. Escaped\n      Binding \\{{value}}\n",
+        "expected": {
+            "title": "Book",
+            "description": "How to write {{ name }}",
+            "tags": [],
+            "chapters": [
+                {
+                    "title": "Chapter",
+                    "description": "Ends with {{ msg }}",
+                    "tags": [],
+                    "pages": [
+                        {
+                            "title": "Interpolation",
+                            "tags": [],
+                            "scope": "Text with {{ msg }}"
+                        },
+                        {
+                            "title": "Escaped",
+                            "tags": [],
+                            "scope": "Binding {{value}}"
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "tags that carry signs of their own",
+        "markdown": "# Book\n\n1. Chapter {{C#, F#, JavaScript (ES6), (Basics), #hash}}\n   1. Page {{前端，框架、组件}}\n",
+        "expected": {
+            "title": "Book",
+            "description": "",
+            "tags": [],
+            "chapters": [
+                {
+                    "title": "Chapter",
+                    "description": "",
+                    "tags": [
+                        "C#",
+                        "F#",
+                        "JavaScript (ES6)",
+                        "Basics",
+                        "hash"
+                    ],
+                    "pages": [
+                        {
+                            "title": "Page",
+                            "tags": [
+                                "前端",
+                                "框架",
+                                "组件"
+                            ],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
+        }
+    },
+    {
+        "name": "a title that ends in a dash keeps it",
+        "markdown": "# Book\n\n1. Chapter\n   1. Blood type A-\n      {{Medicine}}\n      What it can receive.\n   2. Intro:\n",
+        "expected": {
+            "title": "Book",
+            "description": "",
+            "tags": [],
+            "chapters": [
+                {
+                    "title": "Chapter",
+                    "description": "",
+                    "tags": [],
+                    "pages": [
+                        {
+                            "title": "Blood type A-",
+                            "tags": [
+                                "Medicine"
+                            ],
+                            "scope": "What it can receive."
+                        },
+                        {
+                            "title": "Intro:",
+                            "tags": [],
+                            "scope": ""
+                        }
+                    ]
+                }
+            ],
+            "prose": []
         }
     }
 ]

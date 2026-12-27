@@ -65,7 +65,7 @@ final class Pages
     {
         $rows = Db::rows(
             "SELECT p.id, p.chapter_id, p.idx, p.title, p.scope, p.extra_context, p.settings, p.status,
-                    TRIM(p.content) <> '' AS written,
+                    " . self::hasText('p') . " AS written,
                     c.title AS chapter_title, c.description AS chapter_description,
                     c.idx AS chapter_idx, c.settings AS chapter_settings
                FROM pages p JOIN chapters c ON c.id = p.chapter_id
@@ -77,6 +77,16 @@ final class Pages
             $rows[$i]['written'] = (int)$row['written'] === 1;
         }
         return $rows;
+    }
+
+    /**
+     * SQL for "this page has text", by the rule trim() has in PHP. SQLite's own
+     * takes away spaces and nothing else, and a page emptied down to a line
+     * break counted as written in one place and as unwritten in the next.
+     */
+    public static function hasText(string $table = 'pages'): string
+    {
+        return 'TRIM(' . $table . ".content, ' ' || char(9, 10, 11, 13)) <> ''";
     }
 
     /**
@@ -204,7 +214,7 @@ final class Pages
     public static function release(int $id): void
     {
         Db::run(
-            "UPDATE pages SET status = CASE WHEN trim(content) = '' THEN 'pending' ELSE 'generated' END, error = '', updated_at = ?
+            "UPDATE pages SET status = CASE WHEN " . self::hasText() . " THEN 'generated' ELSE 'pending' END, error = '', updated_at = ?
               WHERE id = ? AND status IN ('queued', 'generating')",
             [time(), $id]
         );

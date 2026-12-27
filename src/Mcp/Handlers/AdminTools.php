@@ -475,9 +475,9 @@ final class AdminTools
                 scope: Scopes::ADMIN,
                 title: 'Check for a new version',
                 description: 'Asks GitHub whether a newer release exists and reports what is installed, what is '
-                    . 'available and whether the two differ. force ignores the cached answer and asks again, which is '
-                    . 'worth doing straight after a release and not much otherwise, because GitHub allows anonymous '
-                    . 'callers only sixty requests an hour per address. Nothing is downloaded or replaced here - '
+                    . 'available and whether the two differ. An answer less than ten minutes old is used again; force asks '
+                    . 'anew, which is worth doing straight after a release and not much otherwise, because GitHub allows '
+                    . 'anonymous callers only sixty requests an hour per address. Nothing is downloaded or replaced here - '
                     . 'install_update does that. Costs nothing.',
                 properties: [
                     'force' => Schema::bool('Ignore the cached answer and ask GitHub again.'),
@@ -1296,11 +1296,9 @@ final class AdminTools
             return $unavailable;
         }
 
-        // status(true) is what forces a fresh look at GitHub. There is a
-        // check() on Updater, but it is a private helper that builds one
-        // precondition row, and calling it is what this tool used to do.
+        // An answer of the last ten minutes will do, unless it is asked for anew.
         $class = self::UPDATER;
-        $result = self::pass($class::status(true));
+        $result = self::pass($class::status($args->bool('force'), 600));
 
         // The web interface records a check for the same reason: this
         // installation reaching out to GitHub is an act, and the audit log is

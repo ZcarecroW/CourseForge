@@ -1,0 +1,452 @@
+[
+    {
+        "name": "nothing changed",
+        "stored": [
+            [
+                "Basics",
+                [
+                    "Install",
+                    "First app",
+                    "Exercises"
+                ]
+            ],
+            [
+                "Routing",
+                [
+                    "Routes",
+                    "Params",
+                    "Exercises"
+                ]
+            ],
+            [
+                "State",
+                [
+                    "Pinia",
+                    "Exercises"
+                ]
+            ]
+        ],
+        "outline": "# Book\n\n1. Basics\n   1. Install\n   2. First app\n   3. Exercises\n2. Routing\n   1. Routes\n   2. Params\n   3. Exercises\n3. State\n   1. Pinia\n   2. Exercises\n",
+        "expected": {
+            "chapters": [
+                1,
+                2,
+                3
+            ],
+            "pages": [
+                [
+                    100,
+                    101,
+                    102
+                ],
+                [
+                    103,
+                    104,
+                    105
+                ],
+                [
+                    106,
+                    107
+                ]
+            ],
+            "removed_chapters": [],
+            "removed_pages": []
+        }
+    },
+    {
+        "name": "a chapter renamed keeps its row",
+        "stored": [
+            [
+                "Basics",
+                [
+                    "Install",
+                    "First app",
+                    "Exercises"
+                ]
+            ],
+            [
+                "Routing",
+                [
+                    "Routes",
+                    "Params",
+                    "Exercises"
+                ]
+            ],
+            [
+                "State",
+                [
+                    "Pinia",
+                    "Exercises"
+                ]
+            ]
+        ],
+        "outline": "# Book\n\n1. Basics\n   1. Install\n   2. First app\n   3. Exercises\n2. Navigation\n   1. Routes\n   2. Params\n   3. Exercises\n3. State\n   1. Pinia\n   2. Exercises\n",
+        "expected": {
+            "chapters": [
+                1,
+                2,
+                3
+            ],
+            "pages": [
+                [
+                    100,
+                    101,
+                    102
+                ],
+                [
+                    103,
+                    104,
+                    105
+                ],
+                [
+                    106,
+                    107
+                ]
+            ],
+            "removed_chapters": [],
+            "removed_pages": []
+        }
+    },
+    {
+        "name": "a chapter renamed and another put before it",
+        "stored": [
+            [
+                "Basics",
+                [
+                    "Install",
+                    "First app",
+                    "Exercises"
+                ]
+            ],
+            [
+                "Routing",
+                [
+                    "Routes",
+                    "Params",
+                    "Exercises"
+                ]
+            ],
+            [
+                "State",
+                [
+                    "Pinia",
+                    "Exercises"
+                ]
+            ]
+        ],
+        "outline": "# Book\n\n1. Basics\n   1. Install\n   2. First app\n   3. Exercises\n2. Forms\n   1. Inputs\n   2. Exercises\n3. Navigation\n   1. Routes\n   2. Params\n   3. Exercises\n4. State\n   1. Pinia\n   2. Exercises\n",
+        "expected": {
+            "chapters": [
+                1,
+                null,
+                2,
+                3
+            ],
+            "pages": [
+                [
+                    100,
+                    101,
+                    102
+                ],
+                [
+                    null,
+                    null
+                ],
+                [
+                    103,
+                    104,
+                    105
+                ],
+                [
+                    106,
+                    107
+                ]
+            ],
+            "removed_chapters": [],
+            "removed_pages": []
+        }
+    },
+    {
+        "name": "a new chapter with one page of the same name takes no row",
+        "stored": [
+            [
+                "Basics",
+                [
+                    "Install",
+                    "First app",
+                    "Exercises"
+                ]
+            ],
+            [
+                "Routing",
+                [
+                    "Routes",
+                    "Params",
+                    "Exercises"
+                ]
+            ],
+            [
+                "State",
+                [
+                    "Pinia",
+                    "Exercises"
+                ]
+            ]
+        ],
+        "outline": "# Book\n\n1. Basics\n   1. Install\n   2. First app\n   3. Exercises\n2. Forms\n   1. Inputs\n   2. Validation\n   3. Exercises\n3. State\n   1. Pinia\n   2. Exercises\n",
+        "expected": {
+            "chapters": [
+                1,
+                null,
+                3
+            ],
+            "pages": [
+                [
+                    100,
+                    101,
+                    102
+                ],
+                [
+                    null,
+                    null,
+                    105
+                ],
+                [
+                    106,
+                    107
+                ]
+            ],
+            "removed_chapters": [
+                2
+            ],
+            "removed_pages": [
+                103,
+                104
+            ]
+        }
+    },
+    {
+        "name": "two chapters renamed at once",
+        "stored": [
+            [
+                "Basics",
+                [
+                    "Install",
+                    "First app",
+                    "Exercises"
+                ]
+            ],
+            [
+                "Routing",
+                [
+                    "Routes",
+                    "Params",
+                    "Exercises"
+                ]
+            ],
+            [
+                "State",
+                [
+                    "Pinia",
+                    "Exercises"
+                ]
+            ]
+        ],
+        "outline": "# Book\n\n1. Start\n   1. Install\n   2. First app\n   3. Exercises\n2. Navigation\n   1. Routes\n   2. Params\n   3. Exercises\n3. State\n   1. Pinia\n   2. Exercises\n",
+        "expected": {
+            "chapters": [
+                1,
+                2,
+                3
+            ],
+            "pages": [
+                [
+                    100,
+                    101,
+                    102
+                ],
+                [
+                    103,
+                    104,
+                    105
+                ],
+                [
+                    106,
+                    107
+                ]
+            ],
+            "removed_chapters": [],
+            "removed_pages": []
+        }
+    },
+    {
+        "name": "a page moved to another chapter",
+        "stored": [
+            [
+                "Basics",
+                [
+                    "Install",
+                    "First app",
+                    "Exercises"
+                ]
+            ],
+            [
+                "Routing",
+                [
+                    "Routes",
+                    "Params",
+                    "Exercises"
+                ]
+            ],
+            [
+                "State",
+                [
+                    "Pinia",
+                    "Exercises"
+                ]
+            ]
+        ],
+        "outline": "# Book\n\n1. Basics\n   1. Install\n   2. Exercises\n2. Routing\n   1. Routes\n   2. Params\n   3. First app\n   4. Exercises\n3. State\n   1. Pinia\n   2. Exercises\n",
+        "expected": {
+            "chapters": [
+                1,
+                2,
+                3
+            ],
+            "pages": [
+                [
+                    100,
+                    102
+                ],
+                [
+                    103,
+                    104,
+                    101,
+                    105
+                ],
+                [
+                    106,
+                    107
+                ]
+            ],
+            "removed_chapters": [],
+            "removed_pages": []
+        }
+    },
+    {
+        "name": "the same title twice, in order",
+        "stored": [
+            [
+                "Exercises",
+                [
+                    "One"
+                ]
+            ],
+            [
+                "Exercises",
+                [
+                    "Two"
+                ]
+            ]
+        ],
+        "outline": "# Book\n\n1. Exercises\n   1. One\n2. Exercises\n   1. Two\n   2. Three\n",
+        "expected": {
+            "chapters": [
+                1,
+                2
+            ],
+            "pages": [
+                [
+                    100
+                ],
+                [
+                    101,
+                    null
+                ]
+            ],
+            "removed_chapters": [],
+            "removed_pages": []
+        }
+    },
+    {
+        "name": "other quotes, dashes and capitals",
+        "stored": [
+            [
+                "It’s here – now",
+                [
+                    "The “first” step…",
+                    "Don’t"
+                ]
+            ]
+        ],
+        "outline": "# Book\n\n1. it's here - now\n   1. The \"first\" step...\n   2. Don't\n",
+        "expected": {
+            "chapters": [
+                1
+            ],
+            "pages": [
+                [
+                    100,
+                    101
+                ]
+            ],
+            "removed_chapters": [],
+            "removed_pages": []
+        }
+    },
+    {
+        "name": "everything replaced",
+        "stored": [
+            [
+                "Basics",
+                [
+                    "Install",
+                    "First app",
+                    "Exercises"
+                ]
+            ],
+            [
+                "Routing",
+                [
+                    "Routes",
+                    "Params",
+                    "Exercises"
+                ]
+            ],
+            [
+                "State",
+                [
+                    "Pinia",
+                    "Exercises"
+                ]
+            ]
+        ],
+        "outline": "# Book\n\n1. Cooking\n   1. Knives\n   2. Heat\n",
+        "expected": {
+            "chapters": [
+                null
+            ],
+            "pages": [
+                [
+                    null,
+                    null
+                ]
+            ],
+            "removed_chapters": [
+                1,
+                2,
+                3
+            ],
+            "removed_pages": [
+                100,
+                101,
+                102,
+                105,
+                107,
+                103,
+                104,
+                106
+            ]
+        }
+    }
+]

@@ -74,7 +74,7 @@ final class ChapterTools
                 handler: static fn(Actor $actor, array $args): array => self::brief($actor, Args::of($args)),
                 readOnly: true,
                 idempotent: true,
-                maxResultChars: 200000,
+                maxResultChars: 500000,
             ),
 
             new Tool(

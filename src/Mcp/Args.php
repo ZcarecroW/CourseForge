@@ -104,13 +104,19 @@ final class Args
         if (!$this->has($key)) {
             return $default;
         }
-        return filter_var($this->args[$key], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? $default;
+        // Not taken for the default: "preview": "only" would otherwise write.
+        $value = $this->args[$key];
+        return (is_scalar($value) ? filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) : null)
+            ?? throw HttpException::unprocessable($key . ' must be true or false.');
     }
 
     public function int(string $key, int $default): int
     {
         $value = $this->args[$key] ?? null;
-        return self::isWhole($value) ? (int)$value : $default;
+        if ($value === null || $value === '') {
+            return $default;
+        }
+        return self::isWhole($value) ? (int)$value : throw HttpException::unprocessable($key . ' must be a whole number.');
     }
 
     public function intOrNull(string $key): ?int
@@ -135,7 +141,7 @@ final class Args
      * INF is excluded because is_numeric accepts it and (int) turns it into
      * nonsense, and a JSON number of 1e400 decodes to exactly that.
      */
-    private static function isWhole(mixed $value): bool
+    public static function isWhole(mixed $value): bool
     {
         if (!is_numeric($value) || !is_finite((float)$value)) {
             return false;

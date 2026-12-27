@@ -324,6 +324,9 @@ final class AccountTools
             'name' => (string)$created['client']['name'],
             'scopes' => $scopes,
             'expires_at' => (int)$created['client']['expires_at'],
+            'expires_note' => (int)$created['client']['expires_at'] > 0 && ($ttlDays === 0 || (int)$created['client']['expires_at'] < time() + $ttlDays * 86400 - 60)
+                ? 'It ends together with the connection that issued it.'
+                : null,
             // Returned once, and the only time it is ever readable.
             'token' => $created['token'],
             'note' => 'The token is shown here and nowhere else, ever - the database keeps only a hash of it. Hand '

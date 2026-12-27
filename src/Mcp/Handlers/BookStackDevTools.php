@@ -330,7 +330,7 @@ final class BookStackDevTools
                     ? 'No profile publishes into an instance wearing this look, so there is nothing to compare. Assign an instance with update_bookstackdev_profile.'
                     : 'Every checked profile agrees with this look.')
                 : 'A finding with a `recommended` text is a prompt: write it with set_profile_prompts for that '
-                    . 'profile (slot feature_mathjax_on), or with set_prompt as an administrator where `layer` is '
+                    . 'profile (slot feature_mathjax_on), or with set_prompts as an administrator where `layer` is '
                     . '"installation". A finding without one is a content decision - see its message.',
         ];
     }

@@ -146,6 +146,11 @@ export const StructureTab = {
 
     /* -- the AI --------------------------------------------------------- */
 
+    /** A chapter that leaves the outline takes its plan along, and that was researched and paid for. */
+    const sayLostPlans = (titles) => {
+      if (titles?.length) toast.info(`The chapter plan of ${titles.map((title) => `“${title}”`).join(', ')} went with ${titles.length === 1 ? 'the chapter' : 'the chapters'}.`);
+    };
+
     const generate = (refine) => attempt(async () => {
       generating.value = true;
       try {
@@ -161,6 +166,7 @@ export const StructureTab = {
         if (data.applied === false) {
           markdown.value = data.structure_md ?? markdown.value;
           atRisk.value = data.at_risk ?? [];
+          if (!atRisk.value.length) toast.error(`${data.reason} It is in the editor: look at it, and apply it from there if you want it.`);
           return;
         }
         // Applied on the server, so the editor shows what is stored now. The
@@ -169,6 +175,7 @@ export const StructureTab = {
         // unapplied, ready to put the old outline back over the new one.
         if (data.project?.id === project.value?.id) markdown.value = project.value.structure_md ?? '';
         leftInWiki.value = data.left_in_wiki ?? [];
+        sayLostPlans(data.lost_plans);
         designOpen.value = false;
         toast.success(refine ? 'Structure revised.' : 'Structure generated.');
       } finally {
@@ -194,6 +201,7 @@ export const StructureTab = {
           ? ` Removed ${plural(removed.chapters ?? 0, 'chapter')} and ${plural(removed.pages ?? 0, 'page')}.`
           : '';
         toast.success(`Structure applied.${note}`);
+        sayLostPlans(data.lost_plans);
       } catch (error) {
         // A refusal is not a failure worth a toast - it is the question the
         // dialog is about to ask, and one event must not raise two notices.

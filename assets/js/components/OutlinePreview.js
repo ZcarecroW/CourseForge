@@ -7,8 +7,9 @@
  * draws that result as it will be - every chapter with its pages, each marked
  * kept, moved or new - and, below, the pages the outline no longer names, with
  * the written ones marked, because those are what Apply deletes and what it
- * asks about first. A rename shows up here as one page going and one arriving,
- * which is exactly what it is to the server.
+ * asks about first. A renamed page shows up here as one going and one arriving,
+ * which is exactly what it is to the server; a renamed chapter is recognised by
+ * the pages in it.
  *
  * Every row carries the source line it came from, so the split view can keep
  * this half on the same passage as the editor, the way the Content tab's
@@ -148,6 +149,12 @@ export const OutlinePreview = {
             {{ plural(unscoped, 'page') }} without a scope
           </span>
         </div>
+        <p v-if="parsed.prose.length" class="note-strip note-strip--warning t-xs">
+          Read as description and not as a page, because it is as long as a sentence and ends like one:
+          <template v-for="(line, i) in parsed.prose.slice(0, 3)" :key="i"><br>“{{ line.length > 90 ? line.slice(0, 90) + '…' : line }}”</template>
+          <template v-if="parsed.prose.length > 3"><br>and {{ parsed.prose.length - 3 }} more.</template>
+          Put a title like that in **bold**.
+        </p>
 
         <header class="outline-book" :data-src-line="parsed.titleLine ?? 0">
           <span class="tile tile--accent"><app-icon name="book" :size="17"/></span>
@@ -174,6 +181,7 @@ export const OutlinePreview = {
               <span class="outline-num">{{ ci + 1 }}</span>
               <span class="outline-chapter__title grow truncate">{{ chapter.title }}</span>
               <span v-if="chapter.status === 'new'" class="badge badge--success">new chapter</span>
+              <span v-else-if="chapter.status === 'renamed'" class="badge badge--accent" :title="'So far: ' + chapter.row.title">renamed</span>
               <span v-if="chapter.tags.length" class="t-2xs faint none" :title="chapter.tags.join(', ')">
                 <app-icon name="tag" :size="10"/> {{ chapter.tags.length }}
               </span>
@@ -211,6 +219,7 @@ export const OutlinePreview = {
             <li v-for="page in diff.removedPages" :key="'p' + page.id" :class="page.has_content ? 'c-danger' : ''">
               page <strong>{{ page.title }}</strong>
               <span v-if="page.has_content"> - written, so Apply asks first</span>
+              <span v-else-if="page.status === 'queued' || page.status === 'generating'"> - being written, so Apply asks first</span>
               <span v-else class="dim"> - empty, nothing lost</span>
             </li>
           </ul>

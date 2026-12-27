@@ -289,10 +289,19 @@ test('clearing the instance is refused while a book has been published to it', f
     ok(str_contains($e->getMessage(), 'second book'), 'and says what it would cost: ' . $e->getMessage());
     same(1, count(Targets::all($projectId)), 'and nothing was removed');
 
-    // One that has published nothing has nothing to lose, so it goes.
+    // Another one in its place: the book is not forgotten, only not published to.
     Targets::setPrimary('tgt', $projectId, 'staging');
+    $list = static fn(): array => array_map(
+        static fn(array $row): array => [(string)$row['instance_id'], (int)$row['enabled'], $row['book_id'] === null ? null : (int)$row['book_id']],
+        Targets::all($projectId)
+    );
+    same([['staging', 1, null], ['live', 0, 5]], $list(), 'the new one is written to and the old one waits');
+
+    // One that has published nothing has nothing to lose, so it goes.
     Targets::setPrimary('tgt', $projectId, '');
-    same([], Targets::all($projectId), 'an unpublished destination clears as it always did');
+    same([['live', 0, 5]], $list(), 'an unpublished destination clears as it always did');
+    Targets::setPrimary('tgt', $projectId, 'live');
+    same([['live', 1, 5]], $list(), 'and going back finds the book again');
 });
 
 test('with every destination paused the course still reports the one holding the book', function () {

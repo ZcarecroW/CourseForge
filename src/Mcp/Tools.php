@@ -208,10 +208,11 @@ final class Tools
     /** @param array<string,mixed> $data */
     public static function json(array $data): string
     {
-        return (string)json_encode(
-            $data,
-            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
-        );
+        $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
+        $json = (string)json_encode($data, $flags);
+        // Indented it is easier to read, and half as long again: something only
+        // a short answer can afford.
+        return strlen($json) < 20000 ? (string)json_encode($data, $flags | JSON_PRETTY_PRINT) : $json;
     }
 
     /** Test seam, and what an update calls after replacing these files. */

@@ -176,7 +176,9 @@ final class DetailTools
     private static function detailCatalogue(): array
     {
         $catalogue = Details::catalogue();
-        $baseline = Details::baseline();
+        // What applies where nothing is decided, and that includes what the
+        // default quality level brings.
+        $baseline = Details::resolve();
 
         $features = [];
         foreach ($catalogue['features'] as $key => $spec) {
@@ -223,13 +225,13 @@ final class DetailTools
             'value_count' => count($values),
             'levels' => 'Each of these can be set on the course, on one chapter or on one page. What applies to a '
                 . 'page is whatever is set closest to it: the page, then its chapter, then the course, then the '
-                . 'installation default listed here.',
+                . 'default listed here.',
             'features_are_tri_state' => '1 switches a feature on, -1 switches it off, 0 removes the override so the '
                 . 'level inherits. 0 is never "off".',
             'values_are_nullable' => 'A number or a string sets a value; null clears it so the level inherits again. '
                 . 'A length of 0 means "leave it to the model", which is not the same as inheriting.',
-            'defaults_are' => 'The defaults above are the installation-wide baseline. They apply wherever no course, '
-                . 'chapter or page overrides them.',
+            'defaults_are' => 'The defaults above are this installation\'s, with what its default quality level brings. A '
+                . 'course on another level gets that level\'s answers instead: quality_levels lists them.',
             'next_step' => 'Call get_details for a course, chapter or page to see what is set now, then set_details '
                 . 'to change it.',
         ];
@@ -250,7 +252,7 @@ final class DetailTools
                 'own is what this level stores: 1 forces the feature on, -1 forces it off, 0 means no override at '
                     . 'all. 0 is not "off" - a feature at 0 takes whatever the level above it says.',
                 'inherited is what would apply if this level stored nothing; effective is what actually applies here.',
-                'from names the level the effective answer comes from: default, course, chapter or page.',
+                'from names where the effective answer comes from: page, chapter, course, profile, quality level or default.',
             ],
             'next_step' => 'set_details changes this level; get_detail_catalogue explains what each key does.',
         ];
@@ -377,10 +379,9 @@ final class DetailTools
             static fn(array $a): array => $a['settings'],
             (array)($target['ancestors'] ?? [])
         );
-        $resolved = Details::describe($target['own'], ...$ancestors);
-        $effective = $resolved['effective']['params'] ?? [];
-        $min = (int)($values['min_length'] ?? $effective['min_length'] ?? 0);
-        $max = (int)($values['max_length'] ?? $effective['max_length'] ?? 0);
+        $effective = Details::resolve(...$ancestors, ...[Details::patch($target['own'], $features, $values)])['params'];
+        $min = (int)($effective['min_length'] ?? 0);
+        $max = (int)($effective['max_length'] ?? 0);
         if (Details::lengthsCross($min, $max)) {
             throw HttpException::unprocessable(
                 'Minimum length (' . $min . ') is above maximum length (' . $max . '), so every page here would ask '
@@ -421,11 +422,18 @@ final class DetailTools
     {
         $target = self::target($actor, $args);
         $cleared = $target['own'];
+        // The quality level is not an override but the choice the others are
+        // overrides of, and it stays, as it does in the browser. Cleared along
+        // with them, a course from before 5.6 went from the level that adds
+        // nothing to the default one, which costs several times as much.
+        $level = (string)($cleared['params'][Details::LEVEL] ?? '');
+        unset($cleared['params'][Details::LEVEL]);
+        $kept = $level === '' ? '' : ' The quality level "' . $level . '" stays; set_details with values {"quality_level": null} clears it.';
 
         if ($cleared['features'] === [] && $cleared['params'] === []) {
             return self::identify($target) + [
                 'cleared' => false,
-                'message' => 'This level stores no overrides of its own, so it already inherits everything.',
+                'message' => 'This level stores no overrides of its own, so it already inherits everything.' . $kept,
             ] + self::view($target);
         }
 
@@ -458,7 +466,7 @@ final class DetailTools
             'cleared_values' => $cleared['params'],
         ] + self::view($target) + [
             'next_step' => 'This level now inherits everything. The cleared values above can be put back with '
-                . 'set_details if that was not intended.',
+                . 'set_details if that was not intended.' . $kept,
         ];
     }
 
@@ -645,7 +653,10 @@ final class DetailTools
                 return (string)$level['level'];
             }
         }
-        return 'default';
+        // Nobody decided it, and the quality level brings an answer of its own.
+        $chain = [...array_map(static fn(array $level): array => $level['settings'], $target['ancestors']), $target['own']];
+        $brings = Details::levels()[Details::levelOf(...$chain)] ?? [];
+        return $key !== Details::LEVEL && isset($brings[$group][$key]) ? 'quality level' : 'default';
     }
 
     /**
@@ -741,6 +752,18 @@ final class DetailTools
                     );
                 }
                 $out[$key] = trim((string)$value);
+                continue;
+            }
+
+            if ($spec['type'] === 'choice') {
+                $options = array_map(strval(...), array_column($spec['options'], 'value'));
+                $choice = is_scalar($value) ? strtolower(trim((string)$value)) : '';
+                if (!in_array($choice, $options, true)) {
+                    throw HttpException::unprocessable(
+                        'values.' . $key . ' must be one of ' . implode(', ', $options) . ', or null to inherit from the level above.'
+                    );
+                }
+                $out[$key] = $choice;
                 continue;
             }
 

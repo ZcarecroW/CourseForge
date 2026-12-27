@@ -179,6 +179,7 @@ final class ProfileTools
                     'bookstack_token_secret' => Schema::string(
                         'The BookStack API token secret. Written only: no tool will ever hand it back.'
                     ),
+                    'bookstack_name' => Schema::string('A name for that BookStack instance, for the picker.'),
                 ],
                 required: ['name'],
                 handler: static fn(Actor $actor, array $args): array => self::createProfile($actor, Args::of($args)),
@@ -432,7 +433,7 @@ final class ProfileTools
                 description: 'Every prompt slot this installation has: its key, the group it belongs to, what it is '
                     . 'for, the placeholders it may use, and the wording currently in force for the installation - '
                     . 'which is what a profile that overrides nothing uses. This is the read a profile needs before '
-                    . 'set_profile_prompts can change one, and unlike get_prompts it needs no administrator, because '
+                    . 'set_profile_prompts can change one, and it needs no administrator, because '
                     . 'overriding a slot for one profile is not the same power as rewriting it for everybody. '
                     . 'Costs nothing.',
                 properties: [
@@ -454,7 +455,7 @@ final class ProfileTools
                 description: 'Replaces the wording this profile uses for one or more prompt slots, leaving the '
                     . 'installation\'s own prompts alone for every other profile. This is the per-profile half of '
                     . 'get_prompts and set_prompts, which are the installation-wide pair and need an administrator: '
-                    . 'a profile override needs only the profile. Call get_prompts for the slot names and what each '
+                    . 'a profile override needs only the profile. Call list_prompt_slots for the slot names and what each '
                     . 'one is for, and get_profile with include_prompt_text to read back what this profile '
                     . 'currently overrides. A slot named in reset goes back to the installation\'s wording; an empty '
                     . 'string is a deliberate override that sends nothing for that slot, which is not the same '
@@ -1358,7 +1359,7 @@ final class ProfileTools
             $slot = (string)$slot;
             if (!in_array($slot, $known, true)) {
                 throw HttpException::unprocessable(
-                    'There is no prompt slot called "' . $slot . '". Call get_prompts for the slots this '
+                    'There is no prompt slot called "' . $slot . '". Call list_prompt_slots for the slots this '
                     . 'installation has.'
                 );
             }
@@ -1372,7 +1373,7 @@ final class ProfileTools
         foreach ($args->strings('reset') as $slot) {
             if (!in_array($slot, $known, true)) {
                 throw HttpException::unprocessable(
-                    'There is no prompt slot called "' . $slot . '". Call get_prompts for the slots this '
+                    'There is no prompt slot called "' . $slot . '". Call list_prompt_slots for the slots this '
                     . 'installation has.'
                 );
             }

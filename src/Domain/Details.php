@@ -428,9 +428,11 @@ final class Details
      *
      * A course told by hand to write at least 3,000 words and put on a level
      * that asks for at most 2,000 would ask the model for a page that cannot
-     * exist. The decision stands and the other bound moves out of its way. Two
-     * decisions that contradict each other are left alone: which of them was
-     * meant is not for this method to say, and both screens warn about it.
+     * exist. The decision stands and the other bound moves out of its way. Of
+     * two decisions the closer one stands: a chapter that is to have at most
+     * 800 words a page means it, whatever its course asks for. Two made in the
+     * same place are left alone: which of them was meant is not for this method
+     * to say, and both screens warn about it.
      *
      * @param array{features:array<string,bool>,params:array<string,int|string>} $resolved
      * @param array<int|string,array<string,mixed>> $chain
@@ -443,17 +445,20 @@ final class Details
         if (!self::lengthsCross($min, $max)) {
             return $resolved;
         }
-        $decided = static function (string $key) use ($chain): bool {
-            foreach ($chain as $level) {
+        // How close to the page it was decided: 0 by nobody, 1 for the installation.
+        $decided = static function (string $key) use ($chain): int {
+            $at = Config::isOverridden('details.params.' . $key . '.default') ? 1 : 0;
+            foreach (array_values($chain) as $i => $level) {
                 if (($level['params'][$key] ?? '') !== '') {
-                    return true;
+                    $at = $i + 2;
                 }
             }
-            return Config::isOverridden('details.params.' . $key . '.default');
+            return $at;
         };
-        if ($decided('min_length') && !$decided('max_length')) {
+        $closer = $decided('min_length') <=> $decided('max_length');
+        if ($closer > 0) {
             $resolved['params']['max_length'] = $min * 2;
-        } elseif ($decided('max_length') && !$decided('min_length')) {
+        } elseif ($closer < 0) {
             $resolved['params']['min_length'] = intdiv($max, 2);
         }
         return $resolved;

@@ -240,8 +240,6 @@ final class PageGenerator
 
         $vars = self::vars($profile, $project, $page, $pages, $params, $feedback, $earlier !== []);
 
-        $wantsLength = (int)($params['min_length'] ?? 0) > 0 || (int)($params['max_length'] ?? 0) > 0;
-
         // A brief that still quotes the chapter goal itself - a prompt library
         // customised before the chapter had a segment of its own - would carry
         // it twice. The brief wins, because it is the one somebody wrote.
@@ -273,7 +271,7 @@ final class PageGenerator
                 . "- Output GitHub-flavoured Markdown only, never wrapped in a code fence.\n"
                 . "- Structure the page with '## ' sections; keep paragraphs to two to four sentences.\n"
                 . '- No filler, no padding, no restating of the page title.'),
-            $wantsLength ? Prompt::slot($library, 'length_rules', $vars) : '',
+            self::lengthRules($library, $vars, $params),
             Prompt::detailRules($library, $features, $vars),
             self::NO_HEADING_RULE,
             self::NO_RAW_HTML_RULE,
@@ -321,6 +319,31 @@ final class PageGenerator
             'max_searches' => max(0, (int)($params['research_max_searches'] ?? 0)),
             'effort' => (string)($params['page_effort'] ?? ''),
         ];
+    }
+
+    /**
+     * How long the page is to be. The prompt library's words are about a page
+     * between two bounds. With one of them left to the model they would ask for
+     * "between 800 and 0 words", so then only the other is said.
+     *
+     * @param array<string,string> $library
+     * @param array<string,scalar|null> $vars
+     * @param array<string,mixed> $params
+     */
+    private static function lengthRules(array $library, array $vars, array $params): string
+    {
+        $min = max(0, (int)($params['min_length'] ?? 0));
+        $max = max(0, (int)($params['max_length'] ?? 0));
+        $rules = Prompt::slot($library, 'length_rules', $vars);
+        if (($min === 0 && $max === 0) || $rules === '' || ($min > 0 && $max > 0)) {
+            return $min === 0 && $max === 0 ? '' : $rules;
+        }
+        return "Length contract:\n" . ($max === 0
+            ? "- The body of this page has at least $min words. There is no upper limit: it ends when its topic is covered.\n"
+                . '- Never reach the length by repeating or padding. Go deeper instead: another example, an edge case, a comparison.'
+            : "- The body of this page has at most $max words. Treat that as a hard ceiling and stay clearly below it rather than "
+                . "trimming mid-thought. There is no lower limit.\n"
+                . '- Optional sections such as a summary, exercises or flashcards count towards this budget. Plan the body so they still fit.');
     }
 
     /**

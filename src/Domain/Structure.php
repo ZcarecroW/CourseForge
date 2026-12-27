@@ -82,6 +82,10 @@ final class Structure
      * still a title and a short exclamation is still not prose.
      */
     private const TITLE_MAX_WORDS = 10;
+
+    /** Longer than this, and ending in a Chinese or Japanese full stop, a list item is a sentence. */
+    private const SENTENCE_MIN_CHARS = 25;
+
     /**
      * `title` is empty when the outline carries no `# ` line at all.
      *
@@ -93,15 +97,16 @@ final class Structure
      * @return array{
      *   title:string, description:string, tags:string[],
      *   chapters:array<int,array{title:string,description:string,tags:string[],
-     *                            pages:array<int,array{title:string,tags:string[],scope:string}>}>
-     * }
+     *                            pages:array<int,array{title:string,tags:string[],scope:string}>}>,
+     *   prose:string[]
+     * } `prose` is the list items that were read as description because they are shaped like a
+     *   sentence: a page that is missing from the outline is most likely one of these
      */
     public static function parse(string $markdown): array
     {
-        $markdown = str_replace(["\r\n", "\r", "\t"], ["\n", "\n", '   '], $markdown);
-        // A model that wraps its whole answer in a fence must not break parsing.
-        $markdown = preg_replace('/^\s*```[a-zA-Z]*\s*\n(.*)\n```\s*$/s', '$1', $markdown) ?? $markdown;
+        $markdown = self::unfence(str_replace(["\xEF\xBB\xBF", "\r\n", "\r", "\t"], ['', "\n", "\n", '   '], $markdown));
 
+        $prose = [];
         $title = '';
         $bookTags = [];
         $description = '';
@@ -134,7 +139,7 @@ final class Structure
 
             // Book title.
             if ($title === '' && preg_match('/^#\s+(.*)$/', $trimmed, $m) === 1) {
-                [$title, $tags] = self::extractTags(self::clean($m[1]));
+                [$title, $tags] = self::readTitle($m[1]);
                 $bookTags = Text::mergeUnique($bookTags, $tags);
                 $target = 'book';
                 continue;
@@ -143,8 +148,7 @@ final class Structure
             $indent = strlen($raw) - strlen(ltrim($raw, ' '));
             $ordered = preg_match('/^(\d+)[.)]\s+(.*)$/u', $trimmed, $om) === 1;
             $bullet = !$ordered && preg_match('/^[-*+]\s+(.*)$/u', $trimmed, $bm) === 1;
-            $itemRaw = $ordered ? $om[2] : ($bullet ? $bm[1] : '');
-            [$itemText, $itemTags] = self::extractTags(self::clean($itemRaw));
+            [$itemText, $itemTags, $emphasised] = self::readTitle($ordered ? $om[2] : ($bullet ? $bm[1] : ''));
 
             // A marker in front of a paragraph is not a title. Dropping the
             // item shapes here sends the line to the prose branch below with
@@ -154,7 +158,8 @@ final class Structure
             // An item wrapped whole in bold is the exception: that is how
             // toMarkdown() writes a title that would otherwise read as prose,
             // so it is a title however it is shaped. See titleText().
-            if (($ordered || $bullet) && !self::emphasised($itemRaw) && self::isProse($itemText)) {
+            if (($ordered || $bullet) && !$emphasised && self::isProse($itemText)) {
+                $prose[] = $itemText;
                 $ordered = false;
                 $bullet = false;
             }
@@ -244,7 +249,168 @@ final class Structure
             'description' => trim($description),
             'tags' => $bookTags,
             'chapters' => array_values(array_filter($chapters, static fn(array $c): bool => $c['title'] !== '')),
+            'prose' => $prose,
         ];
+    }
+
+    /**
+     * The outline out of an answer that wraps it in a fence, with or without a
+     * few words around it. "Here is the outline:" and "Let me know what you
+     * think" are not part of the course, and used to end up in the description
+     * of the book and of its last chapter, published.
+     *
+     * Only when nothing outside the fence looks like an outline itself: one
+     * whose description shows a piece of code is not wrapped in that.
+     */
+    private static function unfence(string $markdown): string
+    {
+        if (preg_match('/^\s*```[a-zA-Z]*\s*\n(.*)\n```\s*$/s', $markdown, $m) === 1) {
+            return $m[1];
+        }
+        $item = '/^(?:#|\d+[.)]|[-*+])\s/m';
+        if (preg_match('/\A(.*?)^```[a-zA-Z]* *\n(.*?)\n``` *$(.*)\z/ms', $markdown, $m) === 1
+            && preg_match($item, $m[1] . "\n" . $m[3]) !== 1 && preg_match('/^\d+[.)]\s/m', $m[2]) === 1) {
+            return $m[2];
+        }
+        return $markdown;
+    }
+
+    /**
+     * Which stored row each entry of an outline claims, and which rows nothing
+     * claims.
+     *
+     * The one place that decides what "the same chapter" and "the same page"
+     * mean, so that the write and the warning about what the write would cost
+     * can never be answered differently. assets/js/core/outline.js holds the
+     * same rules for the preview.
+     *
+     * Rows are queued per title in the order they are shown, and taken from the
+     * front, which is what makes duplicate titles behave: entry n of a title
+     * takes stored row n of it. A chapter whose title is new takes the stored
+     * one that lost its title and holds most of its pages: that is a chapter
+     * somebody renamed, and with its row it keeps its plan, its details, its
+     * tags and its place in the wiki.
+     *
+     * Pages get two passes - everything that can stay where it is takes its
+     * place first, and only the leftovers are offered to entries elsewhere in
+     * the outline, so a page that moved chapters cannot displace one that did
+     * not.
+     *
+     * @param array<int,array{title:string,pages:array<int,array{title:string}>}> $outline
+     * @param array<int,array<string,mixed>> $chapters the stored rows, in order
+     * @param array<int,array<string,mixed>> $pages the stored rows, in order
+     * @return array{
+     *   chapters:array<int,array<string,mixed>|null>,
+     *   pages:array<int,array<int,array<string,mixed>|null>>,
+     *   removed_chapters:array<int,array<string,mixed>>,
+     *   removed_pages:array<int,array<string,mixed>>
+     * }
+     */
+    public static function match(array $outline, array $chapters, array $pages): array
+    {
+        $queue = static function (array $rows): array {
+            $queued = [];
+            foreach ($rows as $row) {
+                $queued[Text::titleKey((string)$row['title'])][] = $row;
+            }
+            return $queued;
+        };
+        $chapterQueue = $queue($chapters);
+        $pageQueue = $queue($pages);
+
+        $matchedChapters = [];
+        foreach ($outline as $ci => $chapter) {
+            $key = Text::titleKey((string)$chapter['title']);
+            $matchedChapters[$ci] = ($chapterQueue[$key] ?? []) === [] ? null : array_shift($chapterQueue[$key]);
+        }
+        $unclaimed = array_merge(...array_values($chapterQueue));
+        foreach (self::renamed($outline, $matchedChapters, $unclaimed, $pages) as $ci => $at) {
+            $matchedChapters[$ci] = $unclaimed[$at];
+            unset($unclaimed[$at]);
+        }
+
+        // Pass one: a page that is still in the chapter it was in keeps its row.
+        $matchedPages = [];
+        foreach ($outline as $ci => $chapter) {
+            $chapterId = $matchedChapters[$ci] === null ? 0 : (int)$matchedChapters[$ci]['id'];
+            foreach ($chapter['pages'] as $pi => $page) {
+                $matchedPages[$ci][$pi] = null;
+                $key = Text::titleKey((string)$page['title']);
+                foreach ($pageQueue[$key] ?? [] as $slot => $row) {
+                    if ((int)$row['chapter_id'] === $chapterId) {
+                        $matchedPages[$ci][$pi] = $row;
+                        unset($pageQueue[$key][$slot]);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Pass two: what is left goes to the entries that found nothing.
+        foreach ($outline as $ci => $chapter) {
+            foreach ($chapter['pages'] as $pi => $page) {
+                $key = Text::titleKey((string)$page['title']);
+                if ($matchedPages[$ci][$pi] === null && ($pageQueue[$key] ?? []) !== []) {
+                    $matchedPages[$ci][$pi] = array_shift($pageQueue[$key]);
+                }
+            }
+        }
+
+        return [
+            'chapters' => $matchedChapters,
+            'pages' => $matchedPages,
+            'removed_chapters' => array_values($unclaimed),
+            'removed_pages' => array_merge(...array_values($pageQueue)),
+        ];
+    }
+
+    /**
+     * The chapters somebody renamed: entries nothing is stored under, paired
+     * with the stored chapters nothing names, by the pages they have in common.
+     * More than half of the smaller of the two, so that a page called
+     * "Exercises" in both is not enough; the strongest pair first.
+     *
+     * @param array<int,array{title:string,pages:array<int,array{title:string}>}> $outline
+     * @param array<int,array<string,mixed>|null> $matched
+     * @param array<int,array<string,mixed>> $unclaimed
+     * @param array<int,array<string,mixed>> $pages
+     * @return array<int,int> entry => position in $unclaimed
+     */
+    private static function renamed(array $outline, array $matched, array $unclaimed, array $pages): array
+    {
+        $count = static fn(array $rows): array => array_count_values(
+            array_map(static fn(array $row): string => Text::titleKey((string)$row['title']), $rows)
+        );
+        $held = [];
+        foreach ($unclaimed as $at => $row) {
+            $held[$at] = $count(array_filter($pages, static fn(array $page): bool => (int)$page['chapter_id'] === (int)$row['id']));
+        }
+
+        $pairs = [];
+        foreach ($outline as $ci => $chapter) {
+            if ($matched[$ci] !== null || $chapter['pages'] === []) {
+                continue;
+            }
+            $named = $count($chapter['pages']);
+            foreach ($held as $at => $has) {
+                $same = 0;
+                foreach ($named as $key => $n) {
+                    $same += min($n, $has[$key] ?? 0);
+                }
+                if ($same * 2 > min(array_sum($named), array_sum($has)) && $same > 0) {
+                    $pairs[] = [$same, $ci, $at];
+                }
+            }
+        }
+        usort($pairs, static fn(array $a, array $b): int => [$b[0], $a[1], $a[2]] <=> [$a[0], $b[1], $b[2]]);
+
+        $taken = [];
+        foreach ($pairs as [, $ci, $at]) {
+            if (!isset($taken[$ci]) && !in_array($at, $taken, true)) {
+                $taken[$ci] = $at;
+            }
+        }
+        return $taken;
     }
 
     /** Re-renders the data back into the strict Markdown format, tag markers included. */
@@ -270,7 +436,11 @@ final class Structure
                 $pageTitle = is_array($page) ? (string)$page['title'] : (string)$page;
                 $pageTags = is_array($page) ? (array)($page['tags'] ?? []) : [];
                 $scope = is_array($page) ? Text::tidy((string)($page['scope'] ?? '')) : '';
-                $out .= '   ' . ($pi + 1) . '. ' . self::titleText($pageTitle, $pageTags === [] ? '' : $marker($pageTags)) . "\n";
+                // Behind a title that ends in a dash or a colon the marker would take
+                // it along - see untail() - so there it gets a line of its own.
+                $apart = $pageTags !== [] && self::untail($pageTitle) !== $pageTitle;
+                $out .= '   ' . ($pi + 1) . '. ' . self::titleText($pageTitle, $pageTags === [] || $apart ? '' : $marker($pageTags)) . "\n"
+                    . ($apart ? '      ' . $marker($pageTags) . "\n" : '');
                 if ($scope !== '') {
                     $out .= '      ' . self::escapeBraces(self::escapeMarker($scope)) . "\n";
                 }
@@ -304,6 +474,12 @@ final class Structure
      * Requiring both keeps every real title: "Reactive state with ref and
      * reactive" is six words with no full stop, and "Past tense of regular
      * verbs" is five. Neither is close to the line.
+     *
+     * Words are what stands between spaces, and not Text::words(): that counts
+     * every Chinese or Japanese character, and a question of twelve characters
+     * was read as a paragraph - the page was gone, and nothing said so. A
+     * sentence without spaces is recognised by its full stop, which titles in
+     * those languages do not carry, and by its length.
      */
     private static function isProse(string $text): bool
     {
@@ -313,8 +489,11 @@ final class Structure
         if (mb_strlen($text) > self::TITLE_MAX_CHARS) {
             return true;
         }
-        return preg_match('/[.!?][)"\'\x{201D}\x{2019}]?$/u', $text) === 1
-            && Text::words($text) > self::TITLE_MAX_WORDS;
+        if (preg_match('/[.!?\x{0964}\x{061F}\x{06D4}][)"\'\x{201D}\x{2019}]?$/u', $text) === 1
+            && count(preg_split('/\s+/u', trim($text)) ?: []) > self::TITLE_MAX_WORDS) {
+            return true;
+        }
+        return preg_match('/\x{3002}[)"\'\x{201D}\x{2019}\x{300D}]?$/u', $text) === 1 && mb_strlen($text) > self::SENTENCE_MIN_CHARS;
     }
 
     /**
@@ -497,7 +676,37 @@ final class Structure
         if ($pos !== false) {
             $text = substr($text, 0, $pos);
         }
-        return [trim(rtrim(trim($text), " -–—:")), $tags];
+        return [self::untail($text), $tags];
+    }
+
+    /**
+     * A title without the dash, the colon or the spaces that led up to its tag
+     * marker.
+     *
+     * By character. rtrim() with a dash in its list takes away the bytes a dash
+     * is made of, and those end letters too: "сервер", "התקנה" and "प्रॉपर्टी" lost
+     * half of their last one, and what was stored was no longer text.
+     */
+    private static function untail(string $text): string
+    {
+        return trim(preg_replace('/[\s\x{2013}\x{2014}:-]+$/u', '', $text) ?? $text);
+    }
+
+    /**
+     * What is written on the line of a chapter, a page or the book: its title,
+     * its tags, and whether the title was wrapped whole in bold - which is how
+     * titleText() marks one that would otherwise read as a paragraph. The
+     * marker may stand inside the bold or behind it.
+     *
+     * @return array{0:string,1:string[],2:bool}
+     */
+    private static function readTitle(string $raw): array
+    {
+        [$text, $tags] = self::extractTags(self::clean($raw));
+        if ($tags === []) {
+            return [$text, $tags, self::emphasised($raw)];
+        }
+        return [self::clean($text), $tags, self::emphasised($raw) || self::emphasised($text)];
     }
 
     /**
@@ -505,7 +714,7 @@ final class Structure
      *
      * The outline is written by toMarkdown() and read back by parse(), and the
      * two are not inverses for every string: parse() strips `**bold**`,
-     * `__underscored__`, a leading `#`, and a trailing `{{tag}}` marker, and a
+     * `__underlined words__`, a leading `# `, and a trailing `{{tag}}` marker, and a
      * title containing a newline stops being one line at all - it is read back
      * as chapters and pages that do not exist.
      *
@@ -525,18 +734,28 @@ final class Structure
         // and silently inventing structure is worse than flattening.
         $text = preg_replace('/\s+/u', ' ', $raw) ?? $raw;
 
-        // The same order parse() uses, so the answer is what parse() would give.
-        [$text] = self::extractTags(self::clean($text));
+        // What parse() would give, and give again: a title that loses another
+        // layer each time it is read is not canonical yet.
+        do {
+            $before = $text;
+            $text = self::readTitle($text)[0];
+        } while ($text !== $before);
 
         return $text;
     }
 
     private static function clean(string $text): string
     {
-        $text = trim($text);
-        $text = preg_replace('/^\*\*(.*)\*\*$/u', '$1', $text) ?? $text;
-        $text = preg_replace('/^__(.*)__$/u', '$1', $text) ?? $text;
-        $text = preg_replace('/^#+\s*/u', '', $text) ?? $text;
+        // A heading's hashes, with their space, as Markdown has it: `#define` is
+        // a name. In front of the bold or inside it.
+        $heading = static fn(string $text): string => preg_replace('/^#{1,6}(?:\s+|$)/u', '', $text) ?? $text;
+        $text = $heading(trim($text));
+        // Bold around the whole of it and nothing else: "**a** and **b**" is a
+        // title with two bold words. "****" is bold with nothing in it.
+        $text = preg_replace(['/^\*{4,}$/u', '/^(\*{2,3})(?!\*)((?:(?!\*\*).)+)(?<!\*)\1$/u'], ['', '$2'], $text) ?? $text;
+        // Two words at least: `__init__` is a name, and a page may be about it.
+        $text = preg_replace('/^__(?=.*\s)((?:(?!__).)+)__$/u', '$1', $text) ?? $text;
+        $text = $heading($text);
         // The other half of escapeMarker(). Done after the heading strip so
         // that "\## Something" loses the backslash and keeps its hashes, which
         // is what escaping them was for.

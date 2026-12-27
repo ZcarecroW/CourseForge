@@ -20,6 +20,8 @@
 const TITLE_MAX_CHARS = 200;
 /** A sentence this long that also ends like a sentence is not a title. */
 const TITLE_MAX_WORDS = 10;
+/** Longer than this, and ending in a Chinese or Japanese full stop, a list item is a sentence. */
+const SENTENCE_MIN_CHARS = 25;
 
 const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
 const WORD = new RegExp(`[${CJK}]|(?:(?![${CJK}])[\\p{L}\\p{N}])(?:(?![${CJK}])[\\p{L}\\p{N}'’-])*`, 'gu');
@@ -29,6 +31,12 @@ export const words = (text) => (String(text ?? '').match(WORD) ?? []).length;
 
 /** Text::tidy(): every run of whitespace is one space, and the ends are trimmed. */
 const tidy = (text) => String(text ?? '').replace(/\s+/gu, ' ').trim();
+
+/** Two titles are the same title when these are equal - the same rule as Text::titleKey(). */
+const titleKey = (title) => String(title ?? '').normalize('NFC')
+  .replace(/[\u2018\u2019\u201B\u02BC\u00B4`]/gu, "'").replace(/[\u201C\u201D\u201E\u201F\u00AB\u00BB]/gu, '"')
+  .replace(/[\u2010-\u2015\u2212]/gu, '-').replace(/\u2026/gu, '...').replace(/[\u200B\u00AD\uFEFF]/gu, '')
+  .replace(/\s+/gu, ' ').trim().toLowerCase();
 
 /** Union of two name lists, first spelling wins, comparison is case-insensitive. */
 export function mergeUnique(a, b) {
@@ -43,42 +51,67 @@ export function mergeUnique(a, b) {
 /** Splits "Tag1, Tag2; Tag3" into a clean, case-insensitively unique list. */
 export function splitList(list) {
   let out = [];
-  for (const part of String(list ?? '').split(/[,;\n]+/u)) {
-    let name = tidy(part);
-    name = name.replace(/^[ \t"'`*_#[\]()]+/u, '').replace(/[ \t"'`*_#[\]()]+$/u, '');
-    if (name === '') continue;
-    out = mergeUnique(out, [name]);
+  for (const part of String(list ?? '').split(/[,;\n\uFF0C\u3001\uFF1B\u060C]+/u)) {
+    const name = tagName(part);
+    if (name !== '') out = mergeUnique(out, [name]);
   }
   return out;
 }
 
+/** Text::tagName(): a name without what was put around it. */
+function tagName(part) {
+  let name = tidy(part).replace(/^[\s"'`*_]+|[\s"'`*_]+$/gu, '');
+  name = name.replace(/^\[(.*)\]$/u, '$1').replace(/^\((.*)\)$/u, '$1');
+  // The hash only in front, where it is a hashtag. Behind a letter it is part of a name: C#, F#.
+  return name.replace(/^[#\s"'`*_]+/u, '').trim();
+}
+
 /** A title in the only shape the outline format can carry unchanged. */
 function clean(text) {
-  let out = String(text).trim();
-  out = out.replace(/^\*\*(.*)\*\*$/u, '$1');
-  out = out.replace(/^__(.*)__$/u, '$1');
-  out = out.replace(/^#+\s*/u, '');
+  const heading = (line) => line.replace(/^#{1,6}(?:\s+|$)/u, '');
+  let out = heading(String(text).trim());
+  out = out.replace(/^\*{4,}$/u, '').replace(/^(\*{2,3})(?!\*)((?:(?!\*\*).)+)(?<!\*)\1$/u, '$2');
+  out = out.replace(/^__(?=.*\s)((?:(?!__).)+)__$/u, '$1');
+  out = heading(out);
   // The other half of the escaping toMarkdown() does. After the heading strip
   // so that "\## Something" loses the backslash and keeps its hashes.
   out = out.replace(/^\\(?=(?:\d+[.)]|[-*+]|#+)\s)/u, '');
   return out.trim();
 }
 
-/** [text without the marker, tag names] */
-function extractTags(text) {
-  const match = /\{\{([^{}]*)\}\}\s*$/u.exec(text);
-  if (!match) return [text, []];
-  const tags = splitList(match[1]);
-  const at = text.lastIndexOf(match[0]);
-  const rest = at >= 0 ? text.slice(0, at) : text;
-  return [rest.trim().replace(/[ \-–—:]+$/u, '').trim(), tags];
+/**
+ * [text without the marker, tag names]. A marker behind a backslash is text;
+ * on a line of prose so is one padded with spaces, which is template syntax.
+ */
+function extractTags(text, prose = false) {
+  const match = /(?<!\\)\{\{([^{}]*)\}\}\s*$/u.exec(text);
+  if (!match || (prose && /^\s.*\s$/su.test(match[1]))) return [text, []];
+  return [text.slice(0, match.index).replace(/[\s\u2013\u2014:-]+$/u, '').trim(), splitList(match[1])];
+}
+
+/** Whether the whole of it stands in bold, which marks a title that reads like a sentence. */
+const emphasised = (text) => /^(\*\*|__).+\1$/su.test(text.trim());
+
+/** The line of a chapter, a page or the book: [title, tags, wrapped in bold]. */
+function readTitle(raw) {
+  const [text, tags] = extractTags(clean(raw));
+  if (!tags.length) return [text, tags, emphasised(raw)];
+  return [clean(text), tags, emphasised(raw) || emphasised(text)];
+}
+
+/** One line of description or scope: its text, and any tag marker behind it. */
+function proseLine(trimmed) {
+  const [text, tags] = extractTags(clean(trimmed), true);
+  return [text.replace(/\\(\{\{[^{}]*\}\}\s*)$/u, '$1'), tags];
 }
 
 /** Whether a list item's text is a paragraph rather than a title. */
 function isProse(text) {
   if (text === '') return false;
-  if ([...text].length > TITLE_MAX_CHARS) return true;
-  return /[.!?][)"'”’]?$/u.test(text) && words(text) > TITLE_MAX_WORDS;
+  const length = [...text].length;
+  if (length > TITLE_MAX_CHARS) return true;
+  if (/[.!?\u0964\u061F\u06D4][)"'”’]?$/u.test(text) && text.trim().split(/\s+/u).length > TITLE_MAX_WORDS) return true;
+  return /\u3002[)"'”’」]?$/u.test(text) && length > SENTENCE_MIN_CHARS;
 }
 
 /** Adds one line to a page's scope: continuations with a space, list fragments with a semicolon. */
@@ -110,24 +143,21 @@ function attachTags(state, names) {
 /**
  * @param {string} markdown
  * @returns {{
- *   title: string, titleLine: number|null, description: string, descriptionLine: number|null, tags: string[],
+ *   title: string, titleLine: number|null, description: string, descriptionLine: number|null, tags: string[], prose: string[],
  *   chapters: Array<{ title: string, description: string, tags: string[], line: number,
  *     pages: Array<{ title: string, tags: string[], scope: string, line: number }> }>
  * }}
  */
 export function parseOutline(markdown) {
-  let text = String(markdown ?? '').replace(/\r\n?/g, '\n').replace(/\t/g, '   ');
+  const whole = String(markdown ?? '').replace(/\uFEFF/g, '').replace(/\r\n?/g, '\n').replace(/\t/g, '   ');
 
-  // A model that wraps its whole answer in a fence must not break parsing.
-  // The server strips the fence; here the lines inside it keep their numbers.
-  let offset = 0;
-  const fenced = /^\s*```[a-zA-Z]*\s*\n([\s\S]*)\n```\s*$/du.exec(text);
-  if (fenced) {
-    offset = (text.slice(0, fenced.indices[1][0]).match(/\n/g) ?? []).length;
-    text = fenced[1];
-  }
+  // A model that wraps its answer in a fence, and says something around it,
+  // must not break parsing. The server cuts the outline out of it; here the
+  // lines inside keep their numbers.
+  const [text, offset] = unfence(whole);
 
   const state = { bookTags: [], chapter: null, target: 'book' };
+  const prose = [];
   const chapters = [];
   let title = '';
   let titleLine = null;
@@ -160,7 +190,7 @@ export function parseOutline(markdown) {
     // Book title.
     const heading = title === '' ? /^#\s+(.*)$/.exec(trimmed) : null;
     if (heading) {
-      const [text2, tags] = extractTags(clean(heading[1]));
+      const [text2, tags] = readTitle(heading[1]);
       title = text2;
       titleLine = number;
       state.bookTags = mergeUnique(state.bookTags, tags);
@@ -173,10 +203,11 @@ export function parseOutline(markdown) {
     let ordered = orderedMatch !== null;
     const bulletMatch = ordered ? null : /^[-*+]\s+(.*)$/u.exec(trimmed);
     let bullet = bulletMatch !== null;
-    const [itemText, itemTags] = extractTags(clean(ordered ? orderedMatch[2] : (bullet ? bulletMatch[1] : '')));
+    const [itemText, itemTags, bold] = readTitle(ordered ? orderedMatch[2] : (bullet ? bulletMatch[1] : ''));
 
-    // A marker in front of a paragraph is not a title.
-    if ((ordered || bullet) && isProse(itemText)) {
+    // A marker in front of a paragraph is not a title, unless it stands in bold.
+    if ((ordered || bullet) && !bold && isProse(itemText)) {
+      prose.push(itemText);
       ordered = false;
       bullet = false;
     }
@@ -203,7 +234,7 @@ export function parseOutline(markdown) {
       const deeperItem = (ordered || bullet) && indent >= pageIndent + 2;
       const deeperProse = !ordered && !bullet && indent > pageIndent;
       if (deeperItem || deeperProse) {
-        const [scopeText, scopeTags] = deeperItem ? [itemText, itemTags] : extractTags(clean(trimmed));
+        const [scopeText, scopeTags] = deeperItem ? [itemText, itemTags] : proseLine(trimmed);
         const last = state.chapter.pages[state.chapter.pages.length - 1];
         last.tags = mergeUnique(last.tags, scopeTags);
         last.scope = addScope(last.scope, scopeText, deeperItem);
@@ -225,14 +256,14 @@ export function parseOutline(markdown) {
 
     // Plain prose: the book description before the first chapter, the
     // chapter description afterwards.
-    const [prose, proseTags] = extractTags(clean(trimmed));
-    if (proseTags.length) attachTags(state, proseTags);
-    if (prose === '') return;
+    const [plain, plainTags] = proseLine(trimmed);
+    if (plainTags.length) attachTags(state, plainTags);
+    if (plain === '') return;
     if (!seenChapter) {
       if (description === '') descriptionLine = number;
-      description = join(description, prose, brk);
+      description = join(description, plain, brk);
     } else if (state.chapter !== null) {
-      state.chapter.description = join(state.chapter.description, prose, brk);
+      state.chapter.description = join(state.chapter.description, plain, brk);
       state.target = 'chapter';
     }
   });
@@ -246,48 +277,92 @@ export function parseOutline(markdown) {
     descriptionLine,
     tags: state.bookTags,
     chapters: chapters.filter((chapter) => chapter.title !== ''),
+    prose,
   };
+}
+
+/** [the outline without a fence and what was said around it, how many lines were in front of it] */
+function unfence(text) {
+  const lines = (part) => (part.match(/\n/g) ?? []).length;
+  const whole = /^\s*```[a-zA-Z]*\s*\n([\s\S]*)\n```\s*$/du.exec(text);
+  if (whole) return [whole[1], lines(text.slice(0, whole.indices[1][0]))];
+  const inside = /^([\s\S]*?)^```[a-zA-Z]* *\n([\s\S]*?)\n``` *$([\s\S]*)/dmu.exec(text);
+  if (inside && inside.index === 0 && !/^(?:#|\d+[.)]|[-*+])\s/mu.test(`${inside[1]}\n${inside[3]}`) && /^\d+[.)]\s/mu.test(inside[2])) {
+    return [inside[2], lines(text.slice(0, inside.indices[2][0]))];
+  }
+  return [text, 0];
+}
+
+/**
+ * The chapters somebody renamed, as Structure::renamed() has it: entries
+ * nothing is stored under, paired with the stored chapters nothing names, by
+ * the pages they have in common - more than half of the smaller of the two.
+ *
+ * @returns {Map<number, number>} entry => position in `unclaimed`
+ */
+function renamed(entries, unclaimed) {
+  const count = (pages) => pages.reduce((held, page) => held.set(titleKey(page.title), (held.get(titleKey(page.title)) ?? 0) + 1), new Map());
+  const held = unclaimed.map((row) => count(row.pages ?? []));
+  const pairs = [];
+  entries.forEach((entry, ci) => {
+    if (entry.row || !entry.pages.length) return;
+    const named = count(entry.pages);
+    held.forEach((has, at) => {
+      let same = 0;
+      named.forEach((n, key) => { same += Math.min(n, has.get(key) ?? 0); });
+      if (same > 0 && same * 2 > Math.min(entry.pages.length, (unclaimed[at].pages ?? []).length)) pairs.push([same, ci, at]);
+    });
+  });
+  pairs.sort((a, b) => b[0] - a[0] || a[1] - b[1] || a[2] - b[2]);
+  const taken = new Map();
+  for (const [, ci, at] of pairs) if (!taken.has(ci) && ![...taken.values()].includes(at)) taken.set(ci, at);
+  return taken;
 }
 
 /**
  * What applying the outline would do to the course, worked out the way the
- * server works it out: chapters matched by lower-cased title, first come
- * first served; a page kept in the chapter it is in, then whatever is left
- * matched by title wherever it is - which is how a renamed chapter keeps the
- * pages that came with it.
+ * server works it out - see Structure::match(): chapters matched by title,
+ * first come first served, and one with a new title by the pages it holds; a
+ * page kept in the chapter it is in, then whatever is left matched by title
+ * wherever it is.
  *
  * @param {ReturnType<typeof parseOutline>} parsed
  * @param {{ chapters: Array<{ id:number, title:string, pages: Array<{ id:number, title:string, chapter_id:number, has_content:boolean }> }> }} project
  */
 export function diffOutline(parsed, project) {
-  const lower = (text) => String(text ?? '').toLowerCase();
-
   const chapterQueue = new Map();
   for (const row of project?.chapters ?? []) {
-    const key = lower(row.title);
+    const key = titleKey(row.title);
     if (!chapterQueue.has(key)) chapterQueue.set(key, []);
     chapterQueue.get(key).push(row);
   }
   const pageQueue = new Map();
   for (const chapter of project?.chapters ?? []) {
     for (const row of chapter.pages ?? []) {
-      const key = lower(row.title);
+      const key = titleKey(row.title);
       if (!pageQueue.has(key)) pageQueue.set(key, []);
       pageQueue.get(key).push({ ...row, chapter_id: row.chapter_id ?? chapter.id });
     }
   }
 
   const chapters = parsed.chapters.map((chapter) => {
-    const queue = chapterQueue.get(lower(chapter.title)) ?? [];
+    const queue = chapterQueue.get(titleKey(chapter.title)) ?? [];
     const row = queue.length ? queue.shift() : null;
     return { ...chapter, row, status: row ? 'kept' : 'new', pages: chapter.pages.map((page) => ({ ...page, row: null, status: 'new' })) };
   });
+  const unclaimed = [...chapterQueue.values()].flat();
+  const pairs = renamed(chapters, unclaimed);
+  pairs.forEach((at, ci) => {
+    chapters[ci].row = unclaimed[at];
+    chapters[ci].status = 'renamed';
+  });
+  const removedChapters = unclaimed.filter((row, at) => ![...pairs.values()].includes(at));
 
   // Pass one: a page that is still in the chapter it was in keeps its row.
   for (const chapter of chapters) {
     const chapterId = chapter.row ? chapter.row.id : 0;
     for (const page of chapter.pages) {
-      const queue = pageQueue.get(lower(page.title)) ?? [];
+      const queue = pageQueue.get(titleKey(page.title)) ?? [];
       const at = queue.findIndex((row) => row.chapter_id === chapterId);
       if (at >= 0) {
         page.row = queue.splice(at, 1)[0];
@@ -298,7 +373,7 @@ export function diffOutline(parsed, project) {
   // Pass two: what is left goes to the entries that found nothing.
   for (const chapter of chapters) {
     for (const page of chapter.pages) {
-      const queue = pageQueue.get(lower(page.title)) ?? [];
+      const queue = pageQueue.get(titleKey(page.title)) ?? [];
       if (page.row === null && queue.length) {
         page.row = queue.shift();
         page.status = 'moved';
@@ -306,15 +381,13 @@ export function diffOutline(parsed, project) {
     }
   }
 
-  const leftover = (queues) => [...queues.values()].flat();
-  const removedPages = leftover(pageQueue);
-  const removedChapters = leftover(chapterQueue);
+  const removedPages = [...pageQueue.values()].flat();
 
   return {
     chapters,
     removedChapters,
     removedPages,
-    atRisk: removedPages.filter((row) => row.has_content),
+    atRisk: removedPages.filter((row) => row.has_content || row.status === 'queued' || row.status === 'generating'),
     counts: {
       chapters: chapters.length,
       pages: chapters.reduce((n, chapter) => n + chapter.pages.length, 0),

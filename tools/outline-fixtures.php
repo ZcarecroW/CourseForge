@@ -45,6 +45,87 @@ function outlineFixtures(): array
         'concepts bulleted under a page are its scope, not pages' => "# Book\n\n1. Chapter\n   1. Page one\n      - first concept\n      - second concept {{Tag}}\n   2. Page two\n",
         'prose at the page indentation is still chapter description' => "# Book\n\n1. Chapter\n   1. Page one\n   A sentence written after the pages belongs to the chapter.\n   2. Page two\n      Its scope.\n",
         'a scope that starts like a list item survives escaping' => "# Book\n\n1. Chapter\n   1. Page\n      \\2. Steps of the build; the cache\n",
+        'a title in another script keeps its last letter in front of a tag' => "# Курс {{Сеть}}\n\n1. Первый сервер – {{node}}\n   1. התקנה {{x}}\n   2. प्रॉपर्टी: {{x}}\n   3. 第一 {{x}}\n   4. みなさん {{x}}\n   5. Все {{x}}\n",
+        'a question without spaces between its words is a title' => "# 课程\n\n1. 基础\n   1. 如何在 Vue 中使用响应式数据和计算属性?\n   2. Vue में रिएक्टिव डेटा का उपयोग कैसे करें?\n   3. ทำไมต้องใช้ตัวแปรในการเขียนโปรแกรม?\n",
+        'an answer that talks around its fence' => "Here is the outline you asked for:\n\n```markdown\n# Fenced\n\nDescription.\n\n1. Chapter\n   Its goal.\n   1. Page\n```\n\nLet me know if you want changes.\n",
+        'a description that shows code is not a fence around the outline' => "# Book\n\nYou start with this:\n\n```\n1. npm install\n```\n\n1. Chapter\n   1. Page\n",
+        'bold with its marker behind it' => "# **The Book** {{Vue}}\n\n1. **Reactivity** {{Core}}\n   1. **What is the difference between computed and watch and when do you use which one?** {{Vue}}\n   2. **Bold** and **brave**\n   3. ***Both***\n",
+        'names that look like markup' => "# Python\n\n1. Classes\n   1. __init__\n   2. #define and #include\n   3. ## __Getting started__\n   4. *args and **kwargs\n",
+        'a byte order mark' => "\u{FEFF}# Book\n\n1. Chapter\n   1. Page\n",
+        'template syntax in a scope or a description is text' => "# Book\n\nHow to write {{ name }}\n\n1. Chapter\n   Ends with {{ msg }}\n   1. Interpolation\n      Text with {{ msg }}\n   2. Escaped\n      Binding \\{{value}}\n",
+        'tags that carry signs of their own' => "# Book\n\n1. Chapter {{C#, F#, JavaScript (ES6), (Basics), #hash}}\n   1. Page {{前端，框架、组件}}\n",
+        'a title that ends in a dash keeps it' => "# Book\n\n1. Chapter\n   1. Blood type A-\n      {{Medicine}}\n      What it can receive.\n   2. Intro:\n",
+    ];
+}
+
+/**
+ * Courses and the outlines applied to them, for the other half both sides have
+ * to agree on: which stored chapter and page each entry is.
+ *
+ * @return array<string,array{stored:array<string,string[]>|array<int,array{0:string,1:string[]}>,outline:string}>
+ */
+function outlineMatches(): array
+{
+    $outline = static function (array $chapters): string {
+        $out = "# Book\n\n";
+        foreach (array_values($chapters) as $ci => [$title, $pages]) {
+            $out .= ($ci + 1) . ". {$title}\n";
+            foreach ($pages as $pi => $page) {
+                $out .= '   ' . ($pi + 1) . ". {$page}\n";
+            }
+        }
+        return $out;
+    };
+    $vue = [['Basics', ['Install', 'First app', 'Exercises']], ['Routing', ['Routes', 'Params', 'Exercises']], ['State', ['Pinia', 'Exercises']]];
+
+    return [
+        'nothing changed' => ['stored' => $vue, 'outline' => $outline($vue)],
+        'a chapter renamed keeps its row' => ['stored' => $vue, 'outline' => $outline([$vue[0], ['Navigation', $vue[1][1]], $vue[2]])],
+        'a chapter renamed and another put before it' => ['stored' => $vue, 'outline' => $outline([$vue[0], ['Forms', ['Inputs', 'Exercises']], ['Navigation', $vue[1][1]], $vue[2]])],
+        'a new chapter with one page of the same name takes no row' => ['stored' => $vue, 'outline' => $outline([$vue[0], ['Forms', ['Inputs', 'Validation', 'Exercises']], $vue[2]])],
+        'two chapters renamed at once' => ['stored' => $vue, 'outline' => $outline([['Start', $vue[0][1]], ['Navigation', $vue[1][1]], $vue[2]])],
+        'a page moved to another chapter' => ['stored' => $vue, 'outline' => $outline([['Basics', ['Install', 'Exercises']], ['Routing', ['Routes', 'Params', 'First app', 'Exercises']], $vue[2]])],
+        'the same title twice, in order' => ['stored' => [['Exercises', ['One']], ['Exercises', ['Two']]], 'outline' => $outline([['Exercises', ['One']], ['Exercises', ['Two', 'Three']]])],
+        'other quotes, dashes and capitals' => ['stored' => [['It’s here – now', ['The “first” step…', 'Don’t']]], 'outline' => $outline([["it's here - now", ['The "first" step...', "Don't"]]])],
+        'everything replaced' => ['stored' => $vue, 'outline' => $outline([['Cooking', ['Knives', 'Heat']]])],
+    ];
+}
+
+/**
+ * The stored rows of one of those courses, numbered in order.
+ *
+ * @param array<int,array{0:string,1:string[]}> $stored
+ * @return array{0:array<int,array{id:int,title:string}>,1:array<int,array{id:int,title:string,chapter_id:int}>}
+ */
+function outlineRows(array $stored): array
+{
+    $chapters = [];
+    $pages = [];
+    foreach ($stored as $ci => [$title, $titles]) {
+        $chapters[] = ['id' => $ci + 1, 'title' => $title];
+        foreach ($titles as $page) {
+            $pages[] = ['id' => 100 + count($pages), 'title' => $page, 'chapter_id' => $ci + 1];
+        }
+    }
+    return [$chapters, $pages];
+}
+
+/**
+ * What the PHP side makes of one of them, by id.
+ *
+ * @param array{stored:array<int,array{0:string,1:string[]}>,outline:string} $case
+ * @return array<string,mixed>
+ */
+function outlineMatched(array $case): array
+{
+    $id = static fn(?array $row): ?int => $row === null ? null : (int)$row['id'];
+    [$chapters, $pages] = outlineRows($case['stored']);
+    $match = \CourseForge\Domain\Structure::match(\CourseForge\Domain\Structure::parse($case['outline'])['chapters'], $chapters, $pages);
+    return [
+        'chapters' => array_map($id, $match['chapters']),
+        'pages' => array_map(static fn(array $rows): array => array_map($id, $rows), $match['pages']),
+        'removed_chapters' => array_map($id, $match['removed_chapters']),
+        'removed_pages' => array_map($id, $match['removed_pages']),
     ];
 }
 
@@ -58,4 +139,11 @@ if (PHP_SAPI === 'cli' && realpath($argv[0] ?? '') === realpath(__FILE__)) {
     $json = json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     file_put_contents(__DIR__ . '/outline-fixtures.json', $json . "\n");
     echo count($out) . " fixtures written to tools/outline-fixtures.json\n";
+
+    $matches = [];
+    foreach (outlineMatches() as $name => $case) {
+        $matches[] = ['name' => $name] + $case + ['expected' => outlineMatched($case)];
+    }
+    file_put_contents(__DIR__ . '/outline-matches.json', json_encode($matches, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
+    echo count($matches) . " matches written to tools/outline-matches.json\n";
 }

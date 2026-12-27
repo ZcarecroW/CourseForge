@@ -440,11 +440,17 @@ final class Server
         $tool = Tools::registry()[$name] ?? null;
         $cap = $tool !== null && $tool->maxResultChars > 0 ? min($tool->maxResultChars, 500000) : 120000;
         $text = (string)($result['text'] ?? '');
-        if (strlen($text) <= $cap) {
+        // Characters, as the client counts them. Counted in bytes, a Russian
+        // course was cut at half of what it was allowed and a Hindi one at a
+        // third.
+        $length = mb_strlen($text);
+        if ($length <= $cap) {
             return $result;
         }
-        $result['text'] = mb_strcut($text, 0, $cap)
-            . "\n\n[CourseForge: the result was " . number_format(strlen($text))
+        // Said in front as well: a client with a limit of its own cuts the end.
+        $result['text'] = '[CourseForge: this result was ' . number_format($length) . ' characters and is cut at '
+            . number_format($cap) . ', so what follows is incomplete.]' . "\n\n" . mb_substr($text, 0, $cap)
+            . "\n\n[CourseForge: the result was " . number_format($length)
             . ' characters and was cut at ' . number_format($cap) . '. Ask for less at a time - a page rather '
             . 'than the course, a chapter rather than everything.]';
         // The structured copy would carry the whole thing regardless; the

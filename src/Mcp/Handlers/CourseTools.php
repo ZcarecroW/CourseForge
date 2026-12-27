@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CourseForge\Mcp\Handlers;
 
 use CourseForge\Domain\Details;
+use CourseForge\Domain\Pages;
 use CourseForge\Domain\Profiles;
 use CourseForge\Domain\Projects;
 use CourseForge\Domain\Research;
@@ -13,10 +14,12 @@ use CourseForge\Mcp\Resolve;
 use CourseForge\Mcp\Schema;
 use CourseForge\Mcp\Scopes;
 use CourseForge\Mcp\Tool;
+use CourseForge\Mcp\Tools;
 use CourseForge\Publish\Targets;
 use CourseForge\Security\Access;
 use CourseForge\Security\Actor;
 use CourseForge\Support\Audit;
+use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 
 /**
@@ -32,10 +35,10 @@ final class CourseTools
     /**
      * How much page Markdown one `get_course` answer will carry.
      *
-     * Kept below the 400,000 characters the tool asks a client to budget for
-     * it, with room left over for the outline itself, which is never truncated
-     * - a caller has to be able to see every page that exists in order to ask
-     * for the ones this answer did not bring.
+     * At the most. The outline itself comes first and is never truncated - a
+     * caller has to be able to see every page that exists in order to ask for
+     * the ones this answer did not bring - and where it is long, the text gets
+     * what is left of ANSWER_CHARS.
      *
      * A course is not bounded by anything: five hundred pages of eight
      * kilobytes is an ordinary finished one and is already twenty times what a
@@ -44,6 +47,9 @@ final class CourseTools
      * PHP ran out of memory building a string nobody could read.
      */
     private const CONTENT_BUDGET = 300000;
+
+    /** The whole answer, outline and text together: what a client keeps of one tool result at the most. */
+    private const ANSWER_CHARS = 480000;
 
     /** @return array<int,Tool> */
     public static function tools(): array
@@ -96,7 +102,7 @@ final class CourseTools
                 // tool result, and the answer is built to fit inside it. Whole
                 // pages are dropped rather than the last one being cut in half,
                 // and `content` says which and where to carry on from.
-                maxResultChars: 400000,
+                maxResultChars: 500000,
             ),
 
             new Tool(
@@ -159,8 +165,8 @@ final class CourseTools
                         "The id of the BookStack instance in the course's profile to publish into. "
                         . 'list_profiles shows which a profile has. A course may publish into several at once: this '
                         . 'replaces the first of them - naming a different instance means the course stops '
-                        . 'publishing to the one it names now - and leaves any others it has behind that first one '
-                        . 'alone. set_publish_targets writes the whole list, which is what to use to add a second '
+                        . 'publishing to the one it names now, which is kept, switched off, if it has a book there - and '
+                        . 'leaves any others it has behind that first one alone. set_publish_targets writes the whole list, which is what to use to add a second '
                         . 'destination rather than change the one there is.'
                     ),
                     'shelf_id' => Schema::int(
@@ -275,66 +281,20 @@ final class CourseTools
         $withContent = $args->bool('include_content');
         $from = $args->optionalId('content_from_page_id');
 
-        // False until the window opens, so a `content_from_page_id` naming a
-        // page this course does not have shows up in the answer as "nothing
-        // matched" rather than quietly reading as "start at the beginning".
-        $started = $withContent && $from === null;
-        $used = 0;
-        $included = 0;
-        $before = 0;
-        $after = 0;
-        $nextPageId = null;
-
         $chapters = [];
         foreach ($tree['chapters'] as $chapter) {
-            $pages = [];
-            foreach ($chapter['pages'] as $page) {
-                $row = [
+            $chapters[] = [
+                'chapter_id' => $chapter['id'],
+                'title' => $chapter['title'],
+                'description' => $chapter['description'],
+                'pages' => array_map(static fn(array $page): array => [
                     'page_id' => $page['id'],
                     'title' => $page['title'],
                     'status' => $page['status'],
                     'written' => $page['has_content'],
                     'words' => $page['word_count'],
                     'published' => $page['pushed'],
-                ];
-
-                if ($withContent && (int)$page['id'] === $from) {
-                    $started = true;
-                }
-
-                if ($withContent && $page['has_content']) {
-                    if (!$started) {
-                        $row['content_omitted'] = 'before the window';
-                        $before++;
-                    } else {
-                        // Read only once the window is open: the whole point of
-                        // the window is that the pages outside it are never
-                        // fetched, let alone serialised.
-                        $text = (string)(Resolve::page($project, (int)$page['id'])['content'] ?? '');
-
-                        // The first page of a window always goes in, however
-                        // long it is. An answer that carried no text at all and
-                        // named itself as the place to resume would leave a
-                        // caller looping over the same page for ever.
-                        if ($used === 0 || $used + strlen($text) <= self::CONTENT_BUDGET) {
-                            $row['content'] = $text;
-                            $used += strlen($text);
-                            $included++;
-                        } else {
-                            $row['content_omitted'] = 'no room left in this answer';
-                            $after++;
-                            $nextPageId ??= (int)$page['id'];
-                        }
-                    }
-                }
-
-                $pages[] = $row;
-            }
-            $chapters[] = [
-                'chapter_id' => $chapter['id'],
-                'title' => $chapter['title'],
-                'description' => $chapter['description'],
-                'pages' => $pages,
+                ], $chapter['pages']),
             ];
         }
 
@@ -348,13 +308,66 @@ final class CourseTools
             'book_description' => $tree['book_desc'],
             'stats' => $tree['stats'],
             'details' => Details::resolve(...Projects::chain($project)),
-            'chapters' => $chapters,
         ];
-
-        if ($withContent) {
-            $result['content'] = self::contentWindow($started, $from, $used, $included, $before, $after, $nextPageId);
+        if (!$withContent) {
+            return $result + ['chapters' => $chapters];
         }
-        return $result;
+
+        // The outline goes out whole, so the text gets what it leaves: with
+        // long chapter descriptions that is a good deal less than on a course
+        // without them. Measured as it is sent - every line break in a page is
+        // two characters there.
+        $length = static fn(mixed $data): int => mb_strlen(Tools::json(['x' => $data]));
+        $budget = max(0, min(self::CONTENT_BUDGET, self::ANSWER_CHARS - $length($result + ['chapters' => $chapters]) - 5000));
+
+        // False until the window opens, so a `content_from_page_id` naming a
+        // page this course does not have shows up in the answer as "nothing
+        // matched" rather than quietly reading as "start at the beginning".
+        $started = $from === null;
+        $used = 0;
+        $included = 0;
+        $before = 0;
+        $after = 0;
+        $nextPageId = null;
+
+        foreach ($chapters as $c => $chapter) {
+            foreach ($chapter['pages'] as $p => $row) {
+                $pageId = (int)$row['page_id'];
+                $started = $started || $pageId === $from;
+                if (!$row['written']) {
+                    continue;
+                }
+                if (!$started) {
+                    $chapters[$c]['pages'][$p]['content_omitted'] = 'before the window';
+                    $before++;
+                    continue;
+                }
+                // Read only once the window is open: the whole point of the
+                // window is that the pages outside it are never fetched, let
+                // alone serialised.
+                $text = $nextPageId === null ? (string)(Pages::contents((int)$project['id'], [$pageId])[$pageId] ?? '') : '';
+                $size = $nextPageId === null ? $length($text) : 0;
+
+                // The first page of a window always goes in, however long it
+                // is. An answer that carried no text at all and named itself as
+                // the place to resume would leave a caller looping over the
+                // same page for ever.
+                if ($nextPageId === null && ($used === 0 || $used + $size <= $budget)) {
+                    $chapters[$c]['pages'][$p]['content'] = $text;
+                    $used += $size;
+                    $included++;
+                } else {
+                    $chapters[$c]['pages'][$p]['content_omitted'] = 'no room left in this answer';
+                    $after++;
+                    $nextPageId ??= $pageId;
+                }
+            }
+        }
+
+        // In front of the text: whoever cuts this answer short cuts its end.
+        return $result
+            + ['content' => self::contentWindow($started, $from, $used, $included, $before, $after, $nextPageId, $budget)]
+            + ['chapters' => $chapters];
     }
 
     /**
@@ -374,6 +387,7 @@ final class CourseTools
         int $before,
         int $after,
         ?int $nextPageId,
+        int $budget,
     ): array {
         if (!$started) {
             return [
@@ -389,7 +403,7 @@ final class CourseTools
             'complete' => $after === 0,
             'pages_included' => $included,
             'characters' => $characters,
-            'limit' => self::CONTENT_BUDGET,
+            'limit' => $budget,
             'pages_before_window' => $before,
             'pages_after_window' => $after,
             'next_page_id' => $nextPageId,
@@ -400,7 +414,7 @@ final class CourseTools
                 . $after . ' more have text that did not fit. Every page is still listed in the outline above, '
                 . 'marked content_omitted. Call get_course again with content_from_page_id ' . (int)$nextPageId
                 . ' to carry on, or get_page for one page on its own.';
-        } elseif ($characters > self::CONTENT_BUDGET) {
+        } elseif ($characters > $budget) {
             // Only the first page of a window can push the count past the
             // limit, and it is let through on purpose - see getCourse(). Saying
             // so beats leaving a caller to wonder which of the two numbers is
@@ -565,43 +579,47 @@ final class CourseTools
             throw HttpException::unprocessable('Nothing to change. Give at least one field.');
         }
 
+        // Everything that can be refused is refused before anything is written.
         $projectId = (int)$project['id'];
-        $updated = $fields === [] ? $project : Projects::updateWithProfile($owner, $projectId, $fields);
-
-        if ($destination !== []) {
-            $current = Targets::primary($projectId);
-
+        $current = $destination === [] ? null : Targets::primary($projectId);
+        $instance = (string)($current['instance_id'] ?? '');
+        if ($args->has('bookstack_instance')) {
+            $profileId = $fields['profile_id'] ?? $project['profile_id'];
+            $instance = self::namedInstance($args->str('bookstack_instance'), $owner, $profileId === null ? null : (int)$profileId, $projectId);
+        } elseif ($destination !== [] && $current === null) {
             // A shelf belongs to a destination. Asked for one on a course that
             // has none, and without naming an instance to make one, there is
-            // nothing to put it on - and the answer would otherwise report the
-            // shelf as changed while nothing had been written anywhere.
-            if (!$args->has('bookstack_instance') && $current === null) {
-                throw HttpException::unprocessable(
-                    'Course "' . (string)$project['name'] . '" has no BookStack instance yet, so there is nothing for '
-                    . 'a shelf to belong to. Pass bookstack_instance in the same call, or use set_publish_targets.'
-                );
-            }
-
-            $shelf = [];
-            if ($args->has('shelf_id')) {
-                $shelf['shelf_id'] = $args->intOrNull('shelf_id');
-            }
-            if ($args->has('shelf_name')) {
-                $shelf['shelf_name'] = $args->str('shelf_name');
-            }
-
-            Targets::setPrimary(
-                $owner,
-                $projectId,
-                $args->has('bookstack_instance')
-                    ? $args->str('bookstack_instance')
-                    : (string)($current['instance_id'] ?? ''),
-                $shelf,
-                $args->has('bookstack_instance'),
+            // nothing to put it on.
+            throw HttpException::unprocessable(
+                'Course "' . (string)$project['name'] . '" has no BookStack instance yet, so there is nothing for '
+                . 'a shelf to belong to. Pass bookstack_instance in the same call, or use set_publish_targets.'
             );
-            $updated = Projects::require($owner, $projectId);
+        }
+        $shelf = [];
+        if ($args->has('shelf_id')) {
+            $shelf['shelf_id'] = $args->intOrNull('shelf_id');
+        }
+        if ($args->has('shelf_name')) {
+            $shelf['shelf_name'] = $args->str('shelf_name');
         }
 
+        $updated = Db::transaction(static function () use ($owner, $projectId, $fields, $destination, $instance, $shelf, $args): array {
+            if ($fields !== []) {
+                Projects::updateWithProfile($owner, $projectId, $fields);
+            }
+            if ($destination !== []) {
+                Targets::setPrimary($owner, $projectId, $instance, $shelf, $args->has('bookstack_instance'));
+            }
+            // The outline opens with both. Left as it was, the next time it is
+            // applied - by anybody, for any reason - it puts the old ones back.
+            $updated = Projects::require($owner, $projectId);
+            if (array_intersect(['book_title', 'book_desc'], array_keys($fields)) !== [] && trim((string)$updated['structure_md']) !== '') {
+                Projects::resyncStructure($owner, $projectId);
+            }
+            return $updated;
+        });
+
+        $paused = $current !== null && $instance !== '' && $instance !== (string)$current['instance_id'] && $current['book_id'] !== null;
         return [
             'course_id' => (int)$updated['id'],
             'name' => (string)$updated['name'],
@@ -609,7 +627,37 @@ final class CourseTools
             'book_title' => (string)$updated['book_title'],
             'profile_id' => $updated['profile_id'] === null ? null : (int)$updated['profile_id'],
             'changed' => [...array_keys($fields), ...$destination],
-        ];
+        ] + ($paused ? ['note' => 'The course has a book on "' . $current['instance_id'] . '". That destination is kept, switched off, so '
+            . 'that the book is found again if you go back to it. set_publish_targets writes the whole list.'] : []);
+    }
+
+    /**
+     * The BookStack instance somebody named, by its id or by its name.
+     *
+     * One that does not exist is refused. Taken as it was, a mistyped id
+     * replaced the destination the course had.
+     */
+    private static function namedInstance(string $given, string $owner, ?int $profileId, int $projectId): string
+    {
+        if ($given === '') {
+            return ''; // publish nowhere for now; see Targets::setPrimary()
+        }
+        $known = Targets::instancesOf($owner, $profileId);
+        foreach (Targets::all($projectId) as $target) {
+            $known[(string)$target['instance_id']] ??= ['name' => '', 'base_url' => ''];
+        }
+        if (isset($known[$given])) {
+            return $given;
+        }
+        $byName = array_keys(array_filter($known, static fn(array $one): bool => mb_strtolower($one['name']) === mb_strtolower($given)));
+        if (count($byName) === 1) {
+            return (string)$byName[0];
+        }
+        $list = array_map(static fn(int|string $id): string => '"' . $id . '"' . ($known[$id]['name'] !== '' ? ' (' . $known[$id]['name'] . ')' : ''), array_keys($known));
+        throw HttpException::unprocessable(
+            'The course\'s profile has no BookStack instance "' . $given . '". Nothing was changed. '
+            . ($list === [] ? 'It has none at all: add one with add_bookstack_instance.' : 'It has ' . implode(', ', $list) . '.')
+        );
     }
 
     /** @return array<string,mixed> */

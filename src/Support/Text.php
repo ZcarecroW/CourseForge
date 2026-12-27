@@ -74,6 +74,30 @@ final class Text
         return trim((string)preg_replace('/\s+/u', ' ', $value));
     }
 
+    /**
+     * Two titles are the same title when these are equal.
+     *
+     * Capitals do not count, and neither do the things a typesetter, an editor
+     * or a Mac changes without anybody meaning anything by it: curly quotes for
+     * straight ones, a dash of another length, a space that does not break, an
+     * é made of two characters. Pages are found again by their titles, and an
+     * outline that came back with other apostrophes replaced every page that
+     * has one. assets/js/core/outline.js has the same rule.
+     */
+    public static function titleKey(string $title): string
+    {
+        if (class_exists(\Normalizer::class)) {
+            $title = \Normalizer::normalize($title, \Normalizer::FORM_C) ?: $title;
+        }
+        $title = preg_replace(
+            ['/[\x{2018}\x{2019}\x{201B}\x{02BC}\x{00B4}`]/u', '/[\x{201C}\x{201D}\x{201E}\x{201F}\x{00AB}\x{00BB}]/u',
+                '/[\x{2010}-\x{2015}\x{2212}]/u', '/\x{2026}/u', '/[\x{200B}\x{00AD}\x{FEFF}]/u', '/\s+/u'],
+            ["'", '"', '-', '...', '', ' '],
+            $title
+        ) ?? $title;
+        return mb_strtolower(trim($title));
+    }
+
     /** 0.0 – 1.0 similarity, used as the last resort when matching link targets. */
     public static function similarity(string $a, string $b): float
     {
@@ -185,17 +209,28 @@ final class Text
     public static function splitList(string $list): array
     {
         $out = [];
-        foreach (preg_split('/[,;\n]+/u', $list) ?: [] as $part) {
-            $name = self::tidy((string)$part);
-            // The hash only in front, where it is a hashtag. Behind a letter it
-            // is part of a name: C#, F#.
-            $name = ltrim(trim($name, " \t\"'`*_[]()"), "# \t\"'`*_[(");
-            if ($name === '') {
-                continue;
+        // The commas and semicolons of Chinese, Japanese and Arabic as well.
+        foreach (preg_split('/[,;\n\x{FF0C}\x{3001}\x{FF1B}\x{060C}]+/u', $list) ?: [] as $part) {
+            $name = self::tagName((string)$part);
+            if ($name !== '') {
+                $out = self::mergeUnique($out, [$name]);
             }
-            $out = self::mergeUnique($out, [$name]);
         }
         return $out;
+    }
+
+    /**
+     * A name without what was put around it: quotes, emphasis, a pair of
+     * brackets. A pair, and only around the whole of it - "JavaScript (ES6)"
+     * has brackets of its own.
+     */
+    private static function tagName(string $part): string
+    {
+        $name = trim(self::tidy($part), " \t\"'`*_");
+        $name = preg_replace(['/^\[(.*)\]$/u', '/^\((.*)\)$/u'], '$1', $name) ?? $name;
+        // The hash only in front, where it is a hashtag. Behind a letter it is
+        // part of a name: C#, F#.
+        return trim(ltrim($name, "# \t\"'`*_"));
     }
 
     /**

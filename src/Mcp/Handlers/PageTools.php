@@ -74,7 +74,7 @@ final class PageTools
                 handler: static fn(Actor $actor, array $args): array => self::pageBrief($actor, Args::of($args)),
                 readOnly: true,
                 idempotent: true,
-                maxResultChars: 150000,
+                maxResultChars: 500000,
             ),
 
             new Tool(
@@ -106,11 +106,13 @@ final class PageTools
                         'Which pages to return.',
                         ['all', 'written', 'unwritten', 'failed', 'unpublished']
                     ),
+                    'chapter_id' => Schema::int('Only the pages of this chapter. Omit for the whole course.'),
                 ],
                 required: ['course_id'],
                 handler: static fn(Actor $actor, array $args): array => self::listPages($actor, Args::of($args)),
                 readOnly: true,
                 idempotent: true,
+                maxResultChars: 500000,
             ),
 
             new Tool(
@@ -364,7 +366,8 @@ final class PageTools
             'words' => $stored['word_count'],
             'remaining_unwritten' => $remaining,
             'next_step' => $remaining > 0
-                ? 'Call get_page_brief again for the next one.'
+                ? 'Go on with the next page of the chapter brief you are writing from. When the chapter is done, '
+                    . 'get_chapter_brief hands you the next one. Without a chapter brief: get_page_brief, for one page at a time.'
                 : 'The course is fully written. publish_course pushes it to BookStack.',
         ];
     }
@@ -374,6 +377,7 @@ final class PageTools
     {
         ['project' => $project] = Resolve::course($actor, $args->id());
         $only = $args->enum('only', ['all', 'written', 'unwritten', 'failed', 'unpublished'], 'all');
+        $chapterId = $args->has('chapter_id') ? (int)Resolve::chapter($project, $args->id('chapter_id'))['id'] : null;
 
         $chapters = [];
         foreach (Chapters::ordered((int)$project['id']) as $chapter) {
@@ -393,7 +397,7 @@ final class PageTools
                 'unpublished' => $written && !$published,
                 default => true,
             };
-            if (!$keep) {
+            if (!$keep || ($chapterId !== null && (int)$page['chapter_id'] !== $chapterId)) {
                 continue;
             }
 

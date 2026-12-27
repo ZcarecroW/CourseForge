@@ -84,10 +84,13 @@ final class StructureTools
 
            Second paragraph of the chapter description, indented the same way.
            1. Page Title
+              The scope of this page: what it and no other page teaches; on one line
            2. Another Page Title
+              Its scope
         2. Next Chapter Title
            Chapter description again, same length, same indentation
            1. First page of the second chapter
+              Its scope
         MD;
 
     /** @return array<int,Tool> */
@@ -115,6 +118,7 @@ final class StructureTools
                 handler: static fn(Actor $actor, array $args): array => self::structureBrief($actor, Args::of($args)),
                 readOnly: true,
                 idempotent: true,
+                maxResultChars: 500000,
             ),
 
             new Tool(
@@ -143,6 +147,7 @@ final class StructureTools
                 handler: static fn(Actor $actor, array $args): array => self::applyStructure($actor, Args::of($args)),
                 destructive: true,
                 idempotent: true,
+                maxResultChars: 500000,
             ),
 
             new Tool(
@@ -172,6 +177,7 @@ final class StructureTools
                 handler: static fn(Actor $actor, array $args): array => self::generateStructure($actor, Args::of($args)),
                 destructive: true,
                 spends: true,
+                maxResultChars: 500000,
             ),
 
             new Tool(
@@ -209,6 +215,7 @@ final class StructureTools
                 ],
                 required: ['course_id'],
                 handler: static fn(Actor $actor, array $args): array => self::getStructure($actor, Args::of($args)),
+                maxResultChars: 500000,
                 readOnly: true,
                 idempotent: true,
             ),
@@ -261,6 +268,7 @@ final class StructureTools
         $research = Research::isWanted($details['features']);
         $searches = Research::searchBudget($details['params']);
         $stored = Research::of($project);
+        $current = trim((string)$project['structure_md']);
         $courseId = (int)$project['id'];
 
         return [
@@ -269,19 +277,21 @@ final class StructureTools
             'mode' => $brief['mode'],
             'topic' => (string)$project['topic'],
             'language' => (string)$brief['vars']['language'],
-            'current_structure' => trim((string)$project['structure_md']),
             'requested_changes' => $feedback,
-            'system_instructions' => $brief['system'],
-            'design_brief' => $brief['user'],
+            'next_step' => self::nextStep($courseId, $research, $stored !== '', $project),
             'required_format' => self::FORMAT,
             'format_rules' => self::formatRules($autoTags),
             'auto_tagging' => $autoTags,
             'web_research' => $research,
             'max_searches' => $research ? $searches : 0,
-            'stored_research' => $stored,
             'research_freshness' => Research::freshness($project),
             'research_brief' => $research && $stored === '' ? Research::assignment($project, $searches) : '',
-            'next_step' => self::nextStep($courseId, $research, $stored !== '', $project),
+            // The findings and the outline are long, and both are in the brief
+            // already where it uses them. They used to be here as well.
+            'stored_research' => $stored !== '' && str_contains($brief['system'], $stored) ? '(in system_instructions)' : $stored,
+            'current_structure' => $current !== '' && str_contains($brief['user'], $current) ? '(in design_brief)' : $current,
+            'system_instructions' => $brief['system'],
+            'design_brief' => $brief['user'],
         ];
     }
 
@@ -313,7 +323,7 @@ final class StructureTools
         }
 
         return 'This course asks for web research and already has findings, ' . Research::freshness($project)
-            . '. They are in stored_research above: design the outline against them. If the subject has moved '
+            . '. They are part of the instructions below: design the outline against them. If the subject has moved '
             . 'since then, research again and call store_research before designing. Then ' . lcfirst($design);
     }
 
@@ -380,8 +390,8 @@ final class StructureTools
         }
 
         $before = self::snapshot($project);
-        $left = Projects::applyStructure($project, $markdown, $confirmed)['left_in_wiki'];
-        $diff = self::diff($before, self::snapshot($project)) + ['left_in_wiki' => $left];
+        $result = Projects::applyStructure($project, $markdown, $confirmed);
+        $diff = self::diff($before, self::snapshot($project)) + $result;
 
         Audit::record(
             $actor->username,
@@ -444,24 +454,23 @@ final class StructureTools
         // back what it designed rather than throwing it away. Applying that
         // Markdown with apply_structure costs nothing, which means the decision
         // can be looked at without the answer having to be bought twice.
-        $atRisk = Projects::pagesLosingContent($project, $markdown);
-        if ($atRisk !== [] && !$args->bool('confirm_removals')) {
+        $before = self::snapshot($project);
+        $taken = Projects::applyGenerated($project, $markdown, $args->bool('confirm_removals'));
+        if (!$taken['applied']) {
             return [
                 'applied' => false,
                 'tool' => 'generate_structure',
                 'course_id' => (int)$project['id'],
                 'owner' => $owner,
+                'reason' => $taken['at_risk'] !== [] ? self::removalRefusal($taken['at_risk']) : $taken['reason'],
+                'would_remove_written_pages' => $taken['at_risk'],
+                'next_step' => 'Read the outline below. It is kept nowhere else: to use it, call apply_structure with it'
+                    . ($taken['at_risk'] !== [] ? ' and confirm_removals true' : '')
+                    . ', or revise it first - apply_structure costs nothing either way.',
                 'structure' => trim($markdown),
-                'would_remove_written_pages' => $atRisk,
-                'reason' => self::removalRefusal($atRisk),
-                'next_step' => 'Nothing has been changed. Read the outline above, then call apply_structure with it '
-                    . 'and confirm_removals true, or revise it first - apply_structure costs nothing either way.',
             ];
         }
-
-        $before = self::snapshot($project);
-        $left = Projects::applyStructure($project, $markdown, $args->bool('confirm_removals'))['left_in_wiki'];
-        $diff = self::diff($before, self::snapshot($project)) + ['left_in_wiki' => $left];
+        $diff = self::diff($before, self::snapshot($project)) + $taken['result'];
 
         Audit::record(
             $actor->username,
@@ -501,11 +510,7 @@ final class StructureTools
         foreach ($parsed['chapters'] as $chapter) {
             $titles = array_map(static fn(array $p): string => $p['title'], $chapter['pages']);
             $pageCount += count($titles);
-            $chapters[] = [
-                'title' => $chapter['title'],
-                'description' => $chapter['description'],
-                'pages' => $titles,
-            ];
+            $chapters[] = ['title' => $chapter['title'], 'pages' => $titles];
         }
 
         // The stored Markdown and the stored rows are kept in step by
@@ -569,10 +574,8 @@ final class StructureTools
             'course_id' => $courseId,
             'name' => (string)$project['name'],
             'has_outline' => true,
-            'structure' => $markdown,
             'summary' => [
                 'book_title' => $parsed['title'],
-                'book_description' => $parsed['description'],
                 'chapter_count' => count($chapters),
                 'page_count' => $pageCount,
                 'tags' => $parsed['tags'],
@@ -591,7 +594,9 @@ final class StructureTools
                     . ' Read the course itself with get_course before revising - applying an outline matches pages by '
                     . 'title, so a title that differs is a page that would be replaced rather than kept.',
             'next' => 'Call get_structure_brief with feedback to revise this outline, or apply_structure to replace '
-                . 'it outright. Titles you want to keep must be reproduced exactly.',
+                . 'it outright. Titles you want to keep must be reproduced exactly, and so must the scope lines under them.',
+            // Last, because it is the long one.
+            'structure' => $markdown,
         ];
     }
 
@@ -608,9 +613,10 @@ final class StructureTools
         $seenChapters = [];
         $seenPages = [];
         $emptyChapters = [];
+        $unscoped = 0;
 
         foreach ($parsed['chapters'] as $index => $chapter) {
-            $key = mb_strtolower($chapter['title']);
+            $key = Text::titleKey($chapter['title']);
             if (isset($seenChapters[$key])) {
                 $problems[] = 'Two chapters are called "' . $chapter['title'] . '". They stay two chapters - the '
                     . 'first one in the outline is matched to the first stored one of that name and the second to '
@@ -624,7 +630,7 @@ final class StructureTools
 
             $pages = [];
             foreach ($chapter['pages'] as $page) {
-                $pageKey = mb_strtolower($page['title']);
+                $pageKey = Text::titleKey($page['title']);
                 if (isset($seenPages[$pageKey])) {
                     $problems[] = 'Two pages are called "' . $page['title'] . '". Both are kept, and each is matched '
                         . 'to the stored page of that name in the same position - but which of them holds which text '
@@ -632,7 +638,8 @@ final class StructureTools
                         . 'safer, and they are what the cross-reference markers need in order to resolve.';
                 }
                 $seenPages[$pageKey] = true;
-                $pages[] = ['title' => $page['title'], 'tags' => $page['tags']];
+                $pages[] = ['title' => $page['title'], 'scope' => $page['scope'], 'tags' => $page['tags']];
+                $unscoped += $page['scope'] === '' ? 1 : 0;
                 $tags = Text::mergeUnique($tags, $page['tags']);
                 $pageCount++;
             }
@@ -659,6 +666,15 @@ final class StructureTools
         if ($emptyChapters !== []) {
             $problems[] = 'These chapters have no pages: ' . implode(', ', $emptyChapters) . '. They would be created '
                 . 'empty and would publish as an empty chapter.';
+        }
+        if ($parsed['prose'] !== []) {
+            $problems[] = 'These numbered lines were read as description and not as a page, because each is as long as a '
+                . 'sentence and ends like one: "' . implode('", "', array_map(static fn(string $line): string => mb_substr($line, 0, 120), array_slice($parsed['prose'], 0, 10)))
+                . '". If one of them is a title, wrap it in bold: "   1. **The title?**".';
+        }
+        if ($unscoped > 0) {
+            $problems[] = $unscoped . ' of ' . $pageCount . ' pages have no scope: the line under a page title, indented six '
+                . 'spaces, that says what this page alone teaches. A page that has one now loses it when this is applied.';
         }
         if ($parsed['title'] === '') {
             $problems[] = 'No "# " title line was read, so this outline says nothing about what the book is called '
@@ -804,8 +820,12 @@ final class StructureTools
             'Descriptions at that length are the course prospectus, not a restatement of the titles under them: what '
                 . 'the reader will be able to do, which ideas arrive in which order, what is assumed, what is '
                 . 'commonly got wrong, and how it joins to the chapters either side.',
-            'Pages are a nested ordered list indented three spaces, written as "   1. Page Title".',
-            'A page entry holds the title and nothing else - no description, no colon, no dash, no prose.',
+            'Pages are a nested ordered list indented three spaces, written as "   1. Page Title". The line holds the '
+                . 'title and nothing else - no description, no colon, no dash.',
+            'Below every page line, indented six spaces, comes its scope: one line of at most 25 words naming what this '
+                . 'page and no other page teaches, separated by semicolons. Every page is written knowing the scopes of '
+                . 'all the others, which is what keeps them from teaching the same thing twice. A page that comes '
+                . 'without a scope line loses the one it had, so reproduce the scopes of the pages you keep.',
             'Titles are unique across the whole course. Chapters and pages are matched by title, so a duplicate '
                 . 'cannot be matched to the text it already has.',
             'Return the complete outline every time. Anything left out is deleted, written text included.',
@@ -863,7 +883,7 @@ final class StructureTools
      * precisely the case a client needs told about.
      *
      * @param array<string,mixed> $project
-     * @return array{chapters:array<int,string>,pages:array<int,array{title:string,written:bool}>}
+     * @return array{chapters:array<int,string>,pages:array<int,array{title:string,written:bool,scope:bool}>}
      */
     private static function snapshot(array $project): array
     {
@@ -877,6 +897,7 @@ final class StructureTools
             $pages[(int)$row['id']] = [
                 'title' => (string)$row['title'],
                 'written' => trim((string)$row['content']) !== '',
+                'scope' => trim((string)$row['scope']) !== '',
             ];
         }
 
@@ -884,8 +905,8 @@ final class StructureTools
     }
 
     /**
-     * @param array{chapters:array<int,string>,pages:array<int,array{title:string,written:bool}>} $before
-     * @param array{chapters:array<int,string>,pages:array<int,array{title:string,written:bool}>} $after
+     * @param array{chapters:array<int,string>,pages:array<int,array{title:string,written:bool,scope:bool}>} $before
+     * @param array{chapters:array<int,string>,pages:array<int,array{title:string,written:bool,scope:bool}>} $after
      * @return array<string,mixed>
      */
     private static function diff(array $before, array $after): array
@@ -912,6 +933,17 @@ final class StructureTools
                 'pages' => $titles($goneRows),
             ],
             'lost_content' => $lost,
+            'lost_scopes' => $titles(array_filter(
+                array_intersect_key($after['pages'], $before['pages']),
+                static fn(array $row, int $id): bool => !$row['scope'] && $before['pages'][$id]['scope'],
+                ARRAY_FILTER_USE_BOTH
+            )),
+            'renamed_chapters' => array_values(array_filter(array_map(
+                static fn(int $id, string $title): ?array => isset($after['chapters'][$id]) && $after['chapters'][$id] !== $title
+                    ? ['from' => $title, 'to' => $after['chapters'][$id]] : null,
+                array_keys($before['chapters']),
+                $before['chapters']
+            ))),
             'totals' => [
                 'chapters' => count($after['chapters']),
                 'pages' => count($after['pages']),
@@ -949,6 +981,18 @@ final class StructureTools
             $result['left_in_wiki_note'] = 'These were published and are no longer in the outline. CourseForge never '
                 . 'deletes anything in a wiki, so readers still find them until somebody deletes them there. Tell '
                 . 'the person you are working for.';
+        }
+
+        if ($diff['renamed_chapters'] !== []) {
+            $result['renamed_chapters'] = $diff['renamed_chapters'];
+        }
+        if (($diff['lost_plans'] ?? []) !== []) {
+            $result['lost_chapter_plans'] = $diff['lost_plans'];
+        }
+        if ($diff['lost_scopes'] !== []) {
+            $result['lost_scopes'] = array_slice($diff['lost_scopes'], 0, 50);
+            $result['lost_scopes_note'] = count($diff['lost_scopes']) . ' page(s) had a scope and this outline gave them none, so '
+                . 'they have none now. Put the scope lines back with apply_structure, or have them planned with plan_page_scopes.';
         }
 
         if ($lost !== []) {

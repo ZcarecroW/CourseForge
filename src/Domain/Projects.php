@@ -49,7 +49,7 @@ final class Projects
                     p.settings, p.updated_at, p.created_at, p.username,
                     (SELECT COUNT(*) FROM chapters WHERE project_id = p.id) AS chapter_count,
                     (SELECT COUNT(*) FROM pages    WHERE project_id = p.id) AS page_count,
-                    (SELECT COUNT(*) FROM pages    WHERE project_id = p.id AND TRIM(content) <> '') AS generated_count,
+                    (SELECT COUNT(*) FROM pages    WHERE project_id = p.id AND " . Pages::hasText() . ") AS generated_count,
                     (SELECT COUNT(*) FROM pages    WHERE project_id = p.id AND bs_id IS NOT NULL) AS pushed_count,
                     (SELECT COUNT(*) FROM publish_targets WHERE project_id = p.id) AS target_count,
                     (SELECT COUNT(*) FROM batch_jobs b
@@ -239,17 +239,10 @@ final class Projects
      * Writes a parsed outline into the database while preserving everything
      * that was already generated.
      *
-     * Chapters and pages are matched by title, so a refinement that leaves a
-     * title untouched keeps its content, its tags and its detail overrides.
-     * Titles are not unique, though - two chapters called "Exercises" are a
-     * perfectly ordinary outline - so the match is made by position among the
-     * entries that share a title: the first "Exercises" of the outline takes
-     * the first stored one, the second takes the second. A page is offered the
-     * row already sitting in the chapter it is being written into before any
-     * other, which is what lets a page that moved chapters keep its text
-     * without stealing the place of one that did not move. Applying an
-     * unchanged outline therefore matches every row to itself and changes
-     * nothing at all.
+     * Chapters and pages are matched by title (see Structure::match()), so a
+     * refinement that leaves a title untouched keeps its content, its tags and
+     * its detail overrides, and applying an unchanged outline changes nothing
+     * at all.
      *
      * A page the outline stops naming is deleted, and the text on it goes with
      * it, with nothing left holding it afterwards. So when such a page has text,
@@ -259,7 +252,7 @@ final class Projects
      * written work that the other would have refused to touch.
      *
      * @param array<string,mixed> $project
-     * @return array{removed_pages:int,removed_chapters:int,left_in_wiki:array<int,array{type:string,title:string,url:string}>}
+     * @return array{removed_pages:int,removed_chapters:int,left_in_wiki:array<int,array{type:string,title:string,url:string}>,lost_plans:string[]}
      */
     public static function applyStructure(array $project, string $structureMd, bool $confirmRemovals = false): array
     {
@@ -274,15 +267,16 @@ final class Projects
         $projectId = (int)$project['id'];
         $username = (string)$project['username'];
 
-        // Worked out before anything is written, because afterwards the only
-        // honest thing left to say is which pages have already been lost.
-        $atRisk = self::pagesLosingContent($project, $structureMd);
-        if ($atRisk !== [] && !$confirmRemovals) {
-            throw new HttpException(self::removalRefusal($atRisk), 422, ['at_risk' => $atRisk]);
-        }
-
-        return Db::transaction(static function () use ($parsed, $project, $projectId, $username, $structureMd): array {
+        return Db::transaction(static function () use ($parsed, $project, $projectId, $username, $structureMd, $confirmRemovals): array {
             $plan = self::matchOutline($projectId, $parsed['chapters']);
+            // Before anything is written, because afterwards the only honest
+            // thing left to say is which pages have already been lost - and
+            // inside the transaction, so that a page which was finished a
+            // moment ago counts.
+            $atRisk = self::losing($plan['removed_pages']);
+            if ($atRisk !== [] && !$confirmRemovals) {
+                throw new HttpException(self::removalRefusal($atRisk), 422, ['at_risk' => $atRisk]);
+            }
             $autoTags = ['project' => [$projectId => $parsed['tags']], 'chapter' => [], 'page' => []];
 
             foreach ($parsed['chapters'] as $ci => $chapter) {
@@ -337,7 +331,11 @@ final class Projects
             $removedChapters = self::deleteRows('chapters', $projectId, self::rowIds($plan['removed_chapters']));
             Tags::prune($projectId);
 
-            if ((int)($project['auto_tags'] ?? 0) === 1) {
+            // Markers count whoever wrote them. Without AI tagging and without a
+            // marker there is nothing to say about tags, and the ones an earlier
+            // outline brought stay.
+            $marked = array_merge($parsed['tags'], ...array_values($autoTags['chapter']), ...array_values($autoTags['page'])) !== [];
+            if ($marked || (int)($project['auto_tags'] ?? 0) === 1) {
                 Tags::syncAuto($username, $project, $autoTags);
             }
 
@@ -359,8 +357,44 @@ final class Projects
             }
             self::update($username, $projectId, $fields);
 
-            return ['removed_pages' => $removedPages, 'removed_chapters' => $removedChapters, 'left_in_wiki' => $left];
+            return [
+                'removed_pages' => $removedPages,
+                'removed_chapters' => $removedChapters,
+                'left_in_wiki' => $left,
+                'lost_plans' => array_values(array_map(
+                    static fn(array $row): string => (string)$row['title'],
+                    array_filter($plan['removed_chapters'], ChapterPlans::has(...))
+                )),
+            ];
         });
+    }
+
+    /**
+     * Applies an outline a model has just designed for this course - unless
+     * something would be lost by it. Then it is handed back with the reason:
+     * the model has been paid for, and applying its outline later costs nothing.
+     *
+     * @param array<string,mixed> $project the course as the model was shown it
+     * @return array{applied:bool,reason:string,at_risk:string[],result:array<string,mixed>}
+     */
+    public static function applyGenerated(array $project, string $markdown, bool $confirmRemovals): array
+    {
+        $back = static fn(string $reason, array $atRisk = []): array
+            => ['applied' => false, 'reason' => $reason, 'at_risk' => $atRisk, 'result' => []];
+
+        if (Structure::parse($markdown)['chapters'] === []) {
+            return $back('No chapters could be read out of what the model answered, so nothing was changed.');
+        }
+        $now = self::require((string)$project['username'], (int)$project['id']);
+        if ((string)$now['structure_md'] !== (string)$project['structure_md']) {
+            return $back('Somebody changed the outline while the model was working, and this one was designed from the '
+                . 'one before. Applied, it would undo that change, so nothing was changed.');
+        }
+        $atRisk = self::pagesLosingContent($project, $markdown);
+        if ($atRisk !== [] && !$confirmRemovals) {
+            return $back(self::removalRefusal($atRisk), $atRisk);
+        }
+        return ['applied' => true, 'reason' => '', 'at_risk' => [], 'result' => self::applyStructure($project, $markdown, $confirmRemovals)];
     }
 
     /**
@@ -381,13 +415,23 @@ final class Projects
             return []; // refused as unparsable, so nothing is at risk
         }
 
-        $lost = [];
-        foreach (self::matchOutline((int)$project['id'], $parsed['chapters'])['removed_pages'] as $row) {
-            if (trim((string)$row['content']) !== '') {
-                $lost[] = (string)$row['title'];
-            }
-        }
-        return $lost;
+        return self::losing(self::matchOutline((int)$project['id'], $parsed['chapters'])['removed_pages']);
+    }
+
+    /**
+     * Which of these pages cannot go without something being lost: those with
+     * text, and those whose text is on its way and paid for.
+     *
+     * @param array<int,array<string,mixed>> $pages
+     * @return string[]
+     */
+    private static function losing(array $pages): array
+    {
+        return array_values(array_map(
+            static fn(array $row): string => (string)$row['title'],
+            array_filter($pages, static fn(array $row): bool
+                => trim((string)$row['content']) !== '' || in_array((string)$row['status'], Pages::BUSY, true))
+        ));
     }
 
     /**
@@ -405,23 +449,13 @@ final class Projects
         $rest = count($atRisk) - count($named);
 
         return 'Nothing was changed. This outline no longer names ' . count($atRisk) . ' page(s) that have text on '
-            . 'them, and applying it would delete that text with no way back: "' . implode('", "', $named) . '"'
+            . 'them or are being written, and applying it would delete that text with no way back: "' . implode('", "', $named) . '"'
             . ($rest > 0 ? ' and ' . $rest . ' more' : '') . '. Put those titles back into the outline exactly as '
             . 'they are, or confirm the removal to apply it anyway.';
     }
 
     /**
-     * Which stored row each outline entry claims, and which rows nothing claims.
-     *
-     * The one place that decides what "the same chapter" and "the same page"
-     * mean, so that the write and the warning about what the write would cost
-     * can never be answered differently. Rows are queued per lowercased title
-     * in the order they are shown, and taken from the front, which is what
-     * makes duplicate titles behave: entry n of a title takes stored row n of
-     * it. Pages get two passes - everything that can stay where it is takes its
-     * place first, and only the leftovers are offered to entries elsewhere in
-     * the outline, so a page that moved chapters cannot displace one that did
-     * not.
+     * The stored rows of a course matched with an outline. See Structure::match().
      *
      * @param array<int,array{title:string,pages:array<int,array{title:string}>}> $chapters
      * @return array{
@@ -433,73 +467,13 @@ final class Projects
      */
     private static function matchOutline(int $projectId, array $chapters): array
     {
-        $chapterQueue = [];
-        foreach (Chapters::ordered($projectId) as $row) {
-            $chapterQueue[mb_strtolower((string)$row['title'])][] = $row;
-        }
-
         // LEFT JOIN, so a page whose chapter has gone missing is still seen -
         // and therefore still counted as removed rather than left behind.
-        $pageQueue = [];
-        $rows = Db::rows(
+        return Structure::match($chapters, Chapters::ordered($projectId), Db::rows(
             'SELECT p.* FROM pages p LEFT JOIN chapters c ON c.id = p.chapter_id
               WHERE p.project_id = ? ORDER BY c.idx, p.idx, p.id',
             [$projectId]
-        );
-        foreach ($rows as $row) {
-            $pageQueue[mb_strtolower((string)$row['title'])][] = $row;
-        }
-
-        $matchedChapters = [];
-        foreach ($chapters as $ci => $chapter) {
-            $key = mb_strtolower((string)$chapter['title']);
-            $matchedChapters[$ci] = ($chapterQueue[$key] ?? []) === [] ? null : array_shift($chapterQueue[$key]);
-        }
-
-        // Pass one: a page that is still in the chapter it was in keeps its row.
-        $matchedPages = [];
-        foreach ($chapters as $ci => $chapter) {
-            $chapterId = $matchedChapters[$ci] === null ? 0 : (int)$matchedChapters[$ci]['id'];
-            foreach ($chapter['pages'] as $pi => $page) {
-                $matchedPages[$ci][$pi] = null;
-                $key = mb_strtolower((string)$page['title']);
-                foreach ($pageQueue[$key] ?? [] as $slot => $row) {
-                    if ((int)$row['chapter_id'] === $chapterId) {
-                        $matchedPages[$ci][$pi] = $row;
-                        unset($pageQueue[$key][$slot]);
-                        break;
-                    }
-                }
-            }
-        }
-
-        // Pass two: what is left goes to the entries that found nothing, which
-        // is how a renamed chapter keeps the pages that came with it.
-        foreach ($chapters as $ci => $chapter) {
-            foreach ($chapter['pages'] as $pi => $page) {
-                $key = mb_strtolower((string)$page['title']);
-                if ($matchedPages[$ci][$pi] === null && ($pageQueue[$key] ?? []) !== []) {
-                    $matchedPages[$ci][$pi] = array_shift($pageQueue[$key]);
-                }
-            }
-        }
-
-        $leftover = static function (array $queue): array {
-            $left = [];
-            foreach ($queue as $rows) {
-                foreach ($rows as $row) {
-                    $left[] = $row;
-                }
-            }
-            return $left;
-        };
-
-        return [
-            'chapters' => $matchedChapters,
-            'pages' => $matchedPages,
-            'removed_chapters' => $leftover($chapterQueue),
-            'removed_pages' => $leftover($pageQueue),
-        ];
+        ));
     }
 
     /**

@@ -82,7 +82,8 @@ final class Scopes
             [
                 'key' => self::DETAILS,
                 'label' => 'Content details',
-                'description' => 'The thirteen switchable elements and seven values, at course, chapter or page level.',
+                'description' => 'What the pages are made of, how long they are, and how much is researched, planned and '
+                    . 'checked - for a course, a chapter or a page.',
                 'admin' => false,
                 'spends' => false,
             ],

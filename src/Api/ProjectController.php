@@ -258,19 +258,11 @@ final class ProjectController
 
         $markdown = StructureGenerator::run($profile, $project, $request->str('feedback'));
 
-        $atRisk = Projects::pagesLosingContent($project, $markdown);
-        if ($atRisk !== [] && !$request->bool('confirm_removals')) {
-            return [
-                'project' => Projects::tree($owner, $id),
-                'applied' => false,
-                'structure_md' => trim($markdown),
-                'at_risk' => $atRisk,
-            ];
-        }
+        $taken = Projects::applyGenerated($project, $markdown, $request->bool('confirm_removals'));
 
-        $result = Projects::applyStructure($project, $markdown, $request->bool('confirm_removals'));
-
-        return ['project' => Projects::tree($owner, $id), 'applied' => true, 'left_in_wiki' => $result['left_in_wiki']];
+        return ['project' => Projects::tree($owner, $id), 'applied' => $taken['applied']] + ($taken['applied']
+            ? ['left_in_wiki' => $taken['result']['left_in_wiki'], 'lost_plans' => $taken['result']['lost_plans']]
+            : ['structure_md' => trim($markdown), 'at_risk' => $taken['at_risk'], 'reason' => $taken['reason']]);
     }
 
     /**

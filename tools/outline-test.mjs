@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-import { parseOutline } from '../assets/js/core/outline.js';
+import { parseOutline, diffOutline } from '../assets/js/core/outline.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = JSON.parse(readFileSync(join(here, 'outline-fixtures.json'), 'utf8'));
@@ -30,20 +30,41 @@ function shape(parsed) {
       tags: chapter.tags,
       pages: chapter.pages.map((page) => ({ title: page.title, tags: page.tags, scope: page.scope })),
     })),
+    prose: parsed.prose,
+  };
+}
+
+/** What the browser makes of an outline applied to a course, by id. */
+function matched({ stored, outline }) {
+  let next = 100;
+  const chapters = stored.map(([title, pages], ci) => ({
+    id: ci + 1, title, pages: pages.map((page) => ({ id: next++, title: page, chapter_id: ci + 1 })),
+  }));
+  const diff = diffOutline(parseOutline(outline), { chapters });
+  const id = (row) => row?.id ?? null;
+  return {
+    chapters: diff.chapters.map((chapter) => id(chapter.row)),
+    pages: diff.chapters.map((chapter) => chapter.pages.map((page) => id(page.row))),
+    removed_chapters: diff.removedChapters.map(id),
+    removed_pages: diff.removedPages.map(id),
   };
 }
 
 let failed = 0;
-for (const fixture of fixtures) {
-  const got = JSON.stringify(shape(parseOutline(fixture.markdown)));
-  const want = JSON.stringify(fixture.expected);
+function compare(name, expected, result) {
+  const got = JSON.stringify(result);
+  const want = JSON.stringify(expected);
   if (got === want) {
-    console.log(`  ok    ${fixture.name}`);
+    console.log(`  ok    ${name}`);
   } else {
     failed += 1;
-    console.log(`  FAIL  ${fixture.name}\n        want ${want}\n        got  ${got}`);
+    console.log(`  FAIL  ${name}\n        want ${want}\n        got  ${got}`);
   }
 }
 
-console.log(`\n${fixtures.length - failed} passed, ${failed} failed`);
+const matches = JSON.parse(readFileSync(join(here, 'outline-matches.json'), 'utf8'));
+for (const fixture of fixtures) compare(fixture.name, fixture.expected, shape(parseOutline(fixture.markdown)));
+for (const match of matches) compare(match.name, match.expected, matched(match));
+
+console.log(`\n${fixtures.length + matches.length - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

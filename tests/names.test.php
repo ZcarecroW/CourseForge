@@ -54,6 +54,10 @@ function namesNobodyKnows(string $file): array
                 ? $imports[$first] . ($rest !== '' ? '\\' . $rest : '')
                 : ltrim($namespace . '\\' . $token->text, '\\');
         }
+        // Of an extension not every host has; asked for before it is used.
+        if ($class === 'Normalizer') {
+            continue;
+        }
         if (!class_exists($class) && !interface_exists($class) && !trait_exists($class) && !enum_exists($class)) {
             $missing[] = basename($file) . ':' . $token->line . ' ' . $token->text;
         }
