@@ -1,32 +1,43 @@
 ---
 title: Tags
-description: A reusable tag library for courses, chapters and pages, inherited downwards and published to BookStack - with the AI proposing tags if you let it.
+description: Labels for courses, chapters and pages, which BookStack shows and can search for.
+for: everyone
 ---
 
-Tags are a reusable library (**Tags** in the sidebar) that can be attached to a course, a chapter or a page. What reaches BookStack is each item's **effective** set: its own tags plus the ones it inherits.
+> [!SHORT]
+> Tags are labels such as *beginner*, *recipe* or *2026*. Your readers see them in BookStack and can click them to find everything else with the same tag. You put them on yourself, or let the AI suggest them.
 
-## Attaching tags
+::shot tags | All tags of your courses, with how often each is used.
 
-- On the outline: a `{{Tag, Tag}}` marker behind a title, or on the line below it, tags the book, a chapter or a page when the outline is applied.
-- On the Content tab: the inspector's **tags** tab, for the selected chapter or page.
-- On the course: **Settings › Course tags**.
+## Putting a tag on something
 
-A tag can carry a **value** as well as a name, which BookStack shows as `name: value`.
+- **The whole course**: course › **Settings** › **Course tags**.
+- **A chapter or page**: tab **Content** › click it › **tags** on the right.
+- **Several at once, in the outline**: `{{Baking, Beginners}}` behind a title.
 
-## Inheritance
+A tag can have a **value** as well: name *Level*, value *beginner*. BookStack then shows `Level: beginner`.
 
-A tag marked as **inheriting** flows down: from the course to every chapter and page, from a chapter to its pages. Use it for what is true of everything below - the subject, the audience, the version a course covers. Leave it off for tags that describe one page.
+## Passing a tag down
 
-## AI tagging
+Click the arrow on a tag to have it **inherited**: a tag on the course then also counts for every chapter and page, and a tag on a chapter for all its pages. That is useful for whatever is true of everything below, such as the subject, the audience or the edition.
 
-Switch on **AI tagging** on the course's **Settings** tab and the model proposes tags while it designs the outline. They appear in violet, and each can be deactivated individually without being deleted. A deactivated tag is ignored everywhere: in prompts, in the fingerprints that decide whether a page is in sync, and in BookStack. AI tagging never re-enables a tag you deactivated and never downgrades one you attached by hand.
+## Letting the AI suggest tags
 
-You can restrict the AI to a **tag pool** - the tags it may choose from - optionally strictly, so it may not invent new ones.
+Switch on **AI tagging** in the course's **Settings**. The next time the AI designs or revises the outline, it suggests tags, which are shown in violet.
 
-## Tags and publishing
+- **A tag you do not like** can be switched off with a click. It stays switched off, even if the AI suggests it again.
+- **The tag pool** is a list the AI may choose from. Tick **Use only tags from this pool** if it must not invent others; CourseForge makes sure of it.
 
-A tag's name and value are part of what CourseForge fingerprints to decide whether a page is out of sync with BookStack. Changing a tag, or its value, marks the pages that carry it as changed, and the next push rewrites them.
+Tags *you* write into the outline count in any case, also with AI tagging switched off.
 
-## Over MCP
+## What a tag may be called
 
-`list_tags`, `create_tag`, `update_tag`, `delete_tag`, `get_course_tags`, `attach_tag`, `detach_tag` and `set_tag_link`. For an administrator, `list_tags` returns every account's tags, each marked with its owner. See the [MCP tool reference](mcp-tools.md#tags).
+Anything without commas, semicolons and curly brackets. The outline uses these to separate tags.
+
+## The list of all tags
+
+Under **Tags** in the menu you can rename a tag everywhere at once, change its value, or delete it from all courses. Afterwards the pages that carry it are marked as changed. Publish them again, and your wiki knows about it too.
+
+## From an AI app
+
+`list_tags`, `create_tag`, `update_tag`, `delete_tag`, `get_course_tags`, `attach_tag`, `detach_tag` and `set_tag_link`. See the [list of tools](mcp-tools.md#tags).

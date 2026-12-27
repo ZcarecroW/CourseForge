@@ -15,6 +15,13 @@
  *
  * Every page is plain HTML with relative links, so the output works from any
  * base path: GitHub Pages, a subdirectory, or a file server on a laptop.
+ *
+ * Three things a page can use beside Markdown, for readers who are not
+ * technical: `[[term]]` or `[[term|as written here]]` explains a word of the
+ * glossary where it stands; `::shot name | caption` shows a screenshot in the
+ * reader's theme, with the numbers docs/shots/shoot.mjs put on it, which the
+ * list below it then explains; and a quote that opens with [!SHORT] is the page
+ * in three sentences.
  */
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, copyFileSync, existsSync } from 'node:fs';
 import { join, dirname, extname, basename } from 'node:path';
@@ -33,14 +40,16 @@ const vendor = (path) => import(pathToFileURL(join(ROOT, 'assets/vendor', path))
 
 /* ------------------------------------------------------------------ the nav */
 
+// In the order somebody needs them who has never seen the application: what it
+// is, how to get it running, how to use it, and only then what is inside.
 const NAV = [
-  { title: 'Get started', icon: 'rocket', pages: ['introduction', 'installation', 'quick-start', 'interface'] },
-  { title: 'Build a course', icon: 'book', pages: ['profiles', 'outline', 'writing-pages', 'runs', 'content-details', 'quality-levels', 'research', 'tags', 'typography'] },
-  { title: 'Publish', icon: 'upload', pages: ['publishing', 'auto-links', 'bookstackdev'] },
-  { title: 'AI and prompts', icon: 'sparkles', pages: ['providers', 'token-economy', 'prompt-library'] },
-  { title: 'Automate with MCP', icon: 'plug', pages: ['mcp', 'mcp-tools'] },
-  { title: 'Administer', icon: 'shield', pages: ['accounts', 'settings', 'scheduler', 'security', 'updates', 'upgrading'] },
-  { title: 'Reference', icon: 'list', pages: ['troubleshooting', 'architecture', 'changelog'] },
+  { title: 'Start here', icon: 'rocket', pages: ['introduction', 'quick-start', 'how-to', 'costs', 'questions', 'glossary', 'troubleshooting'] },
+  { title: 'Set it up', icon: 'server', pages: ['installation', 'ai-account', 'connect-bookstack', 'scheduler'] },
+  { title: 'Make a course', icon: 'book', pages: ['interface', 'outline', 'writing-pages', 'runs', 'quality-levels', 'content-details', 'research', 'profiles', 'tags', 'typography'] },
+  { title: 'Publish it', icon: 'upload', pages: ['publishing', 'auto-links', 'bookstackdev'] },
+  { title: 'Use an AI app', icon: 'plug', pages: ['mcp', 'mcp-tools'] },
+  { title: 'Look after it', icon: 'shield', pages: ['accounts', 'security', 'updates', 'settings', 'upgrading'] },
+  { title: 'Behind the scenes', icon: 'code', pages: ['changelog', 'providers', 'token-economy', 'prompt-library', 'architecture'] },
 ];
 
 /* ------------------------------------------------------------ the inputs */
@@ -142,16 +151,17 @@ marked.use({
     },
     blockquote({ tokens }) {
       const body = this.parser.parse(tokens);
-      const m = body.match(/^<p>\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/);
+      const m = body.match(/^<p>\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|SHORT)\]\s*/);
       if (!m) return `<blockquote>${body}</blockquote>\n`;
       const kind = m[1].toLowerCase();
-      const glyph = { note: 'info', tip: 'lightbulb', important: 'flag', warning: 'triangle-warning', caution: 'alert-circle' }[kind];
+      const glyph = { note: 'info', tip: 'lightbulb', important: 'flag', warning: 'triangle-warning', caution: 'alert-circle', short: 'zap' }[kind];
       const rest = body.slice(m[0].length).replace(/^<\/p>\s*/, '');
       const content = rest.startsWith('<') && !rest.startsWith('<code') && !rest.startsWith('<strong') && !rest.startsWith('<a ') && !rest.startsWith('<em') ? rest : `<p>${rest}`;
-      return `<div class="callout callout--${kind}" role="note"><p class="callout__title">${icon(glyph)}${kind[0].toUpperCase() + kind.slice(1)}</p>${content}</div>\n`;
+      return `<div class="callout callout--${kind}" role="note"><p class="callout__title">${icon(glyph)}${kind === 'short' ? 'In short' : kind[0].toUpperCase() + kind.slice(1)}</p>${content}</div>\n`;
     },
     table(token) {
-      return `<div class="table-wrap">${Renderer.prototype.table.call(this, token)}</div>\n`;
+      // A corner without a word in it is no heading of anything.
+      return `<div class="table-wrap">${Renderer.prototype.table.call(this, token).replace(/<th([^>]*)><\/th>/g, '<td$1></td>')}</div>\n`;
     },
     link({ href, title, tokens }) {
       const text = this.parser.parseInline(tokens);
@@ -188,7 +198,46 @@ marked.use({
   },
 });
 
+/* ---------------------------------------------------------------- glossary */
+
+// The words of glossary.md, by what they are called: a heading of the third
+// level, and the first paragraph under it.
+const GLOSSARY = new Map();
+{
+  const file = join(DOCS, 'pages/glossary.md');
+  const text = existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : '';
+  for (const [, term, body] of text.matchAll(/^### (.+)\n+([^\n]+)/gm)) {
+    GLOSSARY.set(term.trim().toLowerCase(), {
+      id: term.trim().toLowerCase().replace(/[`'’"“”]/g, '').replace(/[^a-z0-9_]+/g, '-').replace(/^-+|-+$/g, ''),
+      tip: body.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b ?? a).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, ''),
+    });
+  }
+}
+const termLink = (term, shown, prefix, slug) => {
+  const entry = GLOSSARY.get(term.trim().toLowerCase());
+  if (!entry) { problems.push(`${slug}: [[${term}]] is not in the glossary`); return shown ?? term; }
+  return `<a class="term" href="${prefix}glossary/#${entry.id}" data-tip="${escapeHtml(entry.tip)}">${shown ?? term}</a>`;
+};
+
 /* -------------------------------------------------------------- directives */
+
+// Where the numbers stand on each screenshot, in per cent of its size.
+const SHOTS = existsSync(join(DOCS, 'images/shots.json')) ? JSON.parse(readFileSync(join(DOCS, 'images/shots.json'), 'utf8')) : {};
+
+/** A screenshot in both themes; the stylesheet shows the one the page is in, and the other is never fetched. */
+function shot(name, caption, { prefix, eager = false } = {}) {
+  const info = SHOTS[name];
+  if (!info) { problems.push(`${ctx?.slug}: no screenshot called ${name}`); return ''; }
+  const image = (theme) => {
+    const file = `images/${name}-${theme}.webp`;
+    const [w, h] = imageSize(join(DOCS, file));
+    return `<a href="${prefix}${file}" class="shot__link only-${theme}"><img src="${prefix}${file}" alt="${escapeHtml(info.alt)}" width="${w}" height="${h}"`
+      + `${eager ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async"></a>`;
+  };
+  const marks = (info.marks ?? []).map(([x, y], i) => `<span class="shot__mark" style="left:${x}%;top:${y}%">${i + 1}</span>`).join('');
+  return `<figure class="shot${info.narrow ? ' shot--narrow' : ''}"><div class="shot__frame">${image('light')}${image('dark')}`
+    + `${marks ? `<div class="shot__marks" aria-hidden="true">${marks}</div>` : ''}</div>${caption ? `<figcaption>${inline(caption)}</figcaption>` : ''}</figure>`;
+}
 
 const md = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n+/g, ' ');
 const inline = (s) => marked.parseInline(String(s ?? ''));
@@ -204,6 +253,11 @@ const counts = {
 };
 
 const DIRECTIVES = {
+  shot(arg) {
+    const [name, caption = ''] = arg.split('|').map((s) => s.trim());
+    return shot(name, caption, { prefix: ctx.prefix });
+  },
+
   diagram(arg) {
     const [name, caption = ''] = arg.split('|').map((s) => s.trim());
     // One line: a blank line inside an HTML block ends the block in Markdown,
@@ -323,7 +377,6 @@ const DIRECTIVES = {
     const out = [];
     for (const m of readme.matchAll(/^## What (?:is|was) new in ([^\n]+)\n([\s\S]*?)(?=^## )/gm)) {
       const body = m[2].trim()
-        .replace(/^### /gm, '#### ')
         .replace(/\]\(docs\.md(#[^)]*)?\)/g, '](architecture.md)')
         .replace(/\]\(docs\/screenshots\/[^)]+\)/g, '](#)');
       out.push(`## ${m[1].trim()}`, '', body, '');
@@ -344,7 +397,10 @@ function expandDirectives(source, slug) {
     }
     if (fence) return line;
     const d = line.match(/^::([a-z-]+)\s*(.*)$/);
-    if (!d) return line.replace(/\[\[count:([a-z-]+)\]\]/g, (_, k) => counts[k] ?? `[[count:${k}]]`).replace(/\[\[version\]\]/g, data.version);
+    if (!d) {
+      return line.replace(/\[\[count:([a-z-]+)\]\]/g, (_, k) => counts[k] ?? `[[count:${k}]]`).replace(/\[\[version\]\]/g, data.version)
+        .replace(/`[^`]*`|\[\[([A-Za-z][^\]|:]*)(?:\|([^\]]+))?\]\]/g, (whole, term, shown) => (term ? termLink(term, shown, ctx.prefix, slug) : whole));
+    }
     if (!DIRECTIVES[d[1]]) { problems.push(`${slug}: unknown directive ::${d[1]}`); return line; }
     return `\n${DIRECTIVES[d[1]](d[2])}\n`;
   }).join('\n');
@@ -362,6 +418,14 @@ function frontMatter(raw) {
   }
   return [meta, raw.slice(m[0].length)];
 }
+
+/** Who a page is written for, said on top of it. */
+const READERS = {
+  everyone: ['users', 'For everyone'],
+  administrator: ['shield', 'For whoever runs the server'],
+  technical: ['code', 'Technical background'],
+};
+const minutes = (html) => Math.max(1, Math.round(stripTags(html.replace(/<div class="code">[\s\S]*?<\/pre><\/div>/g, ' ').replace(/<details[\s\S]*?<\/details>/g, ' ')).split(/\s+/).length / 220));
 
 const order = NAV.flatMap((s) => s.pages.map((slug) => ({ slug, section: s })));
 const pages = new Map();
@@ -399,7 +463,7 @@ const assetUrl = { css: `assets/site.css?v=${hashOf(css)}`, js: `assets/site.js?
 
 copyFileSync(join(ROOT, 'assets/favicon.svg'), join(OUT, 'favicon.svg'));
 mkdirSync(join(OUT, 'images'), { recursive: true });
-for (const f of readdirSync(join(DOCS, 'images'))) copyFileSync(join(DOCS, 'images', f), join(OUT, 'images', f));
+for (const f of readdirSync(join(DOCS, 'images'))) if (f !== 'shots.json') copyFileSync(join(DOCS, 'images', f), join(OUT, 'images', f));
 
 const THEME_BOOT = `<script>try{var t=localStorage.getItem('cf-docs-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>`;
 
@@ -444,7 +508,7 @@ ${base ? `<base href="${base}">\n` : ''}<title>${escapeHtml(fullTitle)}</title>
 <meta property="og:title" content="${escapeHtml(home ? 'CourseForge' : title)}">
 <meta property="og:description" content="${escapeHtml(description)}">
 <meta property="og:url" content="${canonical}">
-<meta property="og:image" content="${SITE_URL}images/content.webp">
+<meta property="og:image" content="${SITE_URL}images/content-light.webp">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="${prefix}favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${prefix}${assetUrl.css}">
@@ -460,6 +524,13 @@ ${SEARCH_DIALOG}
 </body>
 </html>
 `;
+}
+
+function reader(page) {
+  const [glyph, label] = READERS[page.meta.for] ?? READERS.everyone;
+  const generated = ['mcp-tools', 'changelog'].includes(page.slug);
+  return `<span class="reader__for reader__for--${READERS[page.meta.for] ? page.meta.for : 'everyone'}">${icon(glyph)}${label}</span>`
+    + (generated ? '' : `<span>${minutes(page.html)} min to read</span>`);
 }
 
 function docPage(page, index) {
@@ -480,6 +551,7 @@ function docPage(page, index) {
 <article class="doc">
 <p class="crumbs">${icon(page.section.icon)}${escapeHtml(page.section.title)}</p>
 <h1>${escapeHtml(page.title)}</h1>
+<p class="reader">${reader(page)}</p>
 ${page.meta.description ? `<p class="lead">${inline(page.meta.description)}</p>` : ''}
 ${page.html}
 </article>
@@ -500,6 +572,8 @@ order.forEach(({ slug }, i) => { if (pages.has(slug)) write(join(OUT, slug, 'ind
 ctx = { slug: 'index', prefix: '', toc: [], ids: new Set(), links: [], tocDepth: 2 };
 const cards = NAV.map((s) => `<a class="card" href="${pages.has(s.pages[0]) ? s.pages[0] + '/' : '#'}">${icon(s.icon)}<strong>${s.title}</strong><span>${s.pages.filter((p) => pages.has(p)).map((p) => escapeHtml(pages.get(p).meta.nav ?? pages.get(p).title)).join(' · ')}</span></a>`).join('');
 const homeHtml = expandDirectives(readFileSync(join(DOCS, 'pages/index.html'), 'utf8'), 'index')
+  .replace(/\{\{shot:([a-z0-9-]+)(?:\|([^}]*))?\}\}/g, (_, name, caption) => shot(name, caption ?? '', { prefix: '' }))
+  .replace(/\{\{hero:([a-z0-9-]+)(?:\|([^}]*))?\}\}/g, (_, name, caption) => shot(name, caption ?? '', { prefix: '', eager: true }))
   .replace('<!--cards-->', `<div class="cards">${cards}</div>`)
   .replace(/\{\{icon:([a-z0-9-]+)\}\}/g, (_, n) => icon(n))
   .replace(/\{\{version\}\}/g, data.version);

@@ -1,29 +1,93 @@
 # CourseForge 5
 
-A self-hosted tool that turns a one-line brief into a complete course — outline,
-chapters, written pages, flashcards — and publishes it into a
-[BookStack](https://www.bookstackapp.com/) knowledge base.
+**Say in two sentences what a course should teach. CourseForge designs it, has an
+AI write every page, and publishes it as a book on your own website.** You read,
+correct and decide at every step.
 
-```
-"Vue.js – complete course from beginner to professional; IDE: PhpStorm"
-        │
-        ├─ AI designs the outline        20 chapters, 140 pages
-        ├─ AI writes each page           in the background, or at half price in a batch queue
-        ├─ you steer what goes in        per course, chapter or page
-        └─ CourseForge publishes it      into BookStack — one wiki or several, links and all
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/bookstack-page-dark.webp">
+  <img src="docs/images/bookstack-page-light.webp" alt="A finished course page in BookStack, with a table, a diagram and the navigation">
+</picture>
 
-You can do all of that in a browser, or you can do all of it from an AI client —
-Claude Code, the Claude desktop app, OpenAI Codex, Cursor, VS Code or Gemini CLI.
+- **Researched, not remembered.** The AI looks up what is true today before it
+  writes, and every page is given the facts it needs.
+- **Pages that fit together.** Every page knows what all the others teach, so
+  nothing is explained three times.
+- **Yours to change.** Edit a page like any text, or say what should be different
+  and have it rewritten.
+- **Published and kept up to date** in [BookStack](https://www.bookstackapp.com/),
+  the free wiki - one or several. Only what has changed is sent again.
+- **Your server, your AI.** Free and open source, on ordinary web space, with
+  Claude, GPT, Gemini, twenty other providers or a model on your own computer.
+- **Or let your AI app do it.** Claude, Codex, Cursor and others can do everything
+  the browser can, on the subscription you already have.
 
-**Documentation: [zcarecrow.github.io/CourseForge](https://zcarecrow.github.io/CourseForge/)** — installation, a
-quick start, a guide to every screen, and references for every setting, prompt
-slot and MCP tool.
+## Documentation
+
+**[zcarecrow.github.io/CourseForge](https://zcarecrow.github.io/CourseForge/)** - with a picture of
+every step, in plain words.
+
+| You want to… | Start here |
+|---|---|
+| know what this is and what you need for it | [What CourseForge is](https://zcarecrow.github.io/CourseForge/introduction/) |
+| make a course | [Your first course](https://zcarecrow.github.io/CourseForge/quick-start/) |
+| look up how something is done | [How do I…?](https://zcarecrow.github.io/CourseForge/how-to/) |
+| know what it costs | [What it costs](https://zcarecrow.github.io/CourseForge/costs/) |
+| install it | [Installation](https://zcarecrow.github.io/CourseForge/installation/) |
+| work from Claude, Codex or another AI app | [Working from an AI app](https://zcarecrow.github.io/CourseForge/mcp/) |
+
+## Getting started
+
+1. Copy the files to web space with PHP 8.5.13 or newer, and let PHP write to the
+   folder `data/`.
+2. Open the address in a browser. CourseForge writes a code into a file on the
+   server, `INVITE-CODE.txt`, and asks for it: that makes you the administrator.
+3. Follow the guided tour. Then create a **profile** with an AI account and a
+   BookStack, and your first **course**.
+
+There is no database to create, nothing to compile and no configuration file to
+edit. `php tools/diagnose.php` checks the installation if you have a shell;
+**Settings › Installation check** does the same in the browser.
+
+## A look around
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/outline-dark.webp">
+  <img src="docs/images/outline-light.webp" alt="The outline of a course as text and as a preview, with the panel that designs it">
+</picture>
+
+**The outline.** The AI proposes chapters and pages; you move, rename and delete,
+or say what should be different. The line under each page says what this page
+teaches, and no other.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/content-dark.webp">
+  <img src="docs/images/content-light.webp" alt="The list of pages, the editor with its preview, and the panel for details">
+</picture>
+
+**The pages.** Written while you watch, in the background, or within a day at about
+half the price. The preview shows code, diagrams and formulas as your readers will
+see them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/quality-dark.webp">
+  <img src="docs/images/quality-light.webp" alt="The four quality levels: As in 5.5, Lean, Balanced and Thorough">
+</picture>
+
+**How much effort.** One choice per course decides how much goes into research,
+planning and checking. Everything behind it can still be decided by hand.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/publish-dark.webp">
+  <img src="docs/images/publish-light.webp" alt="The Publish tab: one button for everything, one card for each wiki, and the log">
+</picture>
+
+**Publishing.** One button. It goes on with the browser closed, carries on where it
+stopped if a wiki does not answer, and never creates anything twice.
 
 ## What it is made of
 
 No build step, no package manager, no framework runtime to compile at load time.
-Copy the directory to a PHP host and it runs.
 
 | Layer      | Choice                                                              |
 |------------|---------------------------------------------------------------------|
@@ -36,110 +100,38 @@ Copy the directory to a PHP host and it runs.
 | Publishing | The BookStack REST API                                              |
 | Automation | A Model Context Protocol server with the whole application on it    |
 
-## Getting started
-
-```bash
-# 1. copy the directory to your web root
-# 2. make data/ writable by PHP
-# 3. open it in a browser
-```
-
-There is no configuration file to edit before the first start. CourseForge
-writes `INVITE-CODE.txt` next to `index.html`, the setup screen asks for the code
-in it, and the account it creates is the first administrator. Everything after
-that — the AI accounts, the scheduler, the security policy, the whole prompt
-library — is set from inside the application.
-
-```bash
-php tools/diagnose.php     # checks the installation, if you have a shell
-```
-
-Then: create a **Profile** (an AI account, one or more BookStack instances,
-models, language), create a **Course**, generate the **Structure**, write the
-**Content**, and **Publish** — into one BookStack, or into several at once.
-
-Full documentation, including the nginx configuration, the MCP tool reference and
-the technical background, is at [zcarecrow.github.io/CourseForge](https://zcarecrow.github.io/CourseForge/).
-The long-form background is also in [docs.md](docs.md).
-
-## A look around
-
-Every screen below is the application as it ships, in the dark theme it opens
-with (there is a light one, and an automatic one that follows the system).
-
-![The course list](docs/images/courses.webp)
-
-**Courses** is everything being written on the installation: how far each has
-got, which profile writes it, how many wikis it publishes to. A course starts as
-one line - *"Vue.js, beginner to professional; IDE: PhpStorm"* - and the AI
-designs the outline from it.
-
-![The Content tab: editor and preview](docs/images/content.webp)
-
-**Content** is where the pages are written: by hand in the Markdown editor, one
-at a time while you watch, or in a background run that carries on after the
-laptop is shut. The preview renders code, diagrams and formulas exactly as
-BookStack will, and the two halves scroll together.
-
-![The Publish tab: every destination, and the log](docs/images/publish.webp)
-
-**Publish** sends the book to BookStack - one wiki or several. Since 5.2 a push
-is a task the scheduler works, so you can close the tab; a wiki that stops
-answering half way is picked up again from the page it stopped at, and the log
-of every push is kept on the server. Each destination has a card of its own.
-
-![One destination's card](docs/images/publish-destinations.webp)
-
-Per wiki: the book, the shelf, how many pages it holds, what is out of sync,
-what has never been pushed, how its cross references resolve, and what last
-happened to it - with **Publish here** for that wiki alone.
-
-![The guided tour](docs/images/tour.webp)
-
-The **guided tour** starts by itself the first time an account signs in and
-walks through every screen and every setting - forty-odd steps for an
-administrator, fewer for a user - lighting up each section as it explains it.
-Open it again any time from the button above the theme switch.
-
-![Administration › Security](docs/images/security.webp)
-
-**Security** asks the server for CourseForge's own private files over HTTP and
-reports which came back. On nginx, Caddy, IIS or a misconfigured Apache the
-`.htaccess` files that protect the data directory are ignored, and the verdict
-says so - with the configuration block to paste for the server it detected.
-Until the verdict is *secure*, every API key and token field is locked.
-
-![What the server was asked for](docs/images/security-probes.webp)
-
-![Accounts, with the open invites](docs/images/accounts.webp)
-
-**Accounts** is who may sign in. Several invites can be open at once, each with
-a label, a role, an expiry and a number of places - one for the marketing team,
-one for a contractor, one for a colleague who should be an administrator.
-
-![Profiles: BookStack instances and AI accounts](docs/images/profiles.webp)
-
-**Profiles** bundle the AI accounts, the BookStack instances, the models, the
-language, the content defaults and the prompt wording a course is written with.
-The key fields stay greyed out with a red mark until the server has passed the
-security check - a secret must not be written into a database anybody can
-download.
-
-![Settings: the scheduler](docs/images/settings.webp)
-
-**Settings** holds everything the installation can be told to do differently,
-one card per group. The scheduler card is the one that matters most: your host
-calls `cron.php` once a minute, and from then on runs and publishing carry on
-with the browser closed.
+The technical background - why things are built the way they are - is in
+[docs.md](docs.md) and under
+[Architecture](https://zcarecrow.github.io/CourseForge/architecture/).
 
 ## What is new in 5.6
 
-**A course says how much it may cost, and gets something for it.** Four quality
-levels - *As in 5.5*, *Lean*, *Balanced*, *Thorough* - decide in one choice how
-much is spent on research, planning and checking. Each says what it brings and
-roughly what it costs, and every single setting behind it can still be decided
-by hand. New courses start on *Balanced*. **Courses you already have stay
-exactly as they were** until you choose something else.
+- **You choose how much effort goes into a course** - and see beforehand roughly
+  what it costs.
+- **Courses are researched and planned** before they are written, so that they are
+  current and do not repeat themselves.
+- **Everything was looked at once more**, file by file, and well over a hundred
+  mistakes are gone. [What was fixed](#what-was-fixed) lists the ones you may have
+  noticed.
+- **A new documentation** explains CourseForge to people who are not technical, with
+  a picture of every step.
+
+**Courses you already have stay exactly as they were** until you choose something
+else for them. Updating from 5.5 is one click.
+
+> **Your web host uses `open_basedir`, and you are on 5.4 to 5.5.2?** Then these
+> versions refuse to install an update from the browser, although nothing is wrong.
+> Let the scheduler do it: switch on *Settings › Updates › Install them
+> automatically* and wait until the next morning. Or
+> [update by hand](https://zcarecrow.github.io/CourseForge/updates/#updating-by-hand),
+> once. From 5.6 on it works again.
+
+### Quality levels
+
+*Lean*, *Balanced*, *Thorough* - and *As in 5.5* - decide in one choice how much is
+spent on research, planning and checking. Each says what it brings and roughly what
+it costs, and every single setting behind it can still be decided by hand. New
+courses start on *Balanced*.
 
 ### Current knowledge, in enough detail to teach it
 
@@ -188,6 +180,61 @@ outline, plans, pages and checks apart, how much came from the cache, and what a
 page took on average. *Thinking effort* can be set for Claude, OpenAI, Gemini and
 OpenRouter.
 
+### What was fixed
+
+**Writing**
+
+- A page that took longer than a minute or two was reported as failed on many web
+  hosts, because the web server had cut the connection - although the page was
+  written, stored and paid for. The browser now comes back for the answer.
+- If the AI company was busy, a run used up all attempts of its pages within
+  seconds. It now waits and carries on by itself. What can never succeed - a wrong
+  key, a refusal - is no longer tried and paid for again and again.
+- A batch that came back without its pages, one of which only a part was accepted,
+  one whose submission may or may not have arrived: none of these loses pages any
+  more, and none is sent and paid for twice.
+- What you write while the AI is at the same page is kept. If a page was changed
+  elsewhere while you had it open, saving asks first.
+- The thoughts some models put in front of their answer no longer end up on the
+  page, and models that cannot search the web are no longer told to name sources.
+
+**Outlines**
+
+- Titles in Russian, Greek, Hebrew, Hindi, Chinese, Japanese and others could lose
+  their last letter when tags stood behind them. The update repairs them.
+- A chapter you rename in the outline stays the same chapter, with its plan, its
+  settings and its place in the wiki.
+- An outline the AI was still working on is no longer laid over changes you made in
+  the meantime.
+
+**Publishing**
+
+- If a wiki's answer got lost, the next attempt created the page or book a second
+  time. It is now found again.
+- A sign-in page in front of a wiki was taken for success, and pages counted as
+  published that had never arrived.
+- Changing the order no longer sends every page again, and pages that leave a course
+  but stay in the wiki are named, with links.
+
+**Everything else**
+
+- Opening a course while another one was being written could take as long as writing
+  a page. Large courses with many links open in a few seconds instead of half a
+  minute.
+- Diagrams in the preview were tiny for people whose computer is set to reduce
+  motion.
+- Repeated passages are also found in Chinese, Japanese, Korean and Thai, and in
+  courses of any size.
+- A new password ends every other session, and removing or demoting somebody also
+  ends the invites they had sent.
+- Updates install under `open_basedir`, put back exactly what they changed if
+  something goes wrong, and a version you went back from is not installed again
+  overnight.
+- AI apps connected to CourseForge get an error for an argument that does not exist,
+  instead of a run over the whole course because of a typing mistake.
+- Every field can be read by a screen reader and every screen be used with the
+  keyboard.
+
 ### Libraries and providers
 
 Vue 3.5.48, marked 18.4.4, DOMPurify 3.5.2, CodeMirror view 6.44.5, and Shiki
@@ -195,10 +242,7 @@ Vue 3.5.48, marked 18.4.4, DOMPurify 3.5.2, CodeMirror view 6.44.5, and Shiki
 Mermaid 12.4.1 no longer hangs on a diagram whose container is nested in itself.
 Mermaid 13 was looked at and left for later: it redraws every published diagram.
 Gemini Helium can be queued; Claude 5.6, GPT-6.3 Astra and Gemini Helium work as
-they are.
-
-Upgrading from 5.5 is a normal update. The database gains a table and a few
-columns, and nothing already written changes.
+they are. OpenRouter batches can be stopped where OpenRouter allows it.
 
 ## What is new in 5.5.2
 

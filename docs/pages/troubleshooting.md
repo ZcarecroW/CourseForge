@@ -1,167 +1,201 @@
 ---
 title: Troubleshooting
-nav: Troubleshooting and FAQ
-description: The problems people actually run into, and what to do about each - installation, keys, generation, runs, publishing, MCP and updates.
+nav: Something does not work
+description: The problems people really run into, sorted by where they happen, and what to do about each.
+for: everyone
 toc: 2
 ---
 
-Start with the two built-in checks: **Administration › Settings › Diagnostics** (or `php tools/diagnose.php` from a shell) and **Administration › Security**. Between them they name most problems outright.
+> [!SHORT]
+> Read the message first; CourseForge tries to say what is wrong and what helps. Then look for it on this page. Administrators: **Settings › Installation check** and **Security** name most causes by themselves.
 
-## Installation
+## Writing pages
 
-### The page is blank
+### Nothing happens when I press the button
 
-Almost always PHP older than 8.1: the interpreter cannot parse the code and serves nothing. CourseForge needs 8.5.13 or newer since 5.5 (see [the PHP floor](security.md#the-php-floor)), but anything from 8.1 still boots far enough to say so on the installation check. Check the PHP version your host runs for this directory - control panels often default an old site to an old PHP.
+Look at the small text below it. Most often, the course has no profile, or the profile has no AI account. Open the course › **Settings** › **Profile**.
 
-### "The server is not configured correctly"
+### A page turned red
 
-`config/defaults.json` is missing - typically a deployment that copied only the files it recognised. Copy the whole release. The server log and `php tools/diagnose.php` name the path it expected.
+Point at the red dot: the reason is shown there, in the AI company's own words. The most common ones:
 
-### The setup screen says it cannot write the invite code
+| Reason | What to do |
+|---|---|
+| *credit balance is too low*, *insufficient quota* | Buy credit with your AI company, then **Retry the failed pages** |
+| *invalid key*, *401* | The key was deleted or is not complete. Enter a new one in the profile |
+| *overloaded*, *rate limit*, *429* | The company is busy, or limits you. CourseForge waits and tries again by itself. If it happens often, lower **Pages generated in parallel** in the profile |
+| *cut off by the output limit* | The page got too long for the model. Set **Max tokens** in the profile to 0, or lower the maximum length under **Details** |
+| *refused*, *declined* | The model does not want to write about this. Word the page's title and scope more matter-of-factly, or use another model for this page |
+| *model not found* | Click **fetch list** in the profile and choose a model from it |
 
-Neither the install root nor `data/` is writable by PHP. Make `data/` writable by the PHP user and reload. The setup screen names the path it tried.
+### The connection was lost while a page was being written
 
-### I lost the invite code before using it
+Just wait. Many web servers cut a connection after a minute or two, while the AI is still writing. CourseForge goes on, and your browser fetches the finished page as soon as it is there.
 
-Delete the open row from the `invites` table in `data/app.sqlite` and reload: a fresh code is written. If you already have an administrator, **Revoke** the invite on **Administration › Accounts** and issue a new one.
+If pages fail with this message again and again, your web host ends the program together with the connection. Then have the pages written [in the background](runs.md), which works in short steps.
 
-### I lost every administrator password
+### "Run in the background" is missing
 
-Delete the rows in the `users` table. The setup screen and a fresh invite code come back. Courses and profiles stay, owned by the old user names; create the new administrator with the same user name to keep them, or transfer them afterwards.
+No [scheduler](scheduler.md) is calling CourseForge, or it has stopped. The pages can still be written in the window. An administrator sees the reason under **Settings › Scheduler**.
 
-## Keys and security
+### A run does not get any further
 
-### The API key fields are greyed out with a red mark
+Click **Check now** on its card. If it is waiting for a busy provider, it says so and goes on by itself. If it says that the scheduler has stopped, an administrator has to look at the cron job at the web host.
 
-The security check has not passed, so CourseForge refuses to store secrets. Open **Administration › Security**: on Apache with the shipped `.htaccess` it usually passes by pressing **Check again**; on nginx, Caddy or IIS paste the configuration block the screen shows. See [Security](security.md).
+In the [batch queue](runs.md#batch-runs-half-price-within-a-day), several hours without a change are normal.
 
-### The verdict is "unverified"
+### "This page is already being written"
 
-The server could not fetch its own address. Set **Settings › General › Public address** (`app.public_url`) if CourseForge guessed it wrong (behind a reverse proxy, for instance). Some hosts block requests to their own name; then verify the protection by hand and **accept the risk** at the bottom of the Security screen.
-
-### The verdict is "exposed"
-
-At least one private file can be downloaded. Fix the server configuration first, then treat every key already stored as compromised and rotate it at the provider.
-
-## Generating pages
-
-### Generation stops half way, or pages fail with a timeout
-
-The smallest time limit between CourseForge and the model wins:
-
-- `app.ai_timeout_seconds` (default 1800) - keep it above 600;
-- PHP's `max_execution_time` and `default_socket_timeout` - **Set up PHP** raises them where the host allows;
-- the web server: nginx `fastcgi_read_timeout`, a proxy timeout, a hosting-panel limit.
-
-Background runs are more robust than the in-tab generator here, because each page is its own short-lived request and is stored the moment it finishes.
-
-### A page failed with "cut off by the output limit"
-
-The model hit the slot's token ceiling, and CourseForge refused to store a page that stops mid-sentence. Raise the page slot's **token ceiling** (or set it to 0 for the provider's maximum), or lower the course's maximum length.
+A run, another window or a connected AI app is working on it. Wait until it is finished. If something broke off, the page becomes free again after three minutes.
 
 ### Pages repeat each other
 
-Check the Structure tab for pages without a scope and press **Plan missing scopes**. Scopes are how a page knows what its neighbours own. Writing live in chapter order also helps: later pages see the headings of the pages already written in their chapter. See [Tokens and caching](token-economy.md).
+**Details › Repeated passages** finds the places and shortens them. For the future: choose a [quality level](quality-levels.md) that plans the chapters, set a lower maximum length, and check that every page in the outline has a line saying what it teaches (**Plan missing scopes**).
 
-### A page ignores something I told it
+### A page ignores what I told it
 
-Put page-specific facts in the inspector's **context** tab, which outranks the model's own assumptions. For a course-wide rule, use a profile prompt override or the course's content details. A rewrite with **feedback** corrects one written page.
+Write facts about one page under **Extra context for this page**, and facts about the whole course into the **course briefing**. Both count more than what the AI believes. Then have the page rewritten; pages do not change by themselves.
 
-### The model refuses temperature, or the setting has no effect
+### The facts are out of date
 
-Claude (API version `2026-10-21`), Gemini and OpenAI's reasoning models refuse or have deprecated sampling parameters; CourseForge leaves them out, so the temperature has no effect on those models. That is expected.
+Choose a quality level with research, renew the course briefing, and have the page rewritten. Research needs an AI account that can search the web: Anthropic, OpenAI, Google or OpenRouter.
 
-### Requests fail with 429 (rate limited)
+### The temperature has no effect
 
-Too many requests at once for your provider tier. Lower **Pages in parallel** on the profile for in-tab generation, or `app.cron_workers` for background runs. A batch run avoids rate limits altogether.
+Claude, Gemini and the thinking models of OpenAI do not take it any more. That is normal.
 
-### Pages from a local model ignore the course map or lose the thread
+## The outline
 
-Ollama's OpenAI endpoint cannot set the context length, so long prompts are silently truncated. Raise `OLLAMA_CONTEXT_LENGTH` on the Ollama machine. Other local servers have a similar context setting.
+### CourseForge wants to delete pages
 
-### Gemini answers 401 ACCESS_TOKEN_TYPE_UNSUPPORTED
+You have renamed or removed them in the outline. Click **Cancel** and put the old title back. To rename a page and keep its text, do it on the tab **Content**.
 
-Developers still report some of the `AQ.` auth keys that AI Studio now issues being refused by `generateContent`, and Google rejects standard keys that have no restrictions. CourseForge shows Google's own error verbatim; try a standard key restricted to the Generative Language API, or use Gemini through OpenRouter. See [AI providers](providers.md#google-gemini).
+### A page is taken for a description
 
-## Runs and the scheduler
+Its title looks like a sentence. Put it in bold: `1. **What is yeast? And what does it do.**`
 
-### The Content tab does not offer a background run
+### The new outline is in the editor but not applied
 
-The scheduler is not set up or has never called in. Generate a cron token on **Settings › Scheduler** and add the URL to your host's cron, every minute. See [The scheduler](scheduler.md).
-
-### The scheduler says it has never run
-
-- Control-panel cron: check the URL and the token exactly (a trailing space is fine; a truncated token is not). `cron.php` answers 404 to a wrong or missing token.
-- Crontab: point it at `tools/cron.php`, not `cron.php`. The web endpoint refuses to run from a shell.
-
-### The batch switch is disabled
-
-The account cannot queue, and the reason is shown under the switch: the provider has no OpenAI-shaped queue (Mistral, local servers), the probe found none for this key, the key is on a free tier (Gemini's queue is paid-only), or the provider's queue does not accept the chosen model. **Check this account** re-probes.
-
-### A stopped batch run stays open
-
-Cancelling a batch is asynchronous: the provider keeps what it finished, and the run closes once the provider confirms and the finished pages are collected. OpenRouter has no cancel route at all - its pages arrive when the provider is done. **Check the run** polls immediately.
-
-### A Gemini batch came back with nothing
-
-Gemini expires a batch that is still running after 48 hours, with no results at all, not even partial ones. Submit the remaining pages again; smaller runs finish sooner.
+It would have removed pages that have text, or somebody changed the outline in the meantime. Read it, change what you want to keep, and click **Apply**.
 
 ## Publishing
 
-### Publishing creates a second book
+### There is no wiki to choose from
 
-The destination was **removed** and added again, or pointed at a different instance: CourseForge forgot the book it made there. To pause a destination, use its switch instead of removing it. Delete the duplicate book in BookStack.
+The course's profile has none. Add it under **Profiles › Accounts**, as shown in [Your BookStack](connect-bookstack.md#put-it-into-courseforge).
 
-### Somebody edited a page in BookStack and CourseForge does not notice
+### Publishing fails
 
-CourseForge compares against what it last pushed, not against BookStack. **Force overwrite** re-sends every page and restores CourseForge's version. Edit in CourseForge rather than in the wiki.
+The card of the wiki quotes the message. [Your BookStack](connect-bookstack.md#try-it) and [Publishing](publishing.md#when-it-does-not-work) explain the usual ones. CourseForge tries again by itself, longer apart each time; **Retry** starts at once.
 
-### A push keeps failing on one wiki
+### There are two books now
 
-Read that destination's card and the publish log: the wiki's own error message is quoted. The other destinations carry on; the failed one is retried with growing pauses and can be retried by hand once fixed.
+The destination was removed and added again, so CourseForge had forgotten its first book. Delete one of them in BookStack. To pause a wiki, use its switch.
 
-### Code, diagrams and formulas show raw in BookStack
+### Somebody changed a page in BookStack
 
-BookStack needs help to render them: give the wiki a [BookStackDev look](bookstackdev.md) and paste its line into *Settings › Customization › Custom HTML head content*. If the loader is refused with a 403 in the browser console, add the wiki's origin to the look's allowed wikis.
+CourseForge does not notice, and overwrites it the next time it sends that page. If you want your version back now, tick **Force overwrite** and publish.
 
-### Cross references stay as plain text
+### Diagrams, formulas and code look raw
 
-The target was not published yet (it resolves on the next publish), does not exist under that title, or the marker is inside code. The publish log reports markers that could not be matched. See [Auto links](auto-links.md).
+BookStack needs a [look](bookstackdev.md) for that. If you have one: is the wiki switched on in it, with exactly the address the browser shows?
 
-## MCP clients
+### A link is only text
 
-### Every MCP request is 401 on Apache
+The page it leads to is not published yet, or has another title. Publish everything; the log names what it could not find. See [Links between pages](auto-links.md).
 
-Apache drops the `Authorization` header under CGI/FastCGI. The shipped `.htaccess` re-exposes it - make sure it is deployed and `AllowOverride` permits it - or use the `?token=` form of the URL.
+## Signing in, keys and security
 
-### The Claude desktop app cannot add the connector
+### I have forgotten my password
 
-Custom connectors are reached from the public internet, so `localhost` or a VPN-only address does not work. Use a public HTTPS hostname on port 443 or a tunnel, or use Claude Code (or the desktop app's Code tab), which connects from your machine. See [Connect an AI client](mcp.md#claude-desktop-app).
+An administrator sets a new one. If you are the only administrator: [If nobody can get in any more](accounts.md#if-nobody-can-get-in-any-more).
 
-### Tool calls time out while a page is being written
+### "Too many failed attempts"
 
-Raise the client's tool timeout (Codex: `tool_timeout_sec = 1800`) and the server's own limits. Claude Code aborts an HTTP call that is silent for five minutes (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`); Claude's chat connectors stop at 240 seconds. Writing pages in the client with `get_page_brief` / `write_page` avoids long server calls altogether.
+Wait fifteen minutes.
 
-## Updates
+### The fields for keys are grey
 
-### The update check fails with 403
+The server has not passed its security check. An administrator opens **Security** and follows the instructions.
 
-That is GitHub's rate limit of sixty unauthenticated requests an hour per address, usually shared with other sites on the host. The screen says when it lifts; set `updates.github_token` to raise the limit.
+### The security check says "could not be taken"
 
-### An update was rolled back
+The server cannot reach its own address. Enter the right one under **Settings › General › Public address**. If your web host does not allow a server to call itself, make sure by hand that `https://your-address/data/app.sqlite` gives an error, and accept the risk at the bottom of the screen.
 
-Read the log on **Administration › Updates** - it says which check failed. The previous version is running again, untouched. Common causes: PHP may not write to some files (a deploy that runs as a different user), or a disk filled up during the copy.
+### The security check says "hands out its private files"
 
-### After an update some screens look old
+Put the server right first, as described there. Then create new keys with your AI company and in BookStack, and enter them: the old ones may have been read.
 
-The browser is holding a stale `index.html`. CourseForge serves it `no-cache` and stamps every asset with the release, so a normal reload fixes it; if a proxy cached it, a hard reload does.
+## Installing and updating
 
-## Browsers
+### The page stays white
 
-### Diagrams do not render in the preview on Safari
+Nearly always an old PHP version. CourseForge needs 8.5.13 or newer. Web hosts often leave old websites on an old PHP; you can change it for each address.
 
-Mermaid 12 needs Safari 17.4 or later. The rest of the application works from Safari 16.4.
+### "The server is not configured correctly"
 
-### I am locked out after failed sign-ins
+`config/defaults.json` is missing. Copy all files of the release again.
 
-Five failures in fifteen minutes lock that address for fifteen minutes. Wait, or sign in from the address you last signed in from, which stays reachable.
+### The first screen cannot write the code
+
+Allow PHP to write to the folder `data` (permissions 775), and reload.
+
+### I have lost the first code
+
+Open the file again; the screen says where it is. If the file is gone as well: delete the open row in the table `invites` of `data/app.sqlite` and reload the page. A new code is written.
+
+### The check for updates fails with 403
+
+GitHub answers only 60 questions an hour for all websites on your server together. The screen says when it will answer again. A GitHub token under **Settings › Updates** raises the limit.
+
+### An update was undone
+
+The log under **Updates** says which test failed. The version before is running again, unchanged. Common causes: the web server may not write to some of the files, or the space ran out.
+
+### After an update something looks wrong
+
+Reload the page with `Ctrl` `F5`.
+
+## AI apps
+
+### Every request is refused (401)
+
+The key is not complete, or the connection was revoked. On some Apache servers the key gets lost on the way; make sure that the file `.htaccess` was copied along, or use the address that contains the key.
+
+### Claude cannot reach CourseForge
+
+A custom connector is called from the internet, not from your computer. So CourseForge has to be on a public address with https. An installation on your own computer or in a company network can be used with Claude Code instead.
+
+### The app stops in the middle of a long course
+
+That is its own limit. Start a new chat and say *"Go on with the course …"*. Everything written so far is stored. Best have it write one chapter per chat.
+
+### The app does not see all tools
+
+The connection is limited to certain groups, or your account is not an administrator. Rights cannot be added later; create a new connection.
+
+## Special cases
+
+### A model on my own computer forgets half of the instructions
+
+Ollama cuts long instructions off without saying so. Raise `OLLAMA_CONTEXT_LENGTH` there. Other programs have a similar setting.
+
+### Gemini answers "ACCESS_TOKEN_TYPE_UNSUPPORTED"
+
+Google has two kinds of keys, and not every one works everywhere. Create another one, or use Gemini through OpenRouter. See [AI providers](providers.md#google-gemini).
+
+### A Gemini batch came back empty
+
+Google throws away what is not finished after 48 hours. Hand the pages in again, in smaller portions.
+
+### A stopped batch stays open
+
+The company has to confirm first, and what it has finished is still collected. At OpenRouter some batches cannot be stopped at all; the run closes when the pages are back.
+
+### Diagrams do not appear in Safari
+
+They need Safari 17.4 or newer.
+
+## Still no answer?
+
+Ask on [GitHub](https://github.com/ZcarecroW/CourseForge/issues). Say what you did, what you expected and what happened, with the message word for word, and your version, which stands at the bottom left. Leave out keys and passwords.

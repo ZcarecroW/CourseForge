@@ -1,63 +1,83 @@
 ---
 title: Quality levels
-description: One choice for how much a course spends on research, planning and checking - what each level does, what it costs, and how to deviate from it.
+description: One choice for how much a course spends on research, planning and checking - what you get for it, what it costs, and which one to take.
+for: everyone
 ---
 
-A page that is current, does not repeat the others and gets its facts right costs more than one that does not try. How much more is worth it depends on the course, so CourseForge asks once: **which quality level?** The answer sets a dozen settings that would mean little one by one.
+> [!SHORT]
+> **Balanced** is right for most courses. Take **Lean** for short pages and drafts, and **Thorough** where mistakes are expensive or the subject changes quickly. You can switch at any time; finished pages stay as they are.
 
-## The four levels
+::shot quality | The four levels, on the tab Details of a course. The dialog for a new course asks the same.
+
+## Which one?
+
+| Your course | Level |
+|---|---|
+| A first draft, to see whether the idea works | **Lean** |
+| Short pages to look things up | **Lean** |
+| Staff training, school, hobby, most manuals | **Balanced** |
+| Software, law, medicine, tax: anything that was different two years ago | **Thorough** |
+| Anything where a wrong number does harm | **Thorough**, and somebody who knows the subject reads it |
+| A course from before version 5.6 that should go on exactly as before | **As in 5.5** |
+
+## What each level does
 
 | | As in 5.5 | Lean | **Balanced** | Thorough |
 |---|---|---|---|---|
-| Course researched before the outline | - | yes | yes | yes |
-| Chapters planned before they are written | - | yes | yes | yes |
-| Plans researched, with checked excerpts | - | - | yes, about 6 searches each | yes, about 12 searches each |
-| Pages continue the ones before them | - | - | yes | yes |
-| Facts checked after writing | - | - | - | yes |
-| Repeated passages corrected | - | - | - | yes |
-| Words a page | 3,000 - 15,000 | 1,000 - 2,000 | 1,500 - 3,500 | 2,500 - 5,500 |
-| Cost in tokens | | about a quarter less | about a third more | at least twice as much |
+| Looks up what is current before designing the course | - | yes | yes | yes |
+| Plans each chapter before writing it | - | yes | yes | yes |
+| Looks up the details for each chapter | - | - | yes, about 6 searches | yes, about 12 searches |
+| Every page reads the pages before it | - | - | yes | yes |
+| Checks each finished page against the facts | - | - | - | yes |
+| Shortens what an earlier page already explains | - | - | - | yes |
+| Words per page | 3,000 - 15,000 | 1,000 - 2,000 | 1,500 - 3,500 | 2,500 - 5,500 |
+| Cost | | about a quarter less | about a third more | at least twice as much |
 
-**Balanced** is what a new course starts on. Courses made before 5.6 are on **As in 5.5**, which adds nothing, until somebody chooses: an update must not make a running course more expensive.
+The cost is compared with the same course at 3,000 words per page and without research. [What it costs](costs.md) has examples in dollars.
 
-The costs compare with the same course at 3,000 words a page without research. They are calculated for Claude Opus 5.6 with assumptions about thinking and search results, not measured on yours. **Settings › Tokens used** shows what a course has really used, by kind and per page.
+New courses begin with **Balanced**. Courses made before version 5.6 are on **As in 5.5**, which adds nothing, until you choose something else: an update should not make a course more expensive without asking.
 
-## Choosing one
+## Changing it
 
-- In the **New course** dialog.
-- On a course's **Details** tab, at any time. The level applies to what is written from then on and never touches a finished page.
-- On a **profile**, for every course written with it, and under **Administration › Settings › Course defaults** for the whole installation.
+- In the dialog for a **New course**.
+- On the tab **Details**, at any time.
+- In the **profile**, for every new course that uses it.
+- For everybody: **Settings › Course defaults**, by an administrator.
 
-A decision made by hand beats the level, wherever it was made: a page length set on the profile, a check switched off on one chapter. The Details tab lists what you decided yourself, so it is clear why a level does not change it. **Reset this level** below the switches drops those decisions and keeps the quality level.
+If you have decided something yourself - a page length, for example - your decision counts, not the level's. The tab **Details** lists what you decided, so that you can see why a level does not change it.
 
 ## What the parts do
 
-**The course briefing** establishes what is true about the subject today, once, before the outline is designed. See [Research](research.md).
+**The course briefing** finds out what is true about the subject today, once, before the outline is made. See [Research](research.md).
 
-**A chapter plan** is made before the first page of a chapter is written, in one request on the outline model. It divides the chapter between its pages: which sections and examples each page gets, what it introduces, what it takes as known, what it leaves to others. And it carries the facts to teach from - with **Research each chapter plan** on, exact names, signatures and short code excerpts from the current documentation. That matters more than it sounds: told only *that* something changed, a model writes about the new version from its memory of the old one.
+**The chapter plan** divides a chapter between its pages before the first one is written: which sections, examples and facts belong to which page, and what a page may take as known. From Balanced on, the plan is researched and contains exact names, numbers and short examples. That matters more than it sounds. An AI that is only told *that* something has changed often still writes it the old way; given the details, it gets it right.
 
-**Write on from the earlier pages** gives each page the full text of the pages before it in its chapter. It continues them, with the same terms and examples. The pages of a chapter are then written one after another; different chapters still go side by side.
+**Reading the pages before it** lets a page continue where the last one stopped, with the same words and examples. That is why the pages of a chapter are written one after another.
 
-**Check facts after writing** compares the finished page with the briefing and the plan, and corrects what contradicts them. **Correct repeated passages** shortens a page where it explains again what an earlier page explains. Both answer with replacements for single passages, never with a new page, and the inspector's **context** tab shows each change with its reason.
+**The check** compares a finished page with the researched facts and with the earlier pages. It replaces single passages and leaves the rest word for word. You find every change, with its reason, on the tab **Content** under **context**.
 
-**Thinking effort** is not part of any level. It changes how much a model thinks, hardly how long a page gets - the length settings do that.
+## Reading and correcting the plans
 
-## Reading the plans
+::shot plans | The chapter plans, further down on the tab Details.
 
-**Details › Chapter plans** lists every chapter with its plan. Nobody has to go there: a run plans the chapters it needs. But a plan is the cheapest moment to correct a course, because no page has been paid for yet. Read it, edit it, or say what should be different and have it rewritten.
+You never have to go there; plans are made by themselves. But a plan is the cheapest place to improve a course, because no page has been paid for yet. **Read and edit** opens it:
 
-A plan stays in use when the outline changes. If the pages of its chapter changed, the list says so, and planning again is one button.
+::shot plan | The plan of one chapter. Change it like any text, or say what should be different and have it rewritten.
+
+If you change the outline after a plan was made, the plan stays in use, and the list says that the pages have changed. **Again** makes a new one.
 
 ## Finding repetitions
 
-**Details › Repeated passages** compares every page with every other - without a model, without tokens, across chapters. It works on the words two passages share, so it finds candidates: a page may recall something on purpose. **Compare** shows both passages side by side, **Correct** has the page model shorten the later one.
+**Repeated passages**, at the bottom of the tab **Details**, compares every page with every other one. No AI is involved, so it costs nothing, and it works in any language.
+
+What it finds are candidates: a page may repeat something on purpose. **Compare** shows both passages side by side. **Correct** has the later page shortened.
 
 ## In the batch queue
 
-A batch writes all its pages at once, so no page can read the one before it. The chapter plans carry the coordination alone, which is what they are made for. They have to exist first: the scheduler plans the missing chapters, then sends the batch. The checks of a Thorough course follow as a run of their own when the answers are in.
+In a provider's [queue](runs.md#batch-runs-half-price-within-a-day) all pages are written at the same time, so no page can read the one before it. The chapter plans keep them apart instead; missing ones are made before the batch is handed in. The checks of a Thorough course follow in a second run.
 
-For the best result on a course that is worth it, write live. For a large course on a budget, plan with research and write in the queue.
+For the best result, have the course written in the background. For a large course on a small budget, use the queue.
 
-## Over MCP
+## From an AI app
 
-A connected client gets the same: [`get_chapter_brief`](mcp.md#two-ways-to-write-a-course) hands it the planning first and then everything the chapter's pages need. It searches and writes on its own subscription, so on the server a level costs nothing. `create_course` takes a `quality_level`, `set_details` changes it, `find_overlaps` lists repetitions.
+A connected app gets the same: the assignment to research, then the plan of a chapter, then its pages. It searches and writes on its own subscription, so no level costs anything on the server. `create_course` takes a `quality_level`, `set_details` changes it, and `find_overlaps` finds repetitions. See [Working from an AI app](mcp.md).

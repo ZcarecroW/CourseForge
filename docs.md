@@ -1,403 +1,29 @@
-# CourseForge 5 — Documentation
+# CourseForge 5 — the technical background
 
-CourseForge is a self-hosted single-page application that uses AI — Anthropic,
-OpenAI, Google Gemini, OpenRouter, sixteen more gateways that speak OpenAI's API,
-or a model on your own machine — to design, write and publish complete courses
-into a [BookStack](https://www.bookstackapp.com/) knowledge base. It turns a
-one-line course brief into a structured book with chapters and pages, writes the
-actual teaching content, attaches tags and flashcards, and pushes everything into
-BookStack over its REST API.
+**You want to use CourseForge?** Then this is the wrong file. The documentation,
+with a picture of every step, is at
+**[zcarecrow.github.io/CourseForge](https://zcarecrow.github.io/CourseForge/)**:
+[your first course](https://zcarecrow.github.io/CourseForge/quick-start/),
+[how do I…?](https://zcarecrow.github.io/CourseForge/how-to/),
+[installation](https://zcarecrow.github.io/CourseForge/installation/).
 
-It can be driven from a browser or, over the Model Context Protocol, entirely
-from Claude Code or the Claude desktop app. Everything the browser can do, an
-MCP client can do — see [section 6](#6-providers-runs-and-the-claude-app).
-
-The shorter statement of the same material is [README.md](README.md). This file
-is the long one, and it explains why as well as what. The same material, arranged
-as guides with generated references for every setting, prompt slot and MCP tool,
-is at [zcarecrow.github.io/CourseForge](https://zcarecrow.github.io/CourseForge/).
+This file is for those who work on CourseForge, or run it and want to know why it
+does what it does. It is long, because it gives the reasons: what was tried, what
+went wrong, and which rule keeps it from going wrong again.
 
 ---
 
 ## 1. Using the application
 
-### The first run, and signing in
-
-A CourseForge that has never been used has no accounts. Opening it shows a setup
-screen that asks for the code in `INVITE-CODE.txt` — a file CourseForge has just
-written next to `index.html`, or into `data/` if it could not write there — and
-creates the first administrator from it. That account is signed in by the same
-request that creates it. [Section 2](#2-accounts-and-roles) explains what the
-code proves and why nothing else is needed at that moment.
-
-After that it is an ordinary sign-in. Five failed attempts (configurable) lock
-your IP address out for fifteen minutes. An account whose password was set by an
-administrator is asked to choose its own before it can do anything else.
-
-The **account** entry at the bottom of the sidebar is where you change your
-display name — the name shown against everything you create — and your password.
-A password needs at least ten characters and must differ from the old one. Your
-*user name* is the key every row you own is filed under and cannot be changed,
-by you or by an administrator; a new name means a new account and a transfer.
-
-The sidebar holds the **Workspace** — **Courses**, **Tags**, **Profiles**,
-**BookStackDev**, **Connect** — and, for an administrator, an **Administration**
-group below it: **Accounts**, **Settings**, **Prompts**, **Updates** and
-**Security**. Every entry carries its glyph, and the same glyph marks the same
-thing everywhere else in the application: the book is always a course, the
-sliders are always a profile, the plug is always a connection. At the foot are
-the **Guided tour** button, the theme control — light, dark, or **Auto**, which
-follows the system and keeps following it — the account entry, and sign out. On
-screens narrower than 1024 px the whole thing collapses into a drawer behind the
-☰ button. Pressing Tab on a fresh page offers a skip link past the navigation.
-
-### The guided tour
-
-The first time an account signs in, a tour starts by itself: a dimmed screen
-with one thing lit up at a time and a card beside it saying what that thing is
-for. It goes through every screen and, for an administrator, every group of
-settings — the workspace, the five tabs of a course, each tab of a profile,
-BookStackDev, Connect, then Accounts, every card of Settings, Prompts, Updates
-and Security — forty-odd steps in all, and a shorter set for a user, who has
-no administration screens. Skip it at any time with *Skip tour* or Escape; the
-arrow keys step through it. It is offered once — the server remembers that it
-was seen, per account — and the **Guided tour** button above the theme switch
-opens it again whenever you like. A step whose subject is not on screen (the
-course tabs on an installation with no course yet) is shown in the middle of
-the window and says so.
-
-Until **Administration › Security** has passed, every field that would store a
-secret is greyed out with a red mark, and a banner at the top of every screen
-says why. [Section 8](#8-installation) explains what is checked and how to pass
-it — or how an administrator accepts the risk in so many words.
-
-### Step 1 — Create a profile
-
-Open **Profiles** and create one. A profile has four tabs.
-
-**Accounts.** Add one or more *BookStack instances* (base URL, API token id and
-secret) and one or more *AI accounts*. More than one BookStack instance is worth
-adding even for a single course: a course chooses which of them it publishes
-into, and it may choose several. Every AI account has a **type**, and the fields
-change with it:
-
-| Type | What it needs |
-|------|---------------|
-| OpenAI | An OpenAI API key. The model picker is curated, because `/v1/models` returns embeddings, audio and every fine-tune mixed in with the chat models. |
-| Anthropic API | An `sk-ant-` key. The native Messages API and the Message Batches queue. |
-| Google Gemini (beta) | A Gemini API key. The native `generateContent` API — see the warning about Google's key migration in [section 6](#6-providers-runs-and-the-claude-app). |
-| OpenRouter | One key for every vendor OpenRouter fronts. Model ids carry a vendor prefix, as in `anthropic/claude-opus-5`. |
-| One of sixteen presets | A gateway that speaks `/chat/completions`: Groq, DeepSeek, Together, Fireworks, xAI, Mistral, Cerebras, DeepInfra, Nebius, Moonshot, Z.ai, a LiteLLM proxy, and the local servers Ollama, LM Studio, vLLM and llama.cpp. Picking one fills in the base URL and the quirks; the local ones ask for no key at all. |
-| Custom OpenAI-compatible endpoint | A base URL you type, with nothing assumed about it. CourseForge probes it for a model list and a batch queue without spending anything. |
-
-**Check this account** proves an account works before a course depends on it: it
-fetches the model list. For anything with a queue it also records what that queue can do
-for *this* key, which is a different question from what the endpoint offers.
-
-Secrets are stored server-side and never sent back to the browser: a stored
-secret shows as `•••••••• stored`, and leaving the field empty on save keeps it.
-The local presets have no secret to store at all.
-
-A profile cannot be deleted while a generation run is still open under it. A
-batch submitted with its credentials is collected with its credentials, and a
-profile deleted mid-run would leave that batch running — and billing — at the
-provider with nothing left here to collect it. Stop the run, or let it finish,
-and the profile can go.
-
-**Models & output.** Choose which AI account and model designs the **course
-outline** and which writes the **individual pages**, set temperature and a token
-ceiling, pick the **course language**, and decide how many pages are written **in
-parallel** (default 2, up to 12). The model box is a fuzzy search; *fetch list*
-pulls the live model list from the provider.
-
-Under the page slot there is one more switch: **write these pages through the
-provider's batch queue**. It appends `:batch` to the model, which is how
-CourseForge marks a slot for bulk generation at about half price — see
-[section 6](#6-providers-runs-and-the-claude-app). It is offered on the page slot
-only — the outline is a single call, and queueing one request means waiting a day
-for it — and it is disabled, with the reason underneath, when this account cannot
-queue. Where the provider names the models its queue accepts, those are listed
-beside it with the chosen one highlighted; where it does not, the box says so,
-because then a model can only be found unacceptable at submission time.
-
-**Content defaults.** What every course written with this profile starts
-from: the same elements and values the Details tab of a course decides, one
-level up, in the same editor. A profile that decides nothing passes the
-installation's defaults straight through. See [section 3](#3-content-details).
-
-**Prompts.** Every prompt CourseForge sends, in four groups, each documented and
-overridable *for this profile only* — on top of whatever an administrator has set
-for the whole installation. See [section 4](#4-the-prompt-library).
-
-**Look.** Each BookStack instance on the Accounts tab can wear a *look* — the
-BookStackDev configuration that decides how that wiki renders code, diagrams
-and formulas, and the one line to paste into its head. See
-[section 10](#10-bookstackdev).
-
-### Step 2 — Create a course
-
-In **Courses**, click **New course** and describe what should be taught, to whom
-and up to which level. Pick a profile. You land in the workspace, which has five
-tabs.
-
-#### Structure
-
-The tab is a split view, like the editor on the Content tab. On the left, the
-outline in a Markdown editor, highlighted as Markdown with the `{{Tag, Tag}}`
-markers picked out. On the right, what **Apply** would make of it, parsed as
-you type: the book title and its tags, the description, one box per chapter
-with its pages numbered, and a count of what is *new*, *moved* and kept. A page
-the outline no longer names is listed underneath in red, because applying
-deletes it with its text. The two halves scroll together, passage for passage,
-and the link in the toolbar unlinks them; *edit* and *preview* give either half
-the whole width.
-
-The AI sits in the panel on the right — a drawer behind the sparkle button on a
-narrower screen. **Design a new outline** sends the course prompt, the same one
-the Settings tab shows. **Request changes** asks the AI to revise the existing
-outline instead of designing a new one; it is told to reproduce every untouched
-title character for character, which is what keeps already-written content
-attached.
-
-**Apply** parses the Markdown into chapters and pages. Matching happens **by
-title**, so applying a revised outline preserves the content, the tags and the
-content details of everything whose title did not change. A rename detaches the
-content deliberately — the preview shows the renamed page as new and the old
-one as removed, which is the moment to notice. If the outline cannot be parsed
-at all, nothing is changed.
-
-**Page scopes.** Under each page title the outline carries one line, indented
-deeper than the page, naming what that page and no other page teaches:
-
-```
-2. Reactivity
-   What the chapter leaves the reader able to do …
-   1. Reactive state with ref and reactive
-      ref(); reactive(); when to use which; unwrapping in templates
-   2. Computed values and watchers
-      computed(); caching; watch(); watchEffect()
-```
-
-The scopes are how the pages divide the subject between them, and every page is
-written knowing every other page's scope — so the page on `ref` leaves `watch` to
-the page that owns it instead of teaching it a second time. An outline the AI
-designs comes with them; the preview shows each under its page and counts the
-pages that have none. For an outline from before 5.3, or pages added by hand,
-**Plan missing scopes** in the AI panel fills them in with one request for the
-whole course (the circular button plans every page afresh). A scope can also be
-edited like any other line of the outline, or on the Content tab's *context*
-inspector, where it sits above the extra context. See
-[What a page knows about the others](#34-what-a-page-knows-about-the-others-and-what-that-costs).
-
-#### Content
-
-Three panes on a wide screen:
-
-- **left** — the outline, with a coloured status dot per page (grey = not written,
-  amber pulsing = being written, blue = written, amber = changed since publishing,
-  green = published, red = failed), a filter, a search box, and the generation
-  controls.
-- **middle** — the editor: title, Markdown body in *edit*, *split* or *preview*
-  mode, word count, and a link to the published page. `Ctrl+S` saves. Leaving
-  the course with an unsaved edit — by the sidebar, the back arrow or the
-  browser's own close button — asks first, as every other screen does; so does
-  an outline edited and not applied on the Structure tab, and a destinations
-  list not saved on the Publish tab.
-- **right** — the inspector: **details**, **tags** and **context** for whatever is
-  selected. Below 1280 px it becomes a slide-over.
-
-Selecting a chapter instead of a page turns the middle pane into a chapter
-editor (title and goal) and points the inspector at the chapter.
-
-##### The Markdown editor
-
-The left half of the editor is a full Markdown editor rather than a text box.
-Headings, emphasis, links, quotes, list markers and inline code are highlighted
-as you type; a fenced block is highlighted in its own language, for a hundred
-and twenty-one of them. Two CourseForge-specific things are picked out as well,
-so a malformed one is visible before it is published: a cross-reference marker
-`(🔗 Exact Title)` and an Anki cloze deletion `{{c1::hidden text}}`.
-
-It behaves the way an editor is expected to. `Ctrl+F` opens find, `Ctrl+Z` and
-`Ctrl+Y` undo and redo, `Tab` indents, brackets close themselves, and long lines
-wrap instead of scrolling sideways. Undo history belongs to the page: switching
-to another page and back cannot undo into the wrong one.
-
-**Selected text** is drawn as a wash of the accent colour and nothing is allowed
-to paint over it: the current-line highlight steps aside while anything is
-selected, and the other copies of a selected word — which the editor marks for
-you — are ringed rather than filled, so the one you actually selected is never
-mistaken for one of its echoes.
-
-##### The preview
-
-The right half renders the page the way BookStack will.
-
-- **Code** is highlighted with the same grammars VS Code uses, in 232 languages.
-  A fence nobody has a grammar for stays plain — it is never an error.
-- **Every block carries a header** naming the language it is being rendered in,
-  and three controls that appear when the pointer is over it: **copy**, **line
-  numbers** and **line wrapping**. The last two apply to every code block on
-  every page, are on by default, and are remembered.
-- **Diagrams.** A ` ```mermaid ` block is drawn as you write it. A diagram that
-  does not parse shows Mermaid's own message, with the line and column, in place
-  of the picture — which is the point of having it here rather than discovering
-  it after a publish.
-- **Formulas.** `\( … \)` and `$$ … $$` are typeset — the same delimiters the
-  prompt library hands the AI and the ones BookStack renders. Until the
-  typesetter has loaded the LaTeX itself is shown, never a blank.
-
-A single `$` is left alone, so prices stay prices.
-
-##### Blocks with no language, or the wrong one
-
-An AI writes a lot of fenced blocks and does not always label them. When a fence
-says nothing, says `text`, or names something that turns out not to match what
-is inside it, CourseForge reads the block and works the language out — in the
-preview *and* in the editor, so both halves agree.
-
-It is built to decline. Each language is described by things that are hard to
-write by accident — `defmodule`, `#include <stdio.h>`, `let mut`,
-`{ get; set; }` — and a guess is only used when one language is well clear of
-every other. Braces and semicolons count for almost nothing. Program output, a
-directory tree, a table of results or a line of prose stays exactly as plain as
-it was, which is the behaviour that matters most: a wrong guess reads as a bug
-in the page.
-
-Three different amounts of evidence are required, depending on what is at stake:
-
-| The fence says          | What it takes to override it                    |
-|-------------------------|-------------------------------------------------|
-| nothing                 | a clear winner                                  |
-| `text`, `plain`, `none` | a strong one — the author may have meant it     |
-| a language              | an emphatic one, and only for a language the detector knows how to assess |
-
-So ```python holding a JSON document is corrected, and ```python holding
-unusual Python is not. Every language that was worked out rather than read off
-the fence is marked `auto` in the block's header, and hovering it says what
-happened — including which language the fence had asked for.
-
-`tools/detect-test.mjs` is the corpus this is checked against: sixty snippets
-that must be recognised, twenty-five that must not be, and the rule that a fence
-naming the right language is never overruled. It needs Node and nothing else,
-and nothing is generated from it.
-
-##### Linked scrolling
-
-In **split** mode the two halves scroll together, and the ⇅ button beside the
-mode switch turns that off and on. The choice is remembered.
-
-The two are matched on positions rather than percentages: every block in the
-preview knows which line of the Markdown it came from, and the scroll position
-is interpolated between those points. A page with one tall diagram or a long
-code block therefore stays aligned, which a percentage of the scroll height
-would not. Whichever half you last touched is the one that leads.
-
-The generation panel writes **all missing pages**, the **next N**, only the
-**failed** ones, or **rewrites everything**. It runs as many requests in parallel
-as the profile allows and can be stopped; pages that were already written are
-kept. Each page also has a **feedback** box for a targeted rewrite.
-
-The same panel offers to hand the work to the server instead, as a **run** — in
-the background from cron, or to the provider's batch queue — which is the right
-choice for anything you are not going to sit and watch. A run appears as a card
-with its own progress and is still there tomorrow. See
-[section 6](#6-providers-runs-and-the-claude-app).
-
-#### Details
-
-The course-wide defaults — see [section 3](#3-content-details). Also shows the
-auto-link status and a table of every chapter and page that overrides something,
-with a one-click way to make it follow the course again.
-
-#### Publish
-
-**Destinations** is the list of BookStack instances this course is published
-into. A course may have several — a staging wiki and a live one, the wikis of two
-departments — and each entry has its own shelf and holds its own book. Add one
-with **Add destination**, fetch that instance's shelves beside it, and **Save**.
-Each destination has a switch: off keeps everything already published there on
-record and simply leaves it out of the next push. **Remove** is the other thing,
-and the dialog says so: CourseForge forgets the book it made there, so publishing
-to that instance again later would create a second book beside the first.
-Pointing a destination at a *different* instance costs the same thing and asks
-the same question — to publish to both, add a second destination instead.
-
-The course **Settings** tab and `update_course`'s `bookstack_instance` still take
-a single instance, because for most courses "where does this publish" has one
-answer. What they set is the **first** destination, and naming a different
-instance replaces it: saying the course now publishes to B is saying it no longer
-publishes to A, which is what that field meant when it was the only one there
-was. Anything behind the first destination is left alone, and adding a second one
-is the list here.
-
-Then push **everything** or just the **book metadata** from the **All
-destinations** card, which speaks for every wiki that is switched on. Existing
-books, chapters and pages are updated in place — nothing is ever duplicated.
-Pages without content are skipped. **Force overwrite** re-sends even unchanged
-items, which is also what repairs a page somebody edited in BookStack by hand.
-
-**A push is a task.** Pressing the button writes it down and returns; the
-scheduler ([section 8](#8-installation)) works it in slices of one tick each,
-and the tab can be closed — or the laptop shut. A push interrupted half way, by
-a wiki that stopped answering, a host time limit or a process that died, is
-picked up again from the page it stopped at, never from the beginning: every
-item is written to the wiki and recorded before the next is looked at, and the
-task carries its place. Attempts are spaced out — half a minute, then a minute,
-two, five, ten, up to a quarter of an hour — and given up after
-`app.task_max_attempts` (twenty by default); **Retry** on a task that was given
-up on or stopped starts the counter again from where it got to, and **Stop**
-ends one, keeping whatever was already written. One wiki failing does not stop
-the others, and only the failed one is tried again. On an installation whose
-scheduler is not set up, or has stopped calling in, the tab works a queued task
-itself — one bounded slice per request, for as long as it stays open — and says
-so in a yellow strip; setting the scheduler up is what lets a push carry on
-with the tab closed.
-
-**The publish log** is the server's. Every line a task says — created, updated,
-skipped, recreated, the link pass, a failure with the wiki's own words — is
-written down as it is said and shown here whenever the tab is opened, grouped
-under its task with who asked, when, which attempt this is and the state of
-each wiki. It is the record of what happened while nobody was watching. *Clear*
-forgets the finished tasks and their lines; the thirty most recent are kept per
-course regardless.
-
-**Each destination has a card of its own.** Its book and shelf, how many pages
-it holds, how many are out of sync, how many written pages it does not hold at
-all, how its cross references resolve — each wiki resolves them against its own
-book — and what last happened to it: published a minute ago, failed and trying
-again, failed and given up, with the reason. *Publish here*, *Book only* and
-*Resolve links here* act on that wiki alone, which is the answer to one wiki
-having been down while the others were fine. The switch in the card's head
-pauses it; the bin removes it, with the dialog described above.
-
-The counts on the **All destinations** card are folded across the destinations
-that are switched on, which is what makes them worth reading: **published
-everywhere** means published in every one of them, and **out of sync
-somewhere** means at least one of them would be written to. Adding a second
-destination to a finished course therefore lights up immediately, which is
-exactly the state it is in.
-
-The card also holds **Resolve auto links** — see [section 5](#5-auto-links).
-
-#### Settings
-
-Rename the course, change its profile, switch on **AI tagging**, manage the
-course tags, and delete the course. Where the course publishes is shown here and
-edited on the **Publish** tab, because a course can have several destinations and
-one box cannot say which of three wikis two are.
-
-### Tags
-
-Tags are a reusable library (**Tags** in the sidebar) that can be attached to a
-course, a chapter or a page. A tag marked as **inheriting** flows down: from the
-course to every chapter and page, from a chapter to its pages. What gets pushed
-to BookStack is the *effective* set — own plus inherited.
-
-With **AI tagging** enabled, the model also proposes tags while designing the
-outline; they appear in violet and can be deactivated individually without being
-deleted. A deactivated tag is ignored everywhere: in prompts, in hashes and in
-BookStack. You can restrict the AI to a **tag pool**, optionally strictly.
+Every screen is described on the documentation site, and only there: described
+twice, one of the two is wrong after the next release.
+
+| Screen | On the site |
+|---|---|
+| Profiles | [Profiles](https://zcarecrow.github.io/CourseForge/profiles/) |
+| A course: Structure, Content, Details, Publish | [The outline](https://zcarecrow.github.io/CourseForge/outline/), [Writing pages](https://zcarecrow.github.io/CourseForge/writing-pages/), [Content details](https://zcarecrow.github.io/CourseForge/content-details/), [Publishing](https://zcarecrow.github.io/CourseForge/publishing/) |
+| Tags, BookStackDev, Connect | [Tags](https://zcarecrow.github.io/CourseForge/tags/), [Better-looking pages](https://zcarecrow.github.io/CourseForge/bookstackdev/), [Working from an AI app](https://zcarecrow.github.io/CourseForge/mcp/) |
+| Administration | [Accounts](https://zcarecrow.github.io/CourseForge/accounts/), [Settings](https://zcarecrow.github.io/CourseForge/settings/), [Prompt library](https://zcarecrow.github.io/CourseForge/prompt-library/), [Updates](https://zcarecrow.github.io/CourseForge/updates/), [Security](https://zcarecrow.github.io/CourseForge/security/) |
 
 ---
 
@@ -492,6 +118,9 @@ and the role it was for and how many of its places had already been used. Over
 MCP, `issue_invite` takes a `label` and `revoke_invite` an `invite_id`;
 `list_users` lists what is open.
 
+An invite is a permission somebody gave, so it ends with that somebody: an account
+that is deleted, switched off or demoted takes the invites it had issued with it.
+
 An invite grants nothing that reading the server's file system did not already
 grant, which is why an administrator is allowed to issue one at all. It is not,
 though, a recovery mechanism: issuing one needs an administrator session. An
@@ -501,12 +130,19 @@ a fresh code come back.
 
 A password needs at least ten characters — up from eight in 3.x — and is stored
 with `password_hash()` at the current default cost, rehashed on sign-in whenever
-that default moves. A user name may hold letters, digits, spaces and
+that default moves. Setting a new one ends every other session of the account,
+whoever sets it: a password is changed because somebody else may know the old
+one. A user name may hold letters, digits, spaces and
 `. _ @ + -`, and must start with a letter or a digit.
 
-Sign-in is throttled per IP address: five failures inside fifteen minutes lock
-that address out for fifteen minutes, all three configurable under
-**Settings → Security**. A missing account still costs one full hash
+Sign-in is throttled twice. Five failures inside fifteen minutes lock the
+*account* for the address they came from, for fifteen minutes; twenty lock the
+*address*, whichever names were tried from it. The two are apart because an office,
+a school or a mobile network is one address: with a single count, one colleague's
+forgotten password locked out all the others. A locked account can still be reached
+from the address its owner used last, so that nobody can lock somebody out by
+typing wrong passwords. All of it is configurable under **Settings → Security**. A
+missing account still costs one full hash
 comparison, so "no such user" and "wrong password" take the same time. A
 *disabled* account is told that it is disabled, which is a real answer rather
 than a guess to be throttled.
@@ -622,7 +258,7 @@ the kind of difference nobody finds until the data is already wrong.
 | The course, its chapters and its pages | move |
 | The run history | moves — it is stored against the owner's name, and a course whose runs stayed behind looks to the new owner as though it had never been generated |
 | The tag links | are re-pointed at the receiving library, matched by name, and what is missing there is created |
-| The profile | is **cleared**, not shared. It carries an API key and belongs to the old owner; the new owner picks one of their own before the course can generate anything |
+| The profile | is **cleared**, not shared. It carries an API key and belongs to the old owner; the new owner picks one of their own before the course can generate anything. What it had *decided* - elements, lengths, the quality level - is written into the course first, so that the next page looks like the last one |
 | The published book | is untouched. It lives in BookStack and CourseForge does not own it — publishing again needs a profile with a BookStack instance of the same name |
 
 Two cases are reported rather than quietly absorbed. A tag that already exists
@@ -658,8 +294,12 @@ Every page is assembled from *elements* that can be switched on or off, and
 *values* that size them. Both are set at four levels and inherited downwards:
 
 ```
-catalogue defaults  →  profile  →  course  →  chapter  →  page
+catalogue defaults  →  quality level  →  profile  →  course  →  chapter  →  page
 ```
+
+The quality level is one choice, made on the course, the profile or for the whole
+installation, that fills in a dozen of these at once; whatever anybody decided by
+hand beats it.
 
 The catalogue is the merge of `config/defaults.json`, which ships with the
 release, and whatever this installation has overridden in `data/config.json` —
@@ -747,6 +387,12 @@ A value box shows your own number, or nothing plus the inherited number as a
 greyed placeholder; the ✕ next to it goes back to inheriting. A value whose
 element is currently off is dimmed, because it changes nothing.
 
+The two lengths may be decided in different places and then contradict each other:
+a course that asks for 4,000 words at least and a page that allows 1,500 at most.
+The decision closer to the page counts, and the other one follows it. If only one of
+the two is set, the prompt says "at least" or "at most" - for a while it asked for
+"between 800 and 0 words".
+
 The catalogue itself lives in `config/defaults.json` under `details`, as
 `features` and `params`. Adding a fifteenth element means adding one entry
 there plus its two prompt slots — no code change, no migration. Because it
@@ -781,7 +427,7 @@ apart:
 | Who | How |
 |---|---|
 | An MCP client — Claude Code most usefully | `get_research_brief` → it searches with its own tools → `store_research` |
-| The course's own outline model, if it can search | Anthropic, Gemini, OpenRouter, and the OpenAI models that have one: by itself before the outline is generated, or with **Research now** |
+| The course's own outline model, if it can search | Anthropic, Gemini, OpenRouter and OpenAI: by itself before the outline is generated, or with **Research now** |
 | A person | Course → **Details** → **Course briefing** |
 
 The panel a person writes it in is the same split the Content tab gives a page:
@@ -831,6 +477,13 @@ The briefing is capped at **12,000 characters**, cut at a line boundary, and the
 cap is the reason: this text rides in the context of every page, so it is paid
 for once per page. Twelve thousand characters is about three thousand tokens; a
 five-hundred-page course pays that five hundred times.
+
+**Nobody is told to search who cannot.** A model without a search tool that is asked
+to look something up and to name its sources makes both up. So whether a request
+asks for research depends on the profile's model, on the provider, and on the way
+the page is written: the batch queues of OpenAI and OpenRouter have no search, and
+Anthropic's and Gemini's have. An estimate says so before a run starts. A connected
+client that cannot search says so too, and is told how to go on without.
 
 The prompt slot that carries it is `research_block`, in the **Structure** group
 of the prompt library, and it renders `{{research_block}}` — the findings with
@@ -913,7 +566,7 @@ difference between a typo and a page-long cascade.
 
 It runs where the page is stored, which is the one place all three roads meet:
 the browser's generator, an overnight batch, and a page a connected client wrote
-through `store_page`. It sees a page's Markdown and nothing else, so it never
+through `write_page`. It sees a page's Markdown and nothing else, so it never
 touches the outline: the titles there are matched byte-for-byte when a structure
 is applied, and a title quietly rewritten by a generator would be a page quietly
 deleted and recreated. Correcting the titles too is a thing you ask for, and 3.3
@@ -983,7 +636,7 @@ every prompt.
 A page is now told three things instead.
 
 **What every page owns.** The outline carries a scope under every page (see
-[Structure](#structure)), and the page prompt carries the *course map*: every
+[The outline](https://zcarecrow.github.io/CourseForge/outline/#scopes-how-pages-stay-out-of-each-others-way)), and the page prompt carries the *course map*: every
 chapter, and every page numbered `chapter.page` with its title and its scope.
 The model writing page 2.1 can see that `watch()` belongs to 2.2 and leave it
 there, mentioning the page instead of teaching it. The scopes are planned once,
@@ -1039,7 +692,7 @@ researched facts, which always come along.
 
 ## 4. The prompt library
 
-Every instruction CourseForge sends is a named slot. There are forty-eight of
+Every instruction CourseForge sends is a named slot. There are fifty-nine of
 them, they ship in `config/defaults.json`, and they can be overridden in two
 places:
 
@@ -1068,7 +721,7 @@ deliberate:
 
 Both screens show the description of each slot and offer clickable chips for the
 placeholders that slot understands; clicking one drops it at the cursor.
-Forty-eight slots is too many for one long page, so both are three panes of
+Fifty-nine slots are too many for one long page, so both are three panes of
 narrowing scope — group, slot, editor — with a search that ignores the groups
 entirely, because the usual question is "where is the one about diagrams" rather
 than "show me group three".
@@ -1080,8 +733,8 @@ on — a prompt is a Markdown-ish template, and it is easier to read as one.
 | Group | Slots | Sent when |
 |---|---|---|
 | **Global** | 3 | with every request: persona, language reminder, audience |
-| **Course structure** | 8 | designing or revising an outline, researched facts, planning page scopes |
-| **Page writing** | 9 | writing one page: persona, formatting, length, course and chapter context, the brief, written neighbours, feedback |
+| **Course structure** | 13 | designing or revising an outline, researched facts, chapter plans, planning page scopes |
+| **Page writing** | 15 | writing one page: persona, formatting, length, course and chapter context, the brief, written neighbours, feedback, and the check afterwards |
 | **Content details** | 28 | one *enabled* and one *disabled* text per element |
 
 The handful of slots the pipeline cannot work without (`page_system`,
@@ -1165,6 +818,12 @@ re-sent.
 3. a unique prefix — `(🔗 Reactivity)` finds *Reactivity in depth*,
 4. the closest match above a similarity floor.
 
+Of two titles that are equally good, the one in the page's own chapter wins, which is
+what a reference to "Exercises" means. `C++` and `C#` are different titles although
+only their punctuation differs. A guess of the fourth kind is remembered: comparing
+every reference that leads nowhere with every title took a large course half a minute
+each time it was opened.
+
 ### What happens in each case
 
 | Situation | Result |
@@ -1243,6 +902,19 @@ The same judgement is used by the live path and by the batch path in every
 adapter — one implementation, so a queued page and a live page refuse exactly
 the same answers.
 
+**What happens after a failure** depends on what kind it is, and every failure says of
+itself which one:
+
+| Kind | Examples | What a run does |
+|---|---|---|
+| **Busy** | 429, 529, *overloaded* | Waits, longer each time, up to about twenty times. The page keeps its attempts, because nothing was wrong with it. A search that is being resumed waits in place instead of starting over. |
+| **Lost** | a connection that broke, a gateway's own error page, no memory | Asks again, up to `app.cron_max_attempts` times (3). The answer may have been given and is charged for if it was, so not more often. |
+| **Final** | a wrong key, a model that does not exist, a refusal, an answer cut off at the limit, the provider's own spending cap | Not repeated. The page is marked failed with the provider's reason. |
+
+Until 5.6 there was one kind. A provider that was busy for a minute used up every
+attempt of every page in the run, and a wrong key was tried with every page of the
+course.
+
 The other differences are ordinary translation work, handled so the generators
 never see them.
 
@@ -1295,12 +967,9 @@ comes back in `candidates[]` rather than `choices[]`.
 > — because that envelope is the only thing that distinguishes a wrong key from
 > a key type the endpoint will not take.
 
-**OpenRouter** carries the vendor prefix in the model id (`anthropic/claude-opus-5`)
+**OpenRouter** carries the vendor prefix in the model id (`anthropic/claude-opus-5.6`)
 and its own routing suffixes (`:free`, `:nitro`) which are typed in rather than
 picked from the list.
-
-**The subscription account** has no temperature and no token ceiling to set.
-Those fields are ignored for it, not silently applied.
 
 ### The presets
 
@@ -1316,18 +985,18 @@ Each row carries a base URL, which parameters that gateway 400s on rather than
 ignoring, which field the output ceiling is called, what its model list is like,
 a documentation link, and two honesty flags. `batch` is `true`, `false` or
 `probe` — the last meaning nobody can know without asking with a real key.
-`verified` says whether the row was read off live documentation on 2026-08-24 or
-written from general knowledge; **only the Groq row is marked verified**, and an
-unverified base URL is a suggestion that a probe has to confirm before any badge
-in the UI claims anything about it.
+`verified` says whether the row was read off the gateway's own documentation, last on
+30 November 2026; only the row for Z.ai was not. An unverified base URL is a
+suggestion that a probe has to confirm before any badge in the UI claims anything
+about it.
 
 The sixteen presets, plus the escape hatch:
 
 | Group | Presets |
 |---|---|
-| Hosted, queue confirmed | `groq` |
-| Hosted, queue unknown until probed | `deepseek`, `together`, `fireworks`, `xai`, `cerebras`, `deepinfra`, `nebius`, `moonshot`, `zai` |
-| Hosted, no OpenAI-shaped queue | `mistral` |
+| Hosted, with an OpenAI-shaped queue | `groq`, `deepinfra`, `moonshot` |
+| Hosted, queue unknown until probed | `cerebras`, `nebius` |
+| Hosted, no queue of that shape | `deepseek`, `together`, `fireworks`, `xai`, `mistral`, `zai` |
 | Local / self-hosted | `ollama`, `lmstudio`, `vllm`, `llamacpp` — no queue at all; and `litellm`, which is probed like a hosted one because a proxy has whatever queue its backends have |
 | Escape hatch | `custom` — any base URL you type, with nothing assumed |
 
@@ -1359,11 +1028,15 @@ still there, still counting. The button offers whichever of the two the course i
 set up for, with "or write them now, in this tab" underneath. The distinction
 that matters is not batch versus live — it is browser versus server.
 
-Two rules keep the three from tripping over each other:
+Three rules keep the three from tripping over each other:
 
-- A page that belongs to a run cannot be started again — not by a second run,
-  not by the in-tab generator, not by the Regenerate button. The database
-  enforces it, so two browser tabs cannot both start the same course.
+- A page that is being written, or belongs to a run, cannot be started again — not
+  by a second run, not by the in-tab generator, not by the Rewrite button, not over
+  MCP. The database enforces it, so two browser tabs cannot both start the same
+  course. The claim is renewed while the model is being waited for and is free three
+  minutes after its holder has fallen silent.
+- What a person writes while a model is at the same page is the newer text, and
+  stays. The model's answer is not applied.
 - A batch answer that arrives for a page somebody has since written another way
   is discarded rather than applied, and reported as "already written".
 
@@ -1372,9 +1045,11 @@ page not yet written is released. A batch is stopped at the provider's pace. The
 cancel is asynchronous everywhere, and the batch keeps whatever it answered
 before the request landed, so the run stays open until the provider reports the
 batch cancelled — the next check then collects the pages that were finished,
-releases only the ones that never ran, and closes the run. OpenRouter has no
-cancel route at all; a run there stays open and says so, and its pages arrive
-when the provider is done with them.
+releases only the ones that never ran, and closes the run. OpenRouter can stop the
+batches of some vendors and for some accounts; where it cannot, the run stays open
+and says so, and its pages arrive when the provider is done with them. Deleting a
+course stops its batch at the provider first, and an AI account stays in its profile
+until the last batch sent with it has been collected.
 
 Setting up the scheduler is in [section 8](#8-installation), along with what a
 tick does and how `cron_workers` turns into parallelism. Until it is running, the
@@ -1386,9 +1061,9 @@ Batch APIs answer within a day instead of straight away, and cost about half as
 much. CourseForge exposes that through a suffix on the model name:
 
 ```
-claude-opus-5:batch
-gpt-5.2:batch
-anthropic/claude-opus-5:batch
+claude-sonnet-5-6:batch
+gpt-6-luna:batch
+anthropic/claude-opus-5.6:batch
 ```
 
 The suffix is CourseForge's own marker, not part of any provider's model id — it
@@ -1399,8 +1074,8 @@ generation by editing one string, or by ticking the box in
 **Profiles → Models & output**.
 
 **On OpenRouter the convention collides with reality**, and the collision is
-resolved rather than lived with. OpenRouter's catalogue contains sixty-one real
-model slugs that themselves end in `:batch`. The two readings happen to agree —
+resolved rather than lived with. OpenRouter's catalogue contains close to a hundred
+real model slugs that themselves end in `:batch`. The two readings happen to agree —
 the discount comes from using the Batch API, not from the suffix — so the adapter
 removes the ambiguity: routing variants never enter the model picker, a slug is
 split on its last colon, and what goes upstream is always the plain one. The
@@ -1453,8 +1128,9 @@ the contract — `endpoint` and `model` have to be on the wire before `requests`
 an otherwise valid body comes back 400 — and that neither a request cap nor a
 byte cap is published. The only evidence that a ceiling exists is a typed
 `payload_too_large` error, so the limits are a guess: a submission is chunked
-against them, halved once if a chunk is refused, and sent as however many batches
-that takes. One run can therefore stand behind several OpenRouter batches, whose
+against them, halved if a chunk is refused, and sent as however many batches
+that takes. If one of them is refused for good, the pages in the others are kept and
+collected, and only the refused ones are handed back. One run can therefore stand behind several OpenRouter batches, whose
 ids live in the handle and are polled as one aggregate state. The file lane
 refuses a run that needs more than one batch, and is right to, because its limits
 are published numbers.
@@ -1540,6 +1216,11 @@ does the provider say its queue takes this model. A badge drawn from the preset
 table alone would be wrong for every gateway whose queue turns out to be
 per-account.
 
+**What a submission weighs is known before it is built.** Every body is written to a
+file in the data directory, row by row, rather than held in memory, and a submission
+that would not fit into what `memory_limit` leaves is refused with that reason instead
+of ending the worker half way.
+
 **`estimate_run`** answers the same question with numbers attached: how many
 pages, which model and provider, whether it would go to the background worker or
 to the queue, and roughly how many input and output tokens are involved. The
@@ -1601,9 +1282,9 @@ same machine you signed in on. On a server somewhere else the answer is to turn
 it around: Claude runs where you are, CourseForge stores the work, and no
 credential ever reaches the server.
 
-CourseForge 3.2 offered six tools, all of them variations on "here is a writing
-brief, give me the page back". That is still here and is still the cheapest way
-to write a course. 4.0 adds the other half — everything the browser can do.
+It started with six tools, all of them variations on "here is a writing brief, give
+me the page back". That is still the cheapest way to write a course; since 4.0 there
+is the other half as well — everything the browser can do.
 
 **Setting it up.** Open **Connect**, create a connection, choose which tool
 groups it may use, and copy the line it gives you:
@@ -1613,9 +1294,9 @@ claude mcp add --transport http courseforge https://your-install/api/mcp.php \
   --header "Authorization: Bearer cf4_…"
 ```
 
-The Claude desktop app's **Settings → Connectors → Add custom connector** takes a
-URL and nothing else, so the same screen offers a second form with the token in
-the address:
+The Claude desktop app takes a remote server as a **custom connector** (*Customize →
+Connectors → Add*). It can send request headers, but not in every organisation yet, so
+the same screen offers a second form with the token in the address:
 
 ```
 https://your-install/api/mcp.php?token=cf4_…
@@ -1682,19 +1363,24 @@ worth knowing about:
   by name rather than quietly narrowed. So a token can copy itself or make
   something smaller, never something larger. The browser has no such limit,
   because a person signed in with a password *is* the account rather than a
-  delegation of it. `list_scopes` reports the ceiling.
+  delegation of it. `list_scopes` reports the ceiling. A connection made this way ends
+  with the one that made it, whether that is revoked or expires.
 
 Three things the browser does have no MCP equal, and never will: signing in,
 redeeming an invite and first-run setup all create or resume the very credential
 a tool call needs before it can happen at all. `revoke_my_connection` is the
 nearest thing to signing out, and it is permanent rather than resumable.
 
-### The twelve tool groups
+### The tool groups
 
-There are one hundred and seven tools. They are not listed here, because `tools/list`
+There are a hundred and fifteen tools. They are not listed here, because `tools/list`
 lists them and every one carries its own description, its arguments and an
 annotation saying whether it reads, writes, destroys or spends money. What is
 worth knowing is the shape.
+
+An argument a tool does not have, or cannot read, is refused by name rather than
+ignored. Ignoring one turned `start_run` with a misspelt `page_ids` into a run over the
+whole course, and a connection "for thirty days" into one for ever.
 
 If you only remember one of them, remember **`get_next_step`**. It reads the
 database and says which single call moves a course forward, why, and with what
@@ -1705,8 +1391,8 @@ to be told it twice.
 |---|---|---|---|
 | **account** | 9 | Who you are connected as, your own display name and password, your own connections. Never anybody else's. | no |
 | **courses** | 7 | List, read, create, rename and delete courses, what a course has used, and `get_next_step`, which says what to do next | no |
-| **research** | 4 | The briefing for the subject: what to look up, where to store what was found, or have CourseForge research it | yes |
-| **structure** | 6 | The outline: read the brief, write one, preview it, have CourseForge design it, or plan what each page alone teaches | yes |
+| **research** | 3 | The briefing for the subject: what to look up, and where to store what was found | no |
+| **structure** | 7 | The outline: read the brief, write one, preview it, have CourseForge research the course and design it, or plan what each page alone teaches | yes |
 | **pages** | 14 | Read the brief of a chapter or a page, store plans and pages, edit them, find repeated passages, or have CourseForge plan, write and check | yes |
 | **details** | 5 | The switchable elements and values and the quality level, at course, chapter or page level | no |
 | **tags** | 8 | The tag library and what is tagged with what | no |
@@ -1720,7 +1406,7 @@ The ten or so that matter:
 
 | Tool | What it does |
 |---|---|
-| `get_next_step` | Where a course has got to and the one call that moves it forward. Works the answer out from the database every time, so it is right after a restart, a lost context window or a change of client — there is nothing to remember and nothing to resume. Says when there is nothing left. Costs nothing. |
+| `get_next_step` | Where a course has got to and the one call that moves it forward. Works the answer out from the database every time, so it is right after a restart, a lost context window or a change of client — there is nothing to remember and nothing to resume. Says `running` while a run is at the course, instead of sending the client into the same pages; how to go on when the client cannot do the research a course asks for; and that the wiki is behind, rather than that a course is done. Costs nothing. |
 | `whoami` | The account this connection belongs to, its role, and what this installation can currently do — including whether the scheduler is running, so background runs are possible. The first thing to call. |
 | `list_courses` | Every course this account can see, with its progress. An administrator sees every account's, each marked with its owner. |
 | `create_course` | An empty course from a one-line brief. It has no outline yet. |
@@ -1729,13 +1415,14 @@ The ten or so that matter:
 | `get_page_brief` | The same for a single page, or to rewrite one. |
 | `find_overlaps` | The passages two pages of a course share, across chapters. Costs nothing: it compares words, not meanings. |
 | `plan_page_scopes` | CourseForge plans, in one request, the scope of every page that has none - what that page and no other page teaches - and writes it into the outline. `all` plans every page afresh. |
-| `write_page` | Stores the Markdown of one page, and says how many are still unwritten, so a loop knows when it is finished. |
+| `preview_structure` | How an outline is understood and, with a `course_id`, what applying it would create, keep and delete. |
+| `write_page` | Stores the Markdown of one page, and says how many are still unwritten, so a loop knows when it is finished. With the `content_hash` the page was read with, it refuses to go over a text that has changed since. |
 | `estimate_run` | What `start_run` would do with the same arguments, without doing it. Free, because the prompts it measures are built and thrown away. |
 | `start_run` | Queues a set of pages on the server and returns at once. Survives the client disconnecting, the session ending and a restart of the server. |
 | `poll_run` | Asks the provider *now* whether a batch has finished and writes home everything that has, instead of waiting for the next scheduler tick. Safe to call as often as you like. |
 | `fix_typography` | Sets the punctuation of a course, a chapter or one page that is already written — quotation marks, apostrophes, ellipses, dashes and spacing, the way the course language does. Costs nothing, changes nothing the second time, and `preview` says what it would do without doing it. |
 | `publish_course` | Pushes the course into BookStack: creates the book, puts it on the shelf, creates or updates every chapter and page with its effective tags, skips what has not changed, and resolves cross references afterwards. |
-| `list_pages` | Every page in reading order with its status and its word count — the count `get_page` and the browser report, over the Markdown as it is stored; Chinese and Japanese count by character. |
+| `list_pages` | Every page in reading order, or those of one `chapter_id`, with its status and its word count — the count `get_page` and the browser report, over the Markdown as it is stored; Chinese and Japanese count by character. |
 | the admin ones | `list_settings` / `set_settings` / `reset_setting`, `generate_cron_token` / `get_cron_url`, `list_users` / `create_user` / `update_user` / `delete_user`, `issue_invite` / `revoke_invite`, `transfer_course`, `get_diagnostics`, `get_audit_log`, `list_connections` / `revoke_connection`, `get_prompts` / `set_prompts`, and `check_for_update` / `install_update` / `rollback_update`. |
 
 ### The two ways to write a course, and what each costs
@@ -1744,8 +1431,8 @@ This is the most important thing on this surface, and it is the one decision a
 model cannot work out from a tool description — which is why the server says it
 in its own instructions rather than leaving it to be inferred.
 
-**You write it.** `get_page_brief` hands you the *same* prompt CourseForge would
-have sent a model itself: the persona, the formatting contract, the content
+**You write it.** `get_chapter_brief`, or `get_page_brief` for a single page, hands you
+the *same* prompt CourseForge would have sent a model itself: the persona, the formatting contract, the content
 details resolved for that page, the course map with what every page owns, the
 page's place in it, and what came before and what comes next. You write the page and store it with
 `write_page`. **This spends nothing on the server.** The work happens inside the
@@ -1775,12 +1462,13 @@ if you want *CourseForge itself* to do the writing (`generate_structure`,
 profile for the BookStack credentials rather than for the AI ones.
 
 Everything else — the outline, every page, the content details, the tags — can
-be done by the client. The four tools that matter take nothing but a course:
+be done by the client. The tools that matter take nothing but a course:
 
     get_structure_brief  ->  you design the outline  ->  apply_structure
-    get_page_brief       ->  you write the page      ->  write_page
+    get_chapter_brief    ->  you plan the chapter    ->  store_chapter_plan
+    get_chapter_brief    ->  you write its pages     ->  write_page
 
-None of those four calls a model, none needs a credential, and none needs a
+None of those calls a model, none needs a credential, and none needs a
 profile. On an installation that will never have an AI account, leave Profiles
 empty and never assign one.
 
@@ -1841,7 +1529,7 @@ one issued for `apply_structure` cannot be redeemed against `delete_course`.
 ### Scopes
 
 A connection may be narrowed to some of the tool groups, so a token that only
-writes pages cannot delete a course or read your settings. Four rules hold it
+writes pages cannot delete a course or read your settings. A few rules hold it
 together:
 
 - **Scopes narrow, they never widen.** Every tool runs as the actor the token
@@ -1851,9 +1539,10 @@ together:
 - **`admin` is gated on the account, not on the token.** A normal account's
   connection cannot have it, whatever the token asks for, and there is no way to
   grant it.
-- **`account` is never narrowed away.** It holds nothing but "who am I", "what
-  are my own connections" and "change my own password", and a connection that
-  cannot answer the first of those is harder to use for no gain in safety.
+- **`whoami` is never narrowed away.** A connection that cannot answer "what am I
+  connected as" is harder to use for no gain in safety. That is a property of the one
+  tool and not of its group: `account` also holds "change my password" and "revoke my
+  connections", and a token for writing pages has no business with either.
 - **The role is read on every request.** It is not frozen into the token, so a
   demotion or a disabled account takes effect immediately rather than whenever
   the client happens to reconnect.
@@ -1904,7 +1593,8 @@ cache scope is `private` and not negotiable, because the tool list depends on th
 account and the connection's scopes, so one client's list must never be served to
 another from a shared cache.
 
-Two smaller rules. A request with no version at all is treated as `2025-03-26`,
+Three smaller rules. JSON-RPC batches, which one legacy revision had, are refused. A
+request with no version at all is treated as `2025-03-26`,
 which is what the specification allows a server supporting older clients to do.
 And where the modern routing headers `Mcp-Method` and `Mcp-Name` are present they
 must match the body — a load balancer routing on the header while the server acts
@@ -1923,22 +1613,23 @@ A hundred-odd tools is a lot to put in front of a model, and it is not free.
 Every tool's name, description and input schema is sent to the model on the
 requests where the surface is in play, and that is context the conversation does
 not get to use. This is the main reason to narrow a connection's scopes even when
-you trust it completely: a token for writing pages that carries the `pages`,
-`courses` and `account` groups puts eighteen tools in front of the model instead
+you trust it completely: a token for writing pages that carries the `courses`,
+`research` and `pages` groups puts about two dozen tools in front of the model instead
 of all of them.
 
 Two limits are worth knowing about because CourseForge works around them rather
 than hitting them:
 
-- **Claude Code truncates a server's instructions at two kilobytes.** The text
+- **Claude Code truncates a server's instructions at 4,096 characters.** The text
   the endpoint sends about itself therefore puts the useful part first and stays
   short — it names the two ways a course gets written, because that is the one
   decision a model cannot work out from a tool description, and little else.
-- **Claude Code truncates a tool result at 25,000 tokens by default.** A finished
-  course goes through that several times over. A tool that can legitimately
-  return a great deal declares a larger ceiling in the `_meta` slot the protocol
-  reserves for client hints — `get_course` with `include_content` is a whole book
-  — rather than being silently cut off half way through a page.
+- **Claude Code moves a tool result over 25,000 tokens or 50,000 characters into a
+  file.** A tool that can legitimately return a great deal declares a larger ceiling in
+  the `_meta` slot the protocol reserves for client hints. And every answer is bounded
+  here as well, counted in characters: a long course comes in parts, and says how to ask
+  for the next part before it says anything else, because the end is what a client cuts
+  off.
 
 The tool list itself may be cached by a modern client for ten minutes, which is
 right: the surface only changes when the installation is updated.
@@ -1991,12 +1682,12 @@ told that the install directory is not writable can go and fix that.
 | Updates are switched on | yes | `updates.enabled` off means CourseForge never contacts GitHub and never replaces its own files |
 | A repository is configured | yes | there is nowhere to fetch from otherwise |
 | PHP can open a zip archive | for a zip release | releases are zips; a fork shipping a tarball needs `ext-phar` instead, which the archive layer reports for itself |
-| PHP may write to the installation | yes | it is about to rewrite the document root, and a deploy that runs as a different user than PHP is the usual reason this fails |
+| PHP may write to the installation | yes | it is about to rewrite the document root, and a deploy that runs as a different user than PHP is the usual reason this fails. Asked by writing in the root and in every folder below it, not by looking at permissions: under `open_basedir` the look alone is a warning, which 5.4 to 5.5.2 took for a no |
 | PHP may write to the data directory | yes | the download, the staging tree and the backup all live under `data/` |
 | No update is already running | yes | one at a time, across every tab and every cron worker |
 | A newer version is available | yes | reinstalling the same version is not an update |
 | No generation run is in flight | **no** | a warning. Pages are stored as they finish so nothing is lost, but a worker mid-request is cut off by the swap and its page retried on a later tick |
-| There is room for the download and a backup | **no** | a warning, sized at three times the release: download, extraction, backup |
+| There is room for the download and a backup | **no** | a warning, at about 60 MB: download, extraction, backup |
 
 `php tools/update.php --status` prints the same rows, with `OK`, `WARN` or
 `FAIL` against each. The command-line tool is also the only way in when the web
@@ -2020,7 +1711,8 @@ application has stopped answering.
    — a zip may contain `../../etc/passwd`, and a library that extracts it
    faithfully is doing exactly what it was asked to.
 4. **Confirm it is CourseForge** by looking for `src/bootstrap.php`,
-   `config/defaults.json` and `api/index.php` in the staged tree.
+   `config/defaults.json` and `api/index.php` in the staged tree — that it is newer
+   than what is installed, and that this server's PHP is new enough for it.
 5. **Warm up.** Every class the rest of the update needs is loaded now, while
    the old files are still on disk. A class first autoloaded *after* the swap
    would be read from the new release and dropped into a process full of the old
@@ -2036,7 +1728,9 @@ the web server is pointed at and its parent belongs to the hosting account
 rather than to the site — and the script performing the rename is inside the
 directory being renamed, which on some platforms pulls the ground out from under
 the running request. Walking the release file by file is slower, entirely
-undramatic, and can be undone.
+undramatic, and can be undone. Every file is written under a temporary name and
+renamed into place, so a disk that fills up half way leaves whole files, and an update
+that fails puts back what it changed and nothing else.
 
 **`data/` is never touched, whatever the archive contains.** That is the whole
 bargain of the two-layer configuration. `INVITE-CODE.txt`, `.git` and `.github`
@@ -2115,9 +1809,16 @@ earlier changed nothing and anything later must not be left as a mixture of two
 releases. If the rollback itself fails, the log says where the archive is and
 that it can be unpacked over the installation by hand.
 
-**Rollback** on the Updates screen, and `--rollback` on the command line, restore
-the most recent backup on demand: files back, files the update added removed,
-and then the file-level half of the smoke check again over what was restored.
+**Restore the previous version** on the Updates screen, and `--rollback` on the command
+line, restore the most recent backup on demand: files back, files the update added
+removed, and then the file-level half of the smoke check again over what was restored.
+A backup that has been restored steps aside, so doing it again goes one version further
+back rather than restoring what is already there.
+
+An update takes a minute or two, and some web servers cut the connection before that.
+PHP finishes all the same, so the screen asks the history how it ended instead of
+reporting a failure. An update whose process was killed leaves its lease behind; it is
+free again after a few minutes, and the next attempt repairs what the first one left.
 
 Every attempt — installed, failed, rolled back, restored — is a row in
 `update_history` carrying the full log, and a line in the audit log.
@@ -2148,6 +1849,9 @@ about when it is least disruptive, not a condition.
 past two hours it goes ahead anyway, because a run that has been open all
 morning is more likely to be stuck than busy, and an update that never happens is
 worse than a page that gets retried.
+
+A version somebody went back from is not installed again unattended. It is still offered
+on the screen, and the next version after it is installed as usual.
 
 Two smaller rules follow from the same caution. The day's marker is written
 *before* the install, so an update that takes the process down with it does not
@@ -2251,7 +1955,7 @@ There is no file to edit before the first start.
    library, the security policy, updates — is set from inside the application.
 
 `php tools/diagnose.php` checks the installation from a shell, if you have one.
-The same rows are on **Administration → Settings → Diagnostics**, because the
+The same rows are on **Settings → Installation check**, because the
 person who most needs to be told that the data directory is read-only or that
 the scheduler has never ticked is the administrator sitting in front of the
 application, and on a shared host that person has no shell at all.
@@ -2264,7 +1968,7 @@ takes to answer, a memory limit set for a blog. There is exactly one thing an
 application in a document root can do about that, and only on some hosts:
 `.user.ini`, which the CGI, FastCGI and FPM SAPIs read.
 
-**Settings → Set up PHP** measures what this host gives, works out which limits
+**Settings → PHP on this host** measures what this host gives, works out which limits
 are below what CourseForge needs, and writes a `.user.ini` raising exactly
 those. It runs by itself the first time an administrator opens the application,
 and again whenever what should be in the file stops matching what is — so an
@@ -2369,9 +2073,9 @@ the MCP tools, which describe and change settings without a second catalogue
 that could disagree. A setting added later appears in all three without a line
 of frontend code.
 
-There are sixty of them in eight groups, and the screen documents itself —
+There are sixty-nine of them in eight groups, and the screen documents itself —
 each field carries its own description, its range and whether this installation
-has overridden it. Twenty-two of the sixty are the content details of
+has overridden it. Thirty-one of them are the content details of
 [section 3](#3-content-details), which are generated from that catalogue rather
 than written out here, so a new element ships with its own settings field
 already in place. What follows is what each group is for, and then the handful
@@ -2409,9 +2113,19 @@ immediately, so calling once a minute is safe at any setting.
 **The timeouts.** `app.ai_timeout_seconds` defaults to 1800 because a long page
 on a reasoning model genuinely takes minutes; below about 600 you will start
 losing work that the provider was about to deliver. Whatever you set here, your
-web server has its own limit — `fastcgi_read_timeout`, `max_execution_time`, a
-proxy — and the smallest of them wins. This is the single most common cause of
-"generation stops half way through" on a new install.
+web server has its own limit — `fastcgi_read_timeout`, a proxy's, a CDN's — which is
+often a minute and rarely in the hands of whoever installs CourseForge.
+
+Until 5.6 that was the most common cause of "generation stops half way through": the
+web server hung up, PHP went on, the page was written, stored and paid for, and the
+browser reported a failure. Now a long request carries a name
+(`X-CourseForge-Answer`). It leaves word under that name that it is being worked on,
+and its answer in the end, and a browser that was cut off fetches it from
+`GET answers/{id}`. Only the account that asked can. A request that arrives twice under
+one name is carried out once. And one that PHP itself does not survive — no memory, the
+host's `max_execution_time` — says so as JSON instead of with an empty page. What is
+left is a host that ends PHP *together with* the connection; there, pages have to be
+written in the background.
 
 **`updates.auto_install`.** Off by default. Switching it on means this
 installation will replace its own files unattended, from the internet, at the
@@ -2489,8 +2203,13 @@ a course is finished first. Nothing is unbounded. A tick cut short by a host
 time limit loses nothing, because every claim is a lease with an expiry and
 every page is stored the moment it is finished rather than at the end.
 
+What a tick holds while it waits for a provider — its slot, the page, the chapter being
+planned — is renewed every few seconds. A slot whose worker the host has killed is
+therefore free after three minutes; before 5.6 it was held for as long as the longest
+answer could take, which was half an hour.
+
 `php tools/diagnose.php` tells you whether it is actually running, and so does
-the Scheduler section of the Diagnostics screen.
+**Settings → Installation check**.
 
 ### Upgrading from CourseForge 4.6
 
@@ -2549,7 +2268,8 @@ be reading is not a promise. So since 5.2 the installation asks: it writes a
 small file into the data directory and fetches it — and the database, the deny
 file, the shipped configuration, the invite file while there is one, and a few
 files that merely should not be served — from its own public address over
-HTTP, with a few kilobytes read of each. What comes back is the **verdict** on
+HTTP, with a few kilobytes read of each. The data directory is asked for where it is:
+under the document root by its own name, and not at all when it lies outside. What comes back is the **verdict** on
 **Administration › Security**:
 
 - **secure** — every file that holds a secret was refused. Keys and tokens may be
@@ -2583,38 +2303,61 @@ be withdrawn, and the lock holds again.
 
 ### Serving it somewhere other than Apache
 
-CourseForge protects itself with **`.htaccess`**. **Nginx, Caddy, IIS and PHP's
-built-in server ignore `.htaccess` entirely.** On those you must reproduce the
-protection yourself, or `data/app.sqlite`, `config/defaults.json`,
-`data/config.json` and — worst of all on a fresh install — `INVITE-CODE.txt` may
-be downloadable. The Security screen above tells you whether you have.
+CourseForge protects itself with **`.htaccess`**. **nginx, Caddy, IIS and PHP's
+built-in server ignore `.htaccess` entirely.** On those the protection has to be
+reproduced by hand, or `data/app.sqlite`, `data/config.json` and - worst of all on a
+fresh install - `INVITE-CODE.txt`, the key to the first administrator account, may be
+downloadable.
 
-That last one is why this section matters more in 4.0 than it did in 3.x. The
-invite code is the key to the first administrator account. On Apache the shipped
-rules refuse every `.txt` file and it is safe where it lies; anywhere else it is
-an ordinary file in the document root.
+The configuration for each server is on the **Security** screen, with the folder this
+installation is in filled in, and on the
+[documentation site](https://zcarecrow.github.io/CourseForge/security/#serving-it-somewhere-other-than-apache).
+What the shipped rules do, and any other configuration has to do as well:
 
-The shipped rules do five things:
+1. route `/api/…` to `api/index.php`, and `/mcp` to `api/mcp.php`;
+2. leave `api/mcp.php` alone, because it is a second front door with its own
+   authentication and must not be swallowed by the front controller;
+3. deny all access to `data/`, `config/`, `src/`, `tools/` and `tests/` - each of which
+   carries a second `.htaccess` of its own - and to every file whose name begins with a
+   dot;
+4. deny databases, configuration, logs, archives, keys and left-over copies everywhere,
+   by their endings - which is the belt-and-braces layer that works even without
+   `mod_rewrite` and on hosts that silently ignore a subdirectory `.htaccess`;
+5. re-expose the `Authorization` header, which Apache drops under CGI/FastCGI
+   before PHP sees it - without that line every MCP request looks
+   unauthenticated.
+
+`.php` is deliberately **not** on the deny list, because the application is made
+of PHP files. That is also why an update stores the version it replaced as a
+single zip rather than as a tree of files - see [section 7](#7-updates).
+
+Routing itself is not a hard requirement: the SPA calls
+`api/index.php?r=<route>`, and `api/index.php/<route>` works as well, so the app
+functions with no rewrite rules at all. The directory and file-type protection
+is not optional.
+
+`tools/router-dev.php` gives PHP's built-in server the same rules, for development.
+Where it disagrees with Apache, it is the one that is wrong.
 
 #### The data directory guards itself
 
-`data/app.sqlite` holds every password hash on the installation, and — worth
-saying plainly, because it is not obvious — **every AI provider key and every
+`data/app.sqlite` holds every password hash on the installation, and - worth
+saying plainly, because it is not obvious - **every AI provider key and every
 BookStack token in plain text**. They are never sent back to the browser (the
 API blanks them and returns only `api_key_set`), and they are never written to
 the audit log, but at rest in that file they are readable by anyone who can
-read the file. There is no encryption-at-rest, and adding some without a key
+read the file. There is no encryption at rest, and adding some without a key
 kept somewhere else would be obfuscation rather than protection. So the one
 thing that must never be true is that this file can be fetched over HTTP, and
 the second thing is that a backup of it is treated as the secret it is. The release
-ships `data/.htaccess`, which denies everything in that directory — but shipping
+ships `data/.htaccess`, which denies everything in that directory - but shipping
 a file is a weaker guarantee than it looks, because there are three ordinary
 ways to end up with a data directory the release never wrote into:
 
 - PHP creates the directory itself when it is missing, and what it creates is
   empty;
 - an update deliberately never writes into `data/`, since everything else in
-  there belongs to the installation rather than to the release — so a directory
+  there belongs to the installation rather than to the release - so a directory
   that lost the file could never get it back by updating;
 - a deployment tool that skips `data/` for that same reason skips the one file
   in it that *is* the release's. CourseForge's own `tools/deploy.php` did
@@ -2623,128 +2366,24 @@ ways to end up with a data directory the release never wrote into:
 
 So CourseForge writes the file itself, from a constant in the code rather than
 from a copy of a file that may be the very thing missing, on the way to opening
-the database — which every request does. A file that is already there is left
-alone, including one you have edited.
+the database - which every request does. A file that is already there is left
+alone, including one you have edited. A missing `data/.htaccess` is therefore a
+**failure** rather than a warning in the installation check: it can only mean PHP was
+refused permission to write it, in the one directory that must not be readable.
 
-That changes what an absent one means. `data/.htaccess` missing is now a
-**failure** rather than a warning in the installation check, because it can only
-mean PHP was refused permission to write it, in the one directory that must not
-be readable.
-
-None of which helps on **nginx, Caddy or IIS**, which read no `.htaccess` at
-all. There, and anywhere you would rather not depend on one, move the directory
-out of the document root and stop needing it:
+None of which helps where no `.htaccess` is read. There, and anywhere you would
+rather not depend on one, move the directory out of the document root and stop
+needing it:
 
 ```
 SetEnv COURSEFORGE_DATA_DIR /var/lib/courseforge           # Apache
 fastcgi_param COURSEFORGE_DATA_DIR /var/lib/courseforge;   # nginx
 ```
 
-Then only `index.html`, `assets/` and `api/` need to be public at all, and the
-question of what refuses `data/` stops arising.
-
-1. route `/api/…` to `api/index.php`, and `/mcp` to `api/mcp.php`;
-2. leave `api/mcp.php` alone, because it is a second front door with its own
-   authentication and must not be swallowed by the front controller;
-3. deny all access to `data/`, `src/` and `tools/` — and `config/`, `data/`,
-   `src/` and `tools/` each carry a second `.htaccess` of their own;
-4. deny `*.sqlite`, `*.sqlite3`, `*.sqlite-wal`, `*.sqlite-shm`, `*.sqlite-journal`, `*.db`, `*.db-wal`, `*.db-shm`, `*.json`,
-   `*.md`, `*.log`, `*.ini`, `*.txt`, `*.zip`, `*.tar`, `*.gz`, `*.bak`,
-   `*.sql` and `*.sh` everywhere — which is the belt-and-braces layer that works
-   even without `mod_rewrite` and on hosts that silently ignore a subdirectory
-   `.htaccess`;
-5. re-expose the `Authorization` header, which Apache drops under CGI/FastCGI
-   before PHP sees it — without that line every MCP request looks
-   unauthenticated.
-
-`.php` is deliberately **not** on that deny list, because the application is made
-of PHP files. That is also why an update stores the version it replaced as a
-single zip rather than as a tree of files — see [section 7](#7-updates).
-
-**`tests/` is not on the deny list either, and should be.** The runner refuses to
-run outside the command line and the test files themselves fatal harmlessly
-without it, so nothing is exposed today — but they are executable PHP in the
-document root that nothing checks, and the honest thing is to say so rather than
-to rely on the current contents staying harmless. Add `tests/` to your server
-rules along with the other three, or leave the directory out of what you deploy;
-it is a development artefact, not part of a running installation.
-
-Routing itself is not a hard requirement: the SPA calls
-`api/index.php?r=<route>`, and `api/index.php/<route>` works as well, so the app
-functions with no rewrite rules at all. The directory and file-type protection
-is not optional.
-
-```nginx
-# Block the private directories outright
-location ^~ /data/   { deny all; return 403; }
-location ^~ /config/ { deny all; return 403; }
-location ^~ /src/    { deny all; return 403; }
-location ^~ /tools/  { deny all; return 403; }
-location ^~ /tests/  { deny all; return 403; }
-
-# Block sensitive file types anywhere. .txt is here for INVITE-CODE.txt.
-location ~* \.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp|imported|new|old|orig|save|swp|pem|key|ppk|p12|pfx)$ {
-    deny all; return 403;
-}
-
-# API front controller. The regex location below matches .php first, so
-# api/mcp.php is handed to PHP rather than routed into index.php.
-location /api/ {
-    try_files $uri /api/index.php$is_args$args;
-}
-
-location = /mcp { rewrite ^ /api/mcp.php last; }
-
-location ~ \.php$ {
-    include fastcgi_params;
-    fastcgi_pass unix:/run/php/php-fpm.sock;
-    fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-    fastcgi_read_timeout 1800;          # a page generation may take minutes
-}
-```
-
-Caddy says the same thing with fewer words:
-
-```caddy
-courseforge.example.com {
-    root * /var/www/courseforge
-
-    @privateDirs path /data/* /config/* /src/* /tools/* /tests/*
-    respond @privateDirs 403
-
-    @privateFiles path *.sqlite *.sqlite3 *.sqlite-wal *.sqlite-shm *.sqlite-journal *.db *.db-wal *.db-shm *.json *.md *.log *.ini *.txt *.zip *.tar *.gz *.bak *.sql *.sh *.tmp *.imported *.new *.old *.orig *.save *.swp *.pem *.key *.ppk *.p12 *.pfx
-    respond @privateFiles 403
-
-    rewrite /mcp /api/mcp.php
-    php_fastcgi unix//run/php/php-fpm.sock
-    file_server
-}
-```
-
-On **IIS**, the equivalents are `<requestFiltering><hiddenSegments>` for the five
-directories and `<fileExtensions>` for the suffixes, in `web.config`. IIS does
-not read `.htaccess` and does not fall back to it, so nothing is protected until
-that file exists.
-
-**PHP's built-in server ignores all of this too.** `tools/router-dev.php`
-reproduces the directory rules and the database suffixes for development, but
-not the `.json`, `.txt` or `.md` deny — so under `php -S` both
-`config/defaults.json` and, if it exists, `INVITE-CODE.txt` are downloadable.
-That is acceptable on a laptop and is not a way to serve CourseForge to anybody
-else.
-
-The safest option on any server is to **move `data/` outside the document root**
-entirely and point CourseForge at it:
-
-```
-SetEnv COURSEFORGE_DATA_DIR /var/lib/courseforge             # Apache
-fastcgi_param COURSEFORGE_DATA_DIR /var/lib/courseforge;     # nginx
-```
-
-The invite code then goes there too, since the install root is generally not
-writable in that arrangement. `config/` still has to be readable by PHP and not
-by the web, and only `index.html`, `assets/`, `api/`, `cron.php` and `bs.php`
-need to be public at all.
+The first invite code then goes there too, since the install root is generally not
+writable in that arrangement. `config/` still has to be readable by PHP and not by the
+web, and only `index.html`, `assets/`, `api/`, `cron.php` and `bs.php` need to be public
+at all.
 
 ### Hardening applied regardless of the server
 
@@ -2826,13 +2465,16 @@ bs.php                the BookStackDev endpoint: a look's loader and assets,
 
 src/Support/          Config, Settings, Db, Http, HttpResult, HttpException,
                       Json, Lock, Meta, Request, Response, Router, Runtime,
-                      Markdown, Text, Audit, Cron, Diagnostics, PublicUrl
-src/Security/         Actor, Access, Auth, Users, Invite, Session, LoginThrottle
+                      LateAnswer, Markdown, Text, Audit, Cron, Diagnostics,
+                      PublicUrl
+src/Security/         Actor, Access, Auth, Users, Invite, Session, LoginThrottle,
+                      Hardening
 src/Domain/           Projects, Chapters, Pages, Tags, Profiles, Details,
-                      Structure, AutoLinker, LinkIndex, Runs, McpClients,
-                      Transfers, BookStackDev
-src/Ai/               Completion, Prompt, AiRequest, ModelId,
-                      StructureGenerator, PageGenerator
+                      Structure, ChapterPlans, Overlaps, AutoLinker, LinkIndex,
+                      Runs, Tasks, McpClients, Transfers, BookStackDev
+src/Ai/               Completion, Prompt, AiRequest, ModelId, Usage, Researcher,
+                      StructureGenerator, ScopePlanner, ChapterPlanner,
+                      PageGenerator, PageReviewer
 src/Ai/Provider/      the Provider and BatchCapable interfaces, the Providers
                       factory, HttpProvider, one adapter each for Anthropic,
                       OpenAI, Gemini, OpenRouter and the OpenAI-compatible
@@ -2856,7 +2498,8 @@ tools/diagnose.php    installation check, printed
 tools/cron.php        the scheduler, on the command line
 tools/update.php      check, install and roll back from a shell
 tools/deploy.php      an FTP deploy that uploads only what changed
-tools/router-dev.php  makes `php -S` behave roughly like the .htaccess
+tools/router-dev.php  gives `php -S` the rules of the .htaccess
+tools/docs-data.php   what the documentation's reference pages are made of
 tools/check-js.mjs    every name the front end reads exists where it reads it
 tools/detect-test.mjs the corpus behind the language detector
 tools/tables-test.mjs the preview's table repair against the cases in
@@ -2865,6 +2508,8 @@ tools/outline-test.mjs
                       the JavaScript outline parser against the fixtures
                       tools/outline-fixtures.php writes from the PHP one
 tests/run.php         the test runner, plus one *.test.php file per subject
+docs/                 the documentation site: pages, generator, diagrams, and
+                      the scripts that take its screenshots (docs/shots/)
 ```
 
 ### The test harness
@@ -2889,7 +2534,7 @@ the database connection is still open when a run finishes and on Windows an open
 file cannot be deleted — which also means every run starts from an empty
 database without leaving a trail of them behind.
 
-Seven files, chosen because each covers something whose failure mode is silent:
+Some of them, chosen because each covers something whose failure mode is silent:
 
 | File | What it pins down |
 |---|---|
@@ -2906,8 +2551,9 @@ Seven files, chosen because each covers something whose failure mode is silent:
 | `invite-many.test.php` | That several invites open at once each open their own door and only their own, that revoking or spending one leaves the others alone, and that only the first-run invite goes to a file |
 | `hardening.test.php` | The lock on secrets: that no verdict locks, a secure one opens, an exposed one closes, an acknowledgement opens and can be withdrawn, that the confirmation code has to be the one shown and goes stale, and that a profile carrying a key is refused at the domain while the lock holds |
 
-Those are the files worth reading first; the suite has grown to forty-three of
-them and four hundred and thirty-four tests at the time of writing, all passing.
+Those are the files worth reading first; the suite has grown to sixty-seven of
+them and about seven hundred and fifty tests. The names ending in `-audit` hold down
+what the review before 5.6 found, one test for each finding.
 `course-context.test.php` holds down 5.3: that scopes survive every road an
 outline travels, that every page brief carries every page's scope, that the
 shared part of the prompt is byte-identical where pages share it, and that each
@@ -2946,7 +2592,7 @@ bundled project, while deployment stays a file copy. The `@/` prefix gives every
 module an absolute path to any other, so no file depends on where it sits in the
 tree.
 
-**Every asset URL carries the release: `?v=4.4.1`.** No build step means nothing
+**Every asset URL carries the release: `?v=5.6.0`.** No build step means nothing
 is ever renamed when its contents change — `assets/vendor/vue.esm-browser.prod.js`
 is that path in every release — while the caching rules promise `immutable,
 max-age=31536000`. A browser holding an immutable entry does not revalidate, on a
@@ -2985,8 +2631,15 @@ imports a component, which keeps the dependency graph one-directional.
 
 All server traffic goes through `core/api.js`, which attaches the CSRF token to
 writes, replays a request once after a `419` (the server ships a fresh token with
-it), reports a lost session through one callback, and turns any non-ok envelope
-into an `ApiError` carrying the server's message.
+it), fetches the answer of a long request whose connection was cut
+([section 8](#the-settings)), reports a lost session through one callback, and turns
+any non-ok envelope into an `ApiError` carrying the server's message.
+
+The rule for people who prefer less motion is `transition: none`, not the very short
+duration one often sees. `transition-property` is `all` where nothing else is said, so
+any duration makes every change of every element a transition, and code that sets a size
+and measures it at once reads the old one. Mermaid does exactly that, and drew its
+diagrams at a tenth of their size.
 
 Styling is a hand-written design system: `tokens.css` defines every colour,
 radius, shadow and type step as custom properties for both themes, and nothing
@@ -3104,7 +2757,7 @@ turns the same data into loaders of its own:
   keywords, which beats one undifferentiated grey block.
 
 `core/detect.js` is the other half of the answer and is described under
-[the preview](#blocks-with-no-language-or-the-wrong-one). Wiring it into the
+[the preview](https://zcarecrow.github.io/CourseForge/writing-pages/#the-preview). Wiring it into the
 editor took one step beyond what `lang-markdown` offers: its `codeLanguages`
 hook is handed the word after the backticks and nothing else, which is no use
 when the fence is empty. `MarkdownEditor.js` passes its own `parseMixed` wrapper
@@ -3203,18 +2856,28 @@ each step — [section 7](#7-updates) is the compressed version of them.
 
 - **Details** — the catalogue and the inheritance rule. Features are tri-state
   (`-1` off, `0` inherit, `1` on), values are nullable, and `resolve()` walks
-  `catalogue → course → chapter → page`. `describe()` returns the three views an
+  `catalogue → quality level → profile → course → chapter → page`. `describe()` returns the three views an
   editor row needs: what this level stores, what it would get without those
   overrides, and what actually applies.
 - **Structure** — strict outline Markdown ⇄ data, purely programmatic. Tolerant
   of the ways real models drift (bullets instead of numbers, `1)` markers, bold
-  titles) and extracts the `{{Tag}}` markers.
+  titles) and extracts the `{{Tag}}` markers. It works on letters, never on bytes: a
+  title in Cyrillic, Hebrew or Chinese once lost half of its last letter to a `rtrim()`
+  with a dash in its list. `core/outline.js` follows it line by line for the preview, and
+  both are held to the same examples in `tools/outline-fixtures.json`.
 - **Projects** — persistence plus `applyStructure()`, which diffs a parsed outline
   against the existing rows **matching by title** so generated content survives a
-  revision, and refuses to delete anything when parsing yields no chapters.
+  revision, and refuses to delete anything when parsing yields no chapters. A chapter
+  whose title is new but whose pages are known is the same chapter, and keeps its row -
+  and with it its plan, its details and its place in the wiki.
   `tree()` assembles what the UI renders: page summaries, resolved tags, resolved
   details, sync flags and link statistics, and self-heals pages stuck in
   `generating` after a crash.
+- **ChapterPlans / Overlaps** — the plan of each chapter and whether its pages have
+  changed since; and the search for passages two pages share, by weighted vocabulary and
+  without a model. It holds a few pages at a time, because all of a large course at once
+  was more than a server gives one request, and splits Chinese, Japanese, Korean and Thai
+  into short runs of characters, because they have no spaces to split at.
 - **AutoLinker / LinkIndex** — [section 5](#5-auto-links). The transformation is
   pure: text in, text out, with the index as its only input.
 - **Tags** — the library, the assignments, inheritance resolution, AI-tag sync
@@ -3233,8 +2896,8 @@ each step — [section 7](#7-updates) is the compressed version of them.
   writes it in one go so a destination that survives an edit keeps the book it
   made, the per-wiki record of what each chapter and page became, and the mirror
   onto the columns those used to live in. Nothing else writes those columns.
-- **Transfers** — handing one course to another account, and the four things
-  that break quietly if only the course moves.
+- **Transfers** — handing one course to another account, and the things that break
+  quietly if only the course moves.
 
 ### Publishing
 
@@ -3244,7 +2907,13 @@ wiki** is skipped; an item that vanished in BookStack is recreated. What gets
 hashed is exactly what gets sent — resolved links included — so the badges in the
 UI never drift from reality. `BookStackClient` treats only a genuine `404` as
 "gone": any other error aborts that wiki's push rather than risking a duplicate
-course.
+course. And only JSON counts as an answer at all: a sign-in page in front of the wiki
+says 200 as well.
+
+A create whose answer gets lost may still have created something. So the time is written
+down before a create is sent, and the next attempt first looks for an item with that
+title, made since then, that nothing else on record claims, before it makes another. One course is pushed by
+one process at a time (`PublishLease`), whichever way it was started.
 
 `Publisher` above it is the fan-out. A course publishes to a list of BookStack
 instances, one `TargetPublisher` runs per instance, and the logs and counts are

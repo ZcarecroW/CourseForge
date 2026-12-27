@@ -1,82 +1,68 @@
 ---
 title: Research
-nav: Research briefing
-description: Establish what is true today - the current version, what changed, what was deprecated - once per course, and have the outline and every page read it.
+nav: Research
+description: How CourseForge finds out what is true today, and passes it on to the outline and to every page.
+for: everyone
 ---
 
-Models are trained on the past. A course about a library written from a model's memory teaches the version it remembers, which may be two releases old. Research fixes that at three heights, and the [quality level](quality-levels.md) of a course decides which of them it uses:
+> [!SHORT]
+> An AI knows the world as it was when it was trained. So CourseForge has it look things up first, once for the whole course, and gives what it found to every page. You can read, correct or write these facts yourself.
 
-| | What it finds | Paid for |
+## Three places to look things up
+
+| | What it finds | When |
 |---|---|---|
-| **The course briefing** | which version is current, what changed, what was removed, what is new enough to deserve a page | once per course |
-| **The chapter plan** | the exact names, signatures and code the chapter's pages have to teach | once per chapter |
-| **Search on every page** | whatever a page wants to look up while it is written | on every page |
+| **The course briefing** | What is current, what has changed, what is outdated | once, before the outline |
+| **The chapter plans** | The exact names, numbers and examples the pages need | once per chapter |
+| **A search on every page** | Whatever this page wants to know | on every page |
 
-The first says *that* something is new, the second *how it works*. Both are needed. Told only that an API changed, models still write the old one more often than not; given its documentation, they mostly get it right.
+Your [quality level](quality-levels.md) decides which of them are used. No level uses the third: for a whole course it is the most expensive way to find the least. Switch **Search on every page** on for the one page that needs it, under [details](content-details.md#for-one-chapter-or-one-page). That page then ends with a list of its sources.
 
-## On every page
+## The course briefing
 
-Switch **Search on every page** on for a page, chapter or course ([Content details](content-details.md)) and the page is written against what the web says today, with a `## Sources` list at the end. The **Searches per page** value caps how many searches the model may run (0 lets it decide). No quality level turns this on: for a whole course it is the dearest way to find the least. For the one page that needs it, it is the right one.
+::shot briefing | The briefing of a course, on the tab Details.
 
-That needs a provider with a server-side search tool: Anthropic, Gemini, OpenRouter or OpenAI. Neither OpenAI's nor OpenRouter's batch queue can search, so with those providers a page has to be generated live to be researched. 
+It is a short text: headings, a few points each, and the sources. The outline is designed from it, and every page reads it.
 
-## At course level: the research briefing
+**You can change it.** What stands there counts more than what the AI believes. So this is also the place for facts of your own: *"Our opening hours are …", "Since May, form 27b has replaced form 27."*
 
-*"Which version of WordPress is this course about?"* is one fact, and every page needs the same answer. Asking two hundred pages to find it separately gets two hundred answers and pays for the search two hundred times. So a course carries a **research briefing**: findings established once, stored with the date they were established, and read from then on by the outline and by every page.
+Three ways to get one:
 
-A briefing is headings, bullets and a list of sources:
+- **By itself**, before the outline is made, on every level except *As in 5.5*.
+- **Research now**, or **Research again**, on the tab **Details**.
+- **Write it yourself**, or paste it.
 
-```markdown
-## Versions
+It needs an AI account that can search the web: Anthropic, OpenAI, Google or OpenRouter.
 
-- Python 3.14 is the current release; scikit-learn 1.9 and pandas 3 are current.
-- PyTorch 2.11 is current.
+### How old is it?
 
-## Deprecated
+The briefing always shows when it was made. It does not expire by itself, because only you know how quickly your subject changes. For a course about software, renew it when you go back to it after some months, and then have the pages that are affected written again.
 
-- `pandas.DataFrame.append` is gone; use `pd.concat`.
+### How long may it be?
 
-## Sources
+12,000 characters, about four pages. It travels with every page, so a long briefing makes every page a little more expensive.
 
-- https://scikit-learn.org/stable/whats_new.html
-```
+## Is what it finds always right?
 
-### Who can write it
+It is right more often than what the AI remembers, but the internet contains nonsense too. Open one or two of the sources. If one is unreliable, delete what came from it before the pages are written.
 
-| Who | How |
-|---|---|
-| **An MCP client** - Claude Code most usefully | `get_research_brief` → it searches with its own tools → `store_research`. The searching happens inside a subscription you already pay for; the server spends nothing. |
-| **The course's own model** | The outline model of the profile, if its provider can search: Anthropic, Gemini, OpenRouter or OpenAI. By itself before the outline is generated, or with **Research now** on the Details tab. |
-| **You** | Course › **Details** › **Course briefing**: a split editor with the Markdown on the left and the rendered briefing on the right. |
+## Limits
 
-Nothing downstream can tell the three apart.
+- Searching costs about a cent per search with most providers. The number is limited; **Searches per page** and the levels set it.
+- A page in the batch queue of OpenAI or OpenRouter cannot search. CourseForge does not ask it to, and a run says so before it starts. Claude can.
+- Models on your own computer cannot search. Write the briefing yourself, or let a connected AI app do it.
 
-### The order matters
+## From an AI app
 
-On a course that asks for it, research comes **before** the outline - the outline is designed from the findings, because a chapter list built around a version that no longer exists cannot be repaired by researching the pages under it. Over MCP, `get_next_step` reports the state `needs_research` until findings are stored.
+`get_research_brief` hands out the assignment, the app searches with its own tools, and `store_research` stores what it found. That costs nothing on the server.
 
-```text
-create_course        → on "balanced", which asks for research
-get_next_step        → "needs_research"
-get_research_brief   → the assignment: the current stable version and its date, what changed
-                       recently enough that a model would get it wrong, what was deprecated
-                       and what replaced it, where the documentation lives now
-   (the client searches the web)
-store_research       → stored, stamped with today's date
-get_structure_brief  → the findings are part of the outline prompt
-get_chapter_brief    → the chapter's planning, researched in detail; then its pages
-```
+The order matters, because an outline built on outdated facts cannot be repaired page by page. `get_next_step` therefore says `needs_research` until something is stored. An app that cannot search says so and goes on without.
 
-### It never expires by itself
+<details>
+<summary>For administrators: the prompts and the setting behind it</summary>
 
-Every answer says how old the findings are - *stored today*, *stored 12 days ago*, *stored 3 month(s) ago - worth refreshing* - because a six-month-old note about a stable subject still beats a model's recollection, and deciding when it is too stale depends on how fast the subject moves. Storing again replaces what is there.
+The briefing reaches the AI through the prompt slot `research_block` in the group **Course structure**, either as `{{research_block}}`, with its date and a sentence around it, or as `{{research_findings}}` for wording of your own. It opens every request, ahead of the list of all pages. The slot **Researched facts – rules for the outline** says what an outline has to do with it. A course without a briefing sends nothing.
 
-### It is capped
+How many searches a course is researched with, if nothing else decides it, is `app.research_default_searches` under **Settings › General**; 8 as shipped.
 
-A briefing is cut at **12,000 characters**, at a line boundary. The cap exists because the briefing rides in the context of every page: twelve thousand characters is about three thousand tokens, and a five-hundred-page course pays for it five hundred times (much of it from the prompt cache, see [Tokens and caching](token-economy.md)).
-
-## The prompt slot
-
-The briefing reaches the prompts through the `research_block` slot in the **Course structure** group, which renders `{{research_block}}` (the findings with their date wrapped around them) or `{{research_findings}}` for a wording of your own. It is the first thing every request opens with, ahead of the course map; **Researched facts – rules for the outline** adds what an outline has to do with them. A course with no findings contributes nothing at all, rather than a heading over an empty section.
-
-`app.research_default_searches` (8 by default, under **Settings › General**) is the search budget quoted for researching a whole course when the course names none of its own.
+</details>

@@ -13,3 +13,11 @@
 # out of the release archives, so an installation never serves them.
 /.claude export-ignore
 /.claude/** export-ignore
+
+# The screenshots of the documentation, and the scripts that take them, belong to
+# the website and the repository. An installation has no use for them, and every
+# update would download them.
+/docs/images export-ignore
+/docs/images/** export-ignore
+/docs/shots export-ignore
+/docs/shots/** export-ignore

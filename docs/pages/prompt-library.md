@@ -1,12 +1,16 @@
 ---
 title: The prompt library
+for: technical
 description: Every instruction CourseForge sends is a named, documented slot you can override for the whole installation or for one profile. The full reference, with the shipped text.
 toc: 2
 ---
 
+> [!SHORT]
+> Everything CourseForge tells an AI can be read and changed. You never have to: the shipped wording has been tested, and what most people want to change - length, elements, audience - has a switch under [Details](content-details.md). This page is for those who want to go further.
+
 Every instruction CourseForge sends to a model is a named **slot**. There are [[count:slots]] of them, they ship in `config/defaults.json`, and every one can be overridden. Nothing the AI is told is hidden in code, apart from two rules the application depends on: never emit a level-1 heading, never emit raw HTML.
 
-![The Prompts screen](images/prompts.webp "Administration › Prompts: group, slot and editor, with the placeholders the slot understands as clickable chips.")
+::shot prompts | The group, the slot and its text. The blue words are placeholders the slot understands; a click inserts one.
 
 ## Two layers
 
@@ -37,7 +41,7 @@ If a profile's BookStack instance wears a [BookStackDev look](bookstackdev.md) w
 | Group | Sent when |
 |---|---|
 | **Global** | with every request: persona, language reminder, audience |
-| **Course structure** | designing or revising an outline, the research briefing, planning page scopes |
+| **Course structure** | designing or revising an outline, the research briefing, the chapter plans, planning page scopes |
 | **Page writing** | writing one page: persona, formatting, length, course and chapter context, the brief, written neighbours, feedback |
 | **Content details** | one *enabled* and one *disabled* text per [content detail](content-details.md) element |
 

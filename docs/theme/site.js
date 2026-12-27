@@ -32,6 +32,14 @@
   scrim?.addEventListener('click', () => setNav(false));
   document.querySelector('.nav a[aria-current="page"]')?.scrollIntoView({ block: 'center' });
 
+  /* ------------------------------------------------------ glossary */
+  // A word near the right edge opens its explanation to the left, so that it
+  // stays on the page.
+  document.addEventListener('pointerover', (e) => {
+    const term = e.target.closest?.('.term');
+    if (term) term.classList.toggle('term--left', term.getBoundingClientRect().left + 330 > root.clientWidth);
+  });
+
   /* ---------------------------------------------------- copy buttons */
   document.addEventListener('click', async (e) => {
     const button = e.target.closest('.code__copy');

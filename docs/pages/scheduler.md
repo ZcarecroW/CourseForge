@@ -1,63 +1,76 @@
 ---
 title: The scheduler
-description: One call a minute is what lets background runs, batch collection, publishing and unattended updates carry on with the browser closed.
+description: One small setting at your web host that lets CourseForge go on writing and publishing after you have closed the browser.
+for: administrator
 ---
 
-Background runs, batch collection, publish tasks, the security re-check and unattended updates all need something to call CourseForge **once a minute**. Without it, CourseForge still works - but only while a browser tab is open.
+> [!SHORT]
+> A website sleeps while nobody visits it. The scheduler is an alarm clock: once a minute, your web host opens one address of CourseForge, and CourseForge goes on with whatever is waiting. Setting it up is copying one line. It takes five minutes, once.
+
+## What it is good for
 
 | Without a scheduler | With one |
 |---|---|
-| Pages are written only by an open tab | Background runs and batches, with the tab closed |
-| A push is worked by the open tab, one slice per request | A push carries on with the laptop shut |
-| Batches are never collected | Batches are polled and collected |
-| No unattended updates | Daily update checks and optional installs |
+| Pages are written only while a window is open | They are written in the background |
+| Publishing goes on only while a window is open | You can close the computer |
+| The [[batch queue]] at half price cannot be used | It can |
+| You look for new versions yourself | CourseForge looks every day, and installs them at night if you want |
+
+CourseForge works without it. But it is much more pleasant with it.
 
 ## Setting it up
 
 <div class="steps">
 
-1. Open **Administration › Settings › Scheduler** and click **Generate** next to the cron token. The card shows the finished URL and the crontab line, with the token and the absolute path filled in.
-2. **On a host with a control panel** (all-inkl/KAS, Plesk, cPanel, DirectAdmin…), add a cron job that calls the URL every minute:
+1. **Get the address.** In CourseForge, open **Settings**, then **Scheduler**. Beside the token, click **Generate**. An address appears that looks like this:
 
    ```text
-   https://your-install/cron.php?token=<your cron token>      every minute
+   https://your-website.com/cron.php?token=…
    ```
 
-   The token can also be sent as an `X-Cron-Token` header, for a scheduler that supports headers.
+2. **Give it to your web host.** Sign in to your hosting company's website and look for **Cron jobs**, **Scheduled tasks** or a similar name. It is often under *Tools*, *Advanced* or *Websites*. Create a new one:
 
-3. **On a host with a real crontab**, skip the web server and the token entirely:
+   - what: open an address, sometimes called *URL*, *HTTP request* or *wget*. Paste the address from step 1.
+   - how often: **every minute**. If your host does not allow that, take the shortest time offered; five minutes work too, only more slowly.
 
-   ```cron
-   * * * * * php /path/to/courseforge/tools/cron.php --quiet
-   ```
-
-4. Watch the card: it shows **how long ago the last tick was**. That number is the one to check - a scheduler configured six months ago that stopped calling last week looks exactly like one that was never set up.
+3. **Check it.** Wait two minutes and reload the page in CourseForge. The box now says how long ago the last call was. If it says *just now*, you are done.
 
 </div>
 
-`php tools/diagnose.php` and the Scheduler row of **Diagnostics** say whether it is actually running.
+> [!TIP]
+> Your host asks for a command instead of an address? Then use this one, with the path that CourseForge shows in the same box:
+>
+> ```bash
+> php /path/to/courseforge/tools/cron.php --quiet
+> ```
 
-## What a tick does
+The address contains a secret. Whoever knows it can wake CourseForge up, though nothing more. If it gets into the wrong hands, click **Generate** again and enter the new address at your host.
 
-In this order, and for a reason:
+## If it does not work
 
-1. gives back any page or task whose worker died (an expired lease);
-2. collects finished provider batches;
-3. works publish tasks, then writes pages, until its time is up;
-4. only then considers an unattended update - because an update replaces the very files the tick is running, everything still owed to a course is done first.
+| What you see | What to do |
+|---|---|
+| *The scheduler has never run* | Compare the address at your host with the one in CourseForge, letter by letter. Hosting companies' forms sometimes cut off long addresses |
+| It ran for a while, and then no more | Look at the cron job at your host. Some hosts switch a job off after a number of errors, or when the hosting package changes |
+| Your host reports *404* | The token is wrong. CourseForge gives everybody without the right token the same answer: there is nothing here |
+| Your host sends you an e-mail every minute | Switch off notifications for this job there |
 
-The scheduler also re-takes the [security check](security.md) every six hours. Nothing is unbounded. A tick cut short by a host time limit loses nothing, because every claim is a lease with an expiry and every page is stored the moment it is finished.
+## Faster
 
-## Parallelism
+**Settings › Scheduler** has the number of **workers**: how many pages are written at the same time. Two are roughly twice as fast as one. Raise it slowly, because AI companies refuse new accounts that ask too much at once. More than eight are not possible.
 
-`app.cron_workers` decides how many ticks may work side by side. With two, a tick that arrives while the previous one is still busy takes the second slot instead of waiting, and roughly twice as many pages get written per minute. A tick that finds every slot busy exits immediately, so calling once a minute is safe at any setting. Raise it only as far as your provider's rate limits allow.
+<details>
+<summary>What happens in one call</summary>
 
-The other scheduler settings - how long a tick works, how often a failed page is retried, how long a worker's claim lasts, how many attempts a publish task gets - are listed on the [Settings reference](settings.md#scheduler).
+1. Work whose worker has died is given back, so that it can be done again.
+2. Finished batches are collected from the AI companies.
+3. Courses are published, then pages are written, until the time for this call is up.
+4. Only when nothing else is waiting is an update considered, because it replaces the very files that are running.
 
-## Security of the endpoint
+Every page is stored as soon as it is finished, so a host that cuts a call short costs at most one page's work. A call that finds all workers busy ends at once; calling every minute never does any harm. Every six hours the [security check](security.md) is repeated.
 
-`cron.php` in the document root is *meant* to be reachable: it is the only thing a control-panel scheduler can call. It compares the token in constant time and answers **404** to everything else, including when no token is configured - so an installation that never set one has no open endpoint. Leading and trailing spaces are trimmed, because a token pasted into a control panel often arrives with one.
+`cron.php` answers 404 to everybody without the token, also when no token has been generated. The token may be sent as the header `X-Cron-Token` instead of in the address. On the command line, use `tools/cron.php`, which needs no token; `cron.php` itself refuses to run there.
 
-Run from a shell, `cron.php` refuses and points at `tools/cron.php`, with a failing exit status - the likely reader is a crontab pointed at the wrong file, and a clean exit would let it report success every minute while nothing ticks.
+`php tools/diagnose.php` says whether the scheduler is running, as does **Settings › Installation check**. All settings are listed in the [reference](settings.md#scheduler).
 
-Rotating the token invalidates the old URL immediately: update the control panel in the same sitting.
+</details>

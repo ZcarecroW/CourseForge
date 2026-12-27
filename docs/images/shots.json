@@ -1,0 +1,195 @@
+{
+ "accounts": {
+  "alt": "The Accounts screen: who can sign in, with role and state"
+ },
+ "ai-account": {
+  "alt": "The AI accounts part of a profile, with one account at Anthropic",
+  "narrow": true,
+  "marks": [
+   [81.4, 4.3],
+   [88.3, 31.1],
+   [49.3, 47.4],
+   [47.1, 80.8]
+  ]
+ },
+ "bookstack": {
+  "alt": "The finished course as a book in BookStack"
+ },
+ "bookstack-account": {
+  "alt": "The BookStack instances part of a profile, with one wiki",
+  "narrow": true,
+  "marks": [
+   [81.4, 4.3],
+   [91.7, 25.7],
+   [49.3, 34.4],
+   [91.7, 34.4],
+   [91.7, 52.4]
+  ]
+ },
+ "bookstack-page": {
+  "alt": "A page of the course in BookStack, with a table and a diagram"
+ },
+ "briefing": {
+  "alt": "The course briefing: what is current about the subject, with its sources"
+ },
+ "connection": {
+  "alt": "The form for a new connection, with the groups of things it may do"
+ },
+ "connection-ready": {
+  "alt": "A new connection: its key, and the instructions for each AI app"
+ },
+ "content": {
+  "alt": "The Content tab: the list of pages, the editor with its preview, and the panel for details",
+  "marks": [
+   [23.4, 41.6],
+   [1.5, 90.9],
+   [24.2, 19.2],
+   [73, 16.8],
+   [67.2, 12.1],
+   [73.9, 11.6]
+  ]
+ },
+ "courses": {
+  "alt": "The Courses screen with four courses at different stages"
+ },
+ "design": {
+  "alt": "The Structure tab of a new course: an empty outline and the panel that designs one",
+  "marks": [
+   [97.3, 27.4],
+   [71.6, 47.8]
+  ]
+ },
+ "elements": {
+  "alt": "The switches for what every page is made of"
+ },
+ "invite": {
+  "alt": "The form that invites somebody, and the invites that are open"
+ },
+ "look": {
+  "alt": "BookStackDev: the features a wiki can be given, each with a switch"
+ },
+ "look-line": {
+  "alt": "The one line that switches a look on in BookStack"
+ },
+ "models": {
+  "alt": "The Models tab of a profile: one model for the outline and one for the pages",
+  "marks": [
+   [96.3, 19.5],
+   [96.3, 47],
+   [56.4, 51.1],
+   [9.7, 71.1],
+   [82.5, 2.5]
+  ]
+ },
+ "new-course": {
+  "alt": "The New course dialog with a topic filled in and the quality level Balanced chosen",
+  "marks": [
+   [97.2, 8.2],
+   [49, 21.9],
+   [97.2, 21.9],
+   [46, 57.2],
+   [97.2, 94.2]
+  ]
+ },
+ "outline": {
+  "alt": "The Structure tab with the outline of a course as text, as a preview and with the AI panel",
+  "marks": [
+   [1.7, 20.2],
+   [37.7, 41.7],
+   [64.5, 12.8],
+   [97.7, 24.2],
+   [97.7, 64.3]
+  ]
+ },
+ "plan": {
+  "alt": "The plan of one chapter: the facts it teaches from, and what belongs to each page"
+ },
+ "plans": {
+  "alt": "The chapter plans: which chapters have one, and the buttons that make, show and replace them"
+ },
+ "prompts": {
+  "alt": "The Prompts screen with the global system prompt open"
+ },
+ "providers": {
+  "alt": "The list of AI providers a new account can use"
+ },
+ "publish": {
+  "alt": "The Publish tab: one button for everything, the wiki with its numbers, and the log",
+  "marks": [
+   [4, 46.8],
+   [35.3, 72.5],
+   [46.4, 16.6]
+  ]
+ },
+ "quality": {
+  "alt": "The four quality levels: As in 5.5, Lean, Balanced and Thorough"
+ },
+ "rewrite": {
+  "alt": "The context panel of a page: extra facts, feedback for a rewrite and the check",
+  "narrow": true,
+  "marks": [
+   [6.5, 9.2],
+   [6.5, 22.3],
+   [6.5, 42.1],
+   [6.5, 52.5],
+   [6.5, 61.7]
+  ]
+ },
+ "running": {
+  "alt": "A run at work: the bar shows how many pages are written",
+  "narrow": true
+ },
+ "security-check": {
+  "alt": "The Security screen after the check: this server keeps its private files private",
+  "marks": [
+   [97.3, 17.9],
+   [86.3, 2.5],
+   [97.3, 50.9]
+  ]
+ },
+ "settings": {
+  "alt": "The Settings screen: groups on the left, settings with their explanations on the right"
+ },
+ "setup": {
+  "alt": "The first screen of a new installation: a form with fields for the invite code, a user name, a name and a password",
+  "marks": [
+   [11.9, 16],
+   [92.6, 46.3],
+   [92.6, 56.5],
+   [86.7, 75.5],
+   [92.6, 92.4]
+  ]
+ },
+ "tags": {
+  "alt": "The Tags screen with three tags"
+ },
+ "updates": {
+  "alt": "The Updates screen: a newer version is out, with its release notes and the button that installs it"
+ },
+ "usage": {
+  "alt": "What a course has used so far: requests and tokens by kind of work"
+ },
+ "window": {
+  "alt": "The Courses screen, with the parts of the window numbered",
+  "marks": [
+   [18.8, 16.6],
+   [18.8, 49.8],
+   [88.9, 2.5],
+   [20.1, 11.1],
+   [51.5, 21.3],
+   [1.5, 70.2],
+   [1.5, 82.2]
+  ]
+ },
+ "write": {
+  "alt": "Below the list of pages: what to write, and the button that starts it",
+  "narrow": true,
+  "marks": [
+   [11.6, 9],
+   [98.5, 50.8],
+   [4.5, 83.2],
+   [4.5, 88.7],
+   [4.5, 94.5]
+  ]
+ }
+}

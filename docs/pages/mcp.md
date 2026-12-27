@@ -1,24 +1,85 @@
 ---
-title: Connect an AI client
-nav: Connect an AI client
-description: Drive CourseForge from Claude Code, the Claude desktop app, Codex, Cursor, VS Code or Gemini CLI over the Model Context Protocol - including writing whole courses on your own subscription.
+title: Working from an AI app
+nav: Working from an AI app
+description: Let Claude, Codex, Cursor or another AI app write your courses in CourseForge - on the subscription you already pay for, without an API key.
+for: everyone
 ---
 
-CourseForge has a second front door: an **MCP server** at `api/mcp.php`. An AI client that speaks the Model Context Protocol connects to it and can do **everything the browser can** - create courses, design outlines, write pages, start runs, publish, and for an administrator manage accounts, settings and updates - through [[count:tools]] tools.
+> [!SHORT]
+> You talk to the AI app you already use, and it does the work in CourseForge: *"Write the course on baking bread."* The app thinks and writes on its own subscription, and CourseForge stores, checks and publishes. You set the connection up once; it takes five minutes.
 
-It also turns the usual arrangement around. Instead of CourseForge calling a model with an API key, **the client does the writing**: it asks CourseForge for a page's brief, writes the page itself and stores it. That is how you use a Claude Pro or Max subscription - or any other client's own plan - with a hosted CourseForge, and it costs the server nothing.
+## What this is good for
 
-## Create a connection
+| | You press buttons in CourseForge | You talk to an AI app |
+|---|---|---|
+| Who pays for the writing | you, by use, at an AI company | nobody extra; it is part of your subscription |
+| Needs an [API key](ai-account.md) | yes | no |
+| Goes on when you close everything | yes | no, the app has to stay open |
+| Large courses | no problem | possible, but subscriptions have limits per day or week |
 
-Open **Connect** in the sidebar, give the connection a name (*"Laptop - Claude Code"*), choose an expiry if you want one (up to a year), and optionally narrow it to some tool groups. Create it, and the screen shows the token **once**, with a ready-made setup line for each client.
+Both can be mixed. A course can be half written each way, and nobody will notice, because the app gets exactly the same instructions as an AI that CourseForge calls itself.
 
-![The Connect screen](images/connect.webp "Connect: the endpoint, a new connection, and the connections you already have.")
+The common language behind this is called [[MCP]]. You do not have to know more about it than the name.
 
-The token starts with `cf4_` and is stored only as a SHA-256 digest; lose it and you make another. Each connection is separate - revoking the laptop does not touch the desktop - and the screen shows when each was last used and how often.
+## Which app?
 
-## Set up your client
+| App | Good for |
+|---|---|
+| **Claude** (desktop app or claude.ai) | Everybody who already uses Claude. CourseForge has to be on a public address with https |
+| **Claude Code**, **Codex** | Large courses. They run in a terminal window, or in the desktop apps of the same name, and can work for a long time |
+| **Cursor**, **VS Code**, **Gemini CLI** | People who have these open anyway |
 
-Replace the address and token with the ones the Connect screen gives you. The address is whatever the installation reports (`mcp.public_url` if set), usually `https://your-install/api/mcp.php`.
+## Connect it
+
+Open **Connect** in CourseForge.
+
+::shot connection | A new connection. Give it a name and decide what it may do.
+
+<div class="steps">
+
+1. **Name it** after the device or app: *Claude on my laptop*. If you lose the device, you will know which one to switch off.
+2. **Decide how long it works.** *Never* means until you revoke it.
+3. **Decide what it may do.** Everything is ticked at first. For writing courses, **Courses**, **Research**, **Outlines**, **Pages**, **Content details** and **Tags** are enough; add **Publishing** if the app should publish too. *Spends money* means that the group contains tools which use the AI account in your profile. If you have none there, nothing can be spent.
+4. Click **Create connection**.
+
+</div>
+
+::shot connection-ready | The connection is ready. Choose your app, and copy what is shown for it.
+
+The key in it is shown **only this once**. Now choose your app in the row of names, and do what it says there. For Claude, that is:
+
+<div class="steps">
+
+1. In Claude, open **Customize**, then **Connectors**, then **Add** and **Add custom connector**. In a company, an owner does this in the organisation's settings.
+2. As the name, enter *CourseForge*. As the address, enter the one CourseForge shows.
+3. If Claude offers **Request headers**, enter the two values CourseForge shows. If not, use the second address, the one that contains the key.
+4. Start a new chat, and switch the connector on there.
+
+</div>
+
+## Say what you want
+
+You do not need any commands. For example:
+
+- *"What courses do I have in CourseForge?"*
+- *"Create a course in CourseForge: first aid at work, for first aiders in an office who took their course a while ago. Show me the outline before you write anything."*
+- *"Go on with the course on baking bread where we stopped."*
+- *"Write chapter 3 of the course on baking bread."*
+- *"Look for pages in this course that repeat each other, and suggest what to shorten."*
+- *"Publish the course."*
+
+The app asks CourseForge what to do next, so it also finds its way back into a course that you left weeks ago. For a long course, have it write one chapter per chat. It works better, and nothing is lost: everything is stored in CourseForge.
+
+## Take the permission back
+
+**Connect** lists all your connections with the time they were last used. **Revoke** ends one at once. The others go on working.
+
+> [!WARNING]
+> The key of a connection is as good as your password for everything you allowed it. Do not send it to anybody. If you think somebody has it, revoke the connection and make a new one.
+
+## The details for each app
+
+The **Connect** screen fills all of this in for you. It is repeated here for looking it up. Replace the address and token with the ones you were given. The address is whatever the installation reports (`mcp.public_url` if set), usually `https://your-install/api/mcp.php`.
 
 ### Claude Code
 
@@ -127,19 +188,27 @@ curl -sS 'https://your-install/api/mcp.php' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-## Start with `get_next_step`
+## How the app knows what to do
 
-If you remember one tool, remember **`get_next_step`**. It reads the database and says which single call moves a course forward, why, and with what arguments. Because it works the answer out every time, it is right after a restart, a lost context window or a change of client - there is nothing to remember and nothing to resume. `whoami` is the other first call: who the connection belongs to, its role, and whether the scheduler is running.
+The rest of this page is for the technically curious.
 
-In practice you rarely call either yourself. You say *"write the next three pages of my machine learning course in CourseForge"*, and the client loops brief → write → store on its own.
+### `get_next_step`
 
-## Guided prompts
+It reads the database and says which single call moves a course forward, why, and with what arguments. Because it works the answer out every time, it is right after a restart, a lost context window or a change of client - there is nothing to remember and nothing to resume. While a run is writing the course, it says `running` instead of sending the client into the same pages. A client that cannot search the web is told how to go on without. `whoami` is the other first call: who the connection belongs to, its role, and whether the scheduler is running.
+
+### Guided prompts
 
 Three prompts start a whole job without anybody having to explain the order. In Claude Code they appear as slash commands:
 
 ::mcp-prompts
 
 Each tells the client to call `get_next_step` and do what it says, rather than reciting steps - which is right in every state, including a course somebody abandoned three weeks ago.
+
+### Arguments are taken seriously
+
+A tool refuses an argument it does not know, or one it cannot read, and says which. A misspelt `chapter` where `chapter_id` was meant is an error, not a page written in the wrong place.
+
+`get_page` and the briefs come with a `content_hash`. Hand it back to `write_page` or `update_page`, and a page that somebody changed in the meantime is not overwritten; the call is refused and says so.
 
 ## Two ways to write a course
 
@@ -175,28 +244,28 @@ A connection may be narrowed to some of the tool groups, so a token that only wr
 
 - **Scopes narrow, they never widen.** Every tool runs as the account the token belongs to, through the same access checks as the browser. A connection with no groups chosen gets everything its account is allowed.
 - **`admin` is gated on the account, not the token.** A normal account's connection cannot have it.
-- **`account` is never narrowed away** - "who am I" and "my own connections" are always available.
+- **`whoami` is never narrowed away.** Every connection can ask what it is connected as. The rest of the `account` group - your password, your other connections - is narrowed like any other.
 - **The role is read on every request**, so demoting or disabling an account takes effect on its connections at once.
-- **A connection can create another** (`create_my_connection`), but never a wider one than itself: an omitted scope list means "the same as mine", and asking for a group the calling connection lacks is refused by name.
+- **A connection can create another** (`create_my_connection`), but never a wider one than itself: an omitted scope list means "the same as mine", and asking for a group the calling connection lacks is refused by name. It never outlives the one that made it: revoke that one, or let it expire, and the ones it created end with it.
 
 A tool the connection cannot see is reported as **unknown** rather than forbidden: the model needs to stop trying, not learn what exists.
 
-Narrowing is worth doing even for a connection you trust completely: every tool's name, description and schema is context the model pays for. A page-writing connection with `courses`, `pages` and `account` puts a couple of dozen tools in front of the model instead of all [[count:tools]].
+Narrowing is worth doing even for a connection you trust completely: every tool's name, description and schema is context the model pays for. A page-writing connection with `courses`, `research` and `pages` puts about two dozen tools in front of the model instead of all [[count:tools]].
 
 ## Confirming before anything is lost
 
-One thing on this surface is irreversible: **applying an outline that would delete pages that already have text**. `apply_structure` works out what would be lost first and refuses unless the client confirms with `confirm_removals`.
+One thing on this surface is irreversible: **applying an outline that would delete pages that already have text**. `apply_structure` works out what would be lost first and refuses unless the client confirms with `confirm_removals`. `preview_structure` with a `course_id` reports the same beforehand: what is kept, created and deleted.
 
 A client on protocol revision **2026-07-28** that can ask its user a question gets the question instead: the call pauses (`resultType: "input_required"`), the client asks you, and repeats the call with the answer. The continuation is signed with HMAC-SHA256, bound to the connection, the account, the tool and a digest of the arguments, expires after fifteen minutes and can be redeemed once - a confirmation for deleting three pages cannot be reused for fifty. Older clients get the refusal naming `confirm_removals`, as they always did.
 
 ## Protocol details
 
-CourseForge answers **both eras of MCP on one URL**: the stateless 2026-07-28 revision (`server/discover`, `resultType`, cacheable lists with `ttlMs`) and the four legacy revisions (`initialize`, session-style). Which era a request belongs to is read from the request itself and never remembered. The transport is plain HTTP POST; `GET` and `DELETE` answer 405.
+CourseForge answers **both eras of MCP on one URL**: the stateless 2026-07-28 revision (`server/discover`, `resultType`, cacheable lists with `ttlMs`) and the four legacy revisions (`initialize`, session-style; JSON-RPC batches are refused). Which era a request belongs to is read from the request itself and never remembered. The transport is plain HTTP POST; `GET` and `DELETE` answer 405.
 
 Two client limits it works around:
 
 - **Claude Code truncates a server's instructions at 4,096 characters**, so CourseForge's instructions put the useful part first and stay short.
-- **Claude Code moves a tool result over 25,000 tokens or 50,000 characters into a file** by default, so tools that can return a lot - `get_course` with `include_content` is a whole book - declare a larger ceiling in the `_meta` slot the protocol reserves for it.
+- **Claude Code moves a tool result over 25,000 tokens or 50,000 characters into a file** by default, so tools that can return a lot declare a larger ceiling in the `_meta` slot the protocol reserves for it. Every answer is also bounded by CourseForge itself: a long course comes in parts, and the answer says how to ask for the next one.
 
 A request on the 2026-07-28 revision has to carry its `_meta` envelope (`protocolVersion`, `clientCapabilities`) and the three headers `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name`; without them it is refused with HTTP 400 (`-32602`, or `-32020` when a header disagrees with the body). An unknown tool is the protocol error `-32602`, not a tool result. A message without an `id` is a notification: 202, and nothing runs.
 

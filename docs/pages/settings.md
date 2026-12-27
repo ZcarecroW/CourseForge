@@ -1,54 +1,51 @@
 ---
 title: Settings
-nav: Settings reference
-description: Every setting an administrator can change, what it does and its default - generated from the one declaration the Settings screen, the API and the MCP tools all read.
+nav: Settings
+description: What an administrator can change, which settings are worth a look, and the complete list with every default.
+for: administrator
 toc: 2
 ---
 
-**Administration › Settings** holds everything the installation can be told to do differently, one card per group. There are [[count:settings]] settings in [[count:setting-groups]] groups. Each field carries its own description, its range and whether this installation has changed it.
+> [!SHORT]
+> You do not have to change anything here to use CourseForge. Two things are worth doing once: set up the **Scheduler**, and look at the **Installation check**. The rest is for special cases.
 
-![Settings: the scheduler card](images/settings.webp "Settings, one card per group. The scheduler card writes the cron line out for you.")
+::shot settings | Settings: the groups on the left, and an explanation beside every setting.
 
-## How settings are stored
+Nothing is saved until you click **Save changes** - with three exceptions that ask first and then act at once: a new token for the scheduler, deleting a stored secret, and resetting everything. A setting you have changed is marked, and **Reset to default** gives it back. **Find a setting** at the top left searches all of them.
 
-```text
-config/defaults.json   ships with the release: settings, the security policy, the content
-                       details and the whole prompt library. Replaced by every update.
-                       Never written to.
-data/config.json       what this installation changed, and only that. Written from the
-                       admin screens. No update touches it.
-```
+## Worth a look
 
-Splitting them is what makes an update safe: a new release brings new defaults and new prompt slots, and your decisions live in a file the update may not write. It also makes **Reset** a delete rather than a copy - setting a value back to the shipped default removes it from `data/config.json`, which stays a short, readable list of what this installation actually decided.
+| Setting | Why |
+|---|---|
+| **Scheduler** › **Cron token** | Lets pages be written and published with the browser closed. See [The scheduler](scheduler.md) |
+| **Installation check** | Lists everything that is not as it should be on this server, in plain words |
+| **PHP on this host** | Raises limits of your web host that are too low for long pages. See [Installation](installation.md#php-limits-set-up-php) |
+| **Course defaults** | What new courses are normally made of, how long pages are, and which [quality level](quality-levels.md) they start with |
+| **Updates** › **Install them automatically** | New versions at night, by themselves. See [Updates](updates.md) |
+| **General** › **Public address** | Only if CourseForge shows a wrong address, for example behind a proxy |
 
-Every setting is declared once in the code (`Support\Settings`). The Settings screen draws a field from that declaration, the API validates against it, and the MCP tools describe and change settings from it - so a setting added in a release appears in all three at once. The reference below is generated from the same declaration.
+## Handle with care
 
-## The ones with consequences
+- **Parallel workers** (Scheduler): how many pages are written at the same time in the background, from 1 to 8. If you raise it too far, the AI company refuses requests, and the course takes longer rather than less time.
+- **AI request timeout** (Timeouts): 1,800 seconds. A long page from a thinking model takes minutes. Below 600, pages are lost that were nearly finished.
+- **Worker lease** (Scheduler): how long a worker may be silent before its page is given to somebody else. A worker that is waiting for the AI reports in all the time, so there is rarely a reason to change it.
+- **Allowed browser origins** (MCP): empty is right, unless you use an AI app that runs in a browser and tells you which address to enter here.
+- **Debug mode** (General): shows technical details in error messages. Switch it on only while you are looking for a problem.
 
-**`app.cron_token`** - the secret in the URL your host calls once a minute. Without one, `cron.php` answers 404 to everybody and CourseForge offers no background runs at all. At least sixteen characters; the screen generates one and hands you the finished URL. Rotating it invalidates the old URL immediately. See [The scheduler](scheduler.md).
+**Reset every setting**, under **Start again** at the very bottom, puts all of them back to how they were delivered. Courses, profiles, tags and accounts are not affected.
 
-**`app.cron_workers`** - how many scheduler ticks may work side by side, which is where parallelism in background generation comes from. Raise it only as far as your provider's rate limits allow; too high gives a run full of 429 errors, not a faster course.
+## Where the settings are stored
 
-**The timeouts** - `app.ai_timeout_seconds` defaults to 1800, because a long page on a reasoning model takes minutes; below about 600 you will lose work the provider was about to deliver. Your web server has its own limit too, and the smallest one wins.
+What CourseForge comes with is in `config/defaults.json` and is replaced by every update. What *you* have changed is in `data/config.json`, and no update touches it. So you keep your decisions, and get better defaults for everything else.
 
-**`updates.auto_install`** - off by default. On, the installation replaces its own files unattended at the configured hour. It backs up first and rolls back if the new version fails to start, but it is still an unattended change to a production system. See [Updates](updates.md).
+Two settings are secrets: the cron token and the GitHub token. They are never shown again after they have been saved, and they cannot be saved until the [security check](security.md) has passed.
 
-**`mcp.allowed_origins`** - empty by default, which refuses every *browser-based* MCP client and affects nothing else. Add an exact origin only when you have such a client.
+## From an AI app
 
-**`app.debug`** - puts exception details and stack traces into API responses and MCP errors. Leave it off on anything reachable from the internet.
-
-**`app.task_max_attempts`** - how often a publish that ran into trouble is resumed before it is given up (twenty by default). Each attempt waits longer, up to a quarter of an hour.
-
-Two settings hold secrets - `app.cron_token` and `updates.github_token`. Neither is ever sent to a browser: the screen is told whether one is stored, not what it is, and saving an empty box leaves the stored value alone. Neither can be stored until [Security](security.md) has passed.
-
-## Diagnostics and Set up PHP
-
-The Settings screen also carries **Diagnostics** - the same rows `php tools/diagnose.php` prints: PHP version and extensions, writable directories, the database, the scheduler's last tick, open invites - and **Set up PHP**, which raises PHP limits that are too low through `.user.ini` ([Installation](installation.md#php-limits-set-up-php)).
-
-## Over MCP
-
-`list_settings`, `set_settings` and `reset_setting` in the `admin` group reach every setting by its key, with the same validation as the screen. `generate_cron_token` rotates the cron token; `get_cron_url` reads the URL.
+`list_settings`, `set_settings` and `reset_setting` reach every setting by the name in the list below, for administrators only. `generate_cron_token` and `get_cron_url` are for the scheduler.
 
 ## Every setting
+
+There are [[count:settings]] settings in [[count:setting-groups]] groups.
 
 ::settings

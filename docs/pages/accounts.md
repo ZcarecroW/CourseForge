@@ -1,96 +1,86 @@
 ---
-title: Accounts and roles
-description: The first administrator, invites, the two roles, who owns what, deleting an account, handing a course to somebody else, and the audit log.
+title: Accounts
+description: Letting people in, what users and administrators may do, helping somebody who has forgotten their password, and what happens when somebody leaves.
+for: administrator
 ---
 
-CourseForge has real accounts, stored in its database, with two roles: **user** and **administrator**. They are all managed from **Administration › Accounts**.
+> [!SHORT]
+> The first person to set up CourseForge is its administrator. An administrator lets others in, preferably with an **invite**, so that everybody chooses their own password. Everybody sees only their own courses; administrators see all.
 
-![Accounts, with the open invites](images/accounts.webp "Administration › Accounts: everybody who may sign in, and the invites still open.")
+::shot accounts | Accounts: who can sign in, and what each account owns.
 
-## The first administrator
+## Letting somebody in
 
-A fresh installation has no accounts. Its setup screen asks for the code in `INVITE-CODE.txt` - a file CourseForge writes next to `index.html`, or into `data/` when the install root is not writable - and creates the first administrator from it. See [Installation](installation.md#why-a-code-in-a-file) for why that is enough.
+Open **Accounts**. There are two ways:
 
-- **Only the hash is stored.** The plain code exists in that file and nowhere else.
-- **It is spent on use.** The file is deleted the moment the account is created.
-- **The door closes for good.** Once any account exists, setup reports `needs_setup: false` and refuses to create anything.
-- **It can be taken back.** **Revoke** beside the open invite closes it and deletes its file.
-
-On Apache the shipped `.htaccess` refuses every `.txt` file, so the code cannot be downloaded even while it sits in the document root. **nginx, Caddy and IIS ignore `.htaccess`**: on those, configure the server first ([Security](security.md)) or move the data directory out of the web root.
-
-If every administrator password is lost, recover from the database: delete the rows in `users`, and the setup screen and a fresh code come back.
-
-## Adding people
-
-There are two ways, and they differ in who ends up knowing the password:
-
-| | How it works | Use it when |
+| | How it works | When |
 |---|---|---|
-| **Create an account** | You set a password, or leave it blank and CourseForge generates one. It is shown once, and the account must choose its own at first sign-in. | You hand somebody an account face to face. |
-| **Issue an invite** | A code shown once, with a **label** (who it is for), a **role**, an **expiry** (48 hours by default, 30 days at most) and a number of **places**. The holder creates their own account with it. | You would rather not send a password over chat. |
+| **Invite somebody** | You get a code and send it to that person. They click **I have an invite code** on the sign-in screen and choose their own name and password. | Nearly always. You never see their password. |
+| **Add an account** | You choose the name, and CourseForge makes a password. You see it once and pass it on. They have to choose their own when they sign in for the first time. | When you sit next to each other |
 
-Several invites can be open at once - up to twenty-five - each with its own **Revoke**. Revoking one closes it immediately, wherever the code has been sent, and leaves accounts already created with it and the other invites alone. An invite worth more than one account (**Good for**, up to fifty) lets a whole group in with one code; raise it only for a group you are expecting, because the code is worth that many accounts to whoever holds it.
+::shot invite | An invite. The code is shown once, when you create it.
 
-A password needs at least ten characters and is stored with PHP's `password_hash()`, rehashed on sign-in whenever PHP's default cost moves. A user name may hold letters, digits, spaces and `. _ @ + -`, starts with a letter or digit, and can never change.
+An invite is good for one account, for two days, unless you choose otherwise. If you expect a group, raise **Good for**: the same code then lets in as many people. If a code has gone to the wrong person, **Revoke** makes it worthless at once.
 
-Sign-in is throttled per account and per address: five failures inside fifteen minutes lock that address out for fifteen minutes (all three numbers are under **Settings › Security**). A locked account stays reachable from the address its owner last signed in from, so wrong guesses from elsewhere cannot lock the owner out. A missing account costs a full hash comparison, so "no such user" and "wrong password" take the same time.
+## Two kinds of account
 
-## The two roles
-
-| | A user | An administrator |
+| | User | Administrator |
 |---|---|---|
-| Their own courses, profiles, tags, connections | yes | yes |
-| Everybody's courses | no | yes |
-| Accounts, invites, roles | no | yes |
-| Settings, the prompt library, the cron token | no | yes |
-| Diagnostics, the audit log, security, updates | no | yes |
+| Make and publish courses of their own | yes | yes |
+| Make profiles, tags and connections of their own | yes | yes |
+| See and change the courses of others | no | yes |
+| Accounts and invites | no | yes |
+| Settings, prompts, security, updates | no | yes |
 
-The Administration group appears in the sidebar only for an administrator, and every route behind it is checked twice - by the router and inside the handler. A role is read from the database on **every** request rather than kept in the session or a token, so demoting, disabling or deleting somebody takes effect on their next request, including on MCP connections they already made.
+Have two administrators if you can. If the only one forgets the password, somebody has to work [on the server itself](#if-nobody-can-get-in-any-more).
 
-## Who owns what
+Everybody uses their own profiles, with their own AI key. If an administrator opens somebody else's course and has a page written, the owner's key pays for it.
 
-Every course, profile, tag, connection and run belongs to the account that created it. Two questions are kept apart:
+## Helping somebody
 
-- **May you reach this?** - asked of *you*, the actor.
-- **Whose is it?** - everything downstream uses the *owner's* data.
+- **Password forgotten**: click the key beside their name and set a new one. They choose their own the next time they sign in, and are signed out everywhere else.
+- **Locked out** after five wrong passwords: wait fifteen minutes. The numbers are under **Settings › Security**.
+- **Somebody should not get in for a while**: click the crossed-out eye. The account and its work stay. It takes effect at once, also for AI apps they have connected.
 
-So an administrator who opens somebody else's course works with **that course's** profile, tags and BookStack instance, never their own. Generating a page there spends the owner's AI account, and an administrator cannot lend their own API key to somebody else's course by assigning one of their profiles to it.
+## When somebody leaves
 
-A row you may not reach is reported as **not found** rather than forbidden: telling somebody that course 47 exists but is not theirs is a small leak that costs nothing to avoid.
+Click the bin beside the name. CourseForge shows what the account owns and asks what should happen to it:
 
-### What widens for an administrator
+- **Hand the work to somebody else.** Courses, profiles and tags get a new owner. Nothing is published again, and nothing is lost. Connected AI apps stop working.
+- **Delete the work as well.** Everything is gone from CourseForge, for good. What is already in a wiki stays there. You have to type the user name to confirm.
 
-- **Courses** widens by itself to every account, each row marked with its owner, with a filter to narrow it back. A course list is an inventory, and that is what an administrator is for.
-- **Profiles, tags and connections** stay the administrator's own in the browser - they are working sets, and somebody else's profile in your picker is a trap. Add `?owner=name` for one other account, or `?all=1` for everybody.
-- Over MCP, `list_profiles` and `list_tags` make the opposite choice for an administrator and return every account's rows, marked with their owner.
+You cannot delete, disable or demote yourself, or the last administrator.
 
-## Deleting an account
+## Handing a course to somebody else
 
-Deleting an account never silently deletes its courses. The dialog counts what the account owns and asks which you mean:
+There is no button for a single course. An administrator can do it from a [connected AI app](mcp.md), with the tool `transfer_course`: *"Transfer the course 'Baking bread at home' to maria."*
 
-- **transfer** hands the courses, profiles, runs and connections to another account, and merges the tag library into theirs by name;
-- **delete** removes all of it, cascading through chapters, pages, tag links and runs.
-
-Destroying anything asks for the user name to be typed first. Three things the server refuses whatever the browser sends: deleting or disabling the account you are signed in with, removing your own administrator rights, and deleting, disabling or demoting **the last enabled administrator**.
-
-## Handing one course to somebody else
-
-| | What happens to it |
+| | What happens |
 |---|---|
-| The course, its chapters and pages | move |
-| The run history | moves, so the course does not look never-generated to its new owner |
-| The tag links | are re-pointed at the receiving library by name; missing tags are created |
-| The profile | is **cleared**, not shared - it carries an API key. The new owner picks one of their own. |
-| The published book | is untouched. Publishing again needs a profile with a BookStack instance of the same name. |
+| Chapters, pages, tags, history | move along |
+| The profile | does not, because it contains a key. What it had decided about the pages is kept in the course. The new owner chooses a profile of their own |
+| The book in the wiki | stays as it is. To publish again, the new owner's profile needs a wiki with the same name |
 
-A tag that exists in the receiving library with a **different value** keeps the receiving value, so the pages carrying it go out of sync and the next push rewrites the tag. A course with a **run in flight** refuses to move: that run is billed to the old owner's account.
+A course that is being written at the moment cannot be handed over. Wait, or stop the run.
 
-There is no button for this in the browser. It is `transfer_course` over MCP, or `POST api/projects/{id}/transfer`, both for administrators.
+## If nobody can get in any more
 
-## The audit log
+If every administrator password is lost, somebody with access to the server's files can start the accounts afresh: delete all rows of the table `users` in the database `data/app.sqlite`. CourseForge then shows its first screen again and writes a new code into `INVITE-CODE.txt`. The courses are still there. Create the administrator with the **same user name** as before, and they belong to it again.
 
-One line per administrative act - an account created, a role changed, a setting saved, a connection issued or revoked, an invite revoked, a security risk accepted, an update installed or rolled back - with who, when, from which address, and whether it came from the web, MCP, cron or the command line. Five thousand entries are kept. Nothing secret is ever written to it: a setting change records the key, never the value.
+<details>
+<summary>What CourseForge does to keep accounts safe</summary>
 
-## Over MCP
+- **The first code** exists only in the file on the server; the database holds a hash of it. The file is deleted when it is used, and once there is an account, the first screen never comes back by itself.
+- **Passwords** have at least ten characters and are stored as hashes. Changing one ends every other session of that account.
+- **Sign-in is slowed down** per account and per address. A locked account can still be reached from the address its owner used last, so that nobody can lock you out by typing wrong passwords. An unknown name and a wrong password take the same time to refuse.
+- **Roles are read on every request**, not once at sign-in. Whoever is demoted, disabled or deleted notices with the next click, and so do their connected apps.
+- **What you may not see** is reported as *not found*, not as *forbidden*. Whether course 47 exists is nobody else's business.
+- **A log** keeps the last 5,000 administrative acts: who, what, when, from where. It names a changed setting, never its value. It is read with the tool `get_audit_log`.
 
-`list_users`, `create_user`, `update_user`, `delete_user`, `issue_invite` (with `label` and `max_uses`), `revoke_invite`, `transfer_course` and `get_audit_log`, all in the `admin` group. See the [MCP tool reference](mcp-tools.md#administration).
+In the browser, an administrator's own profiles, tags and connections are not mixed with those of others. In an AI app, `list_profiles` and `list_tags` show an administrator everybody's, each with its owner.
+
+</details>
+
+## From an AI app
+
+`list_users`, `create_user`, `update_user`, `delete_user`, `issue_invite`, `revoke_invite`, `transfer_course` and `get_audit_log`, for administrators only. See the [list of tools](mcp-tools.md#administration).

@@ -1,107 +1,158 @@
 ---
-title: Quick start
-nav: Quick start
-description: From a fresh installation to a published course, one screen at a time. About fifteen minutes, plus however long the AI takes to write.
+title: Your first course
+nav: Your first course
+description: From an empty CourseForge to a published course, one screen at a time, with a picture of each.
+for: everyone
 ---
 
-This walk-through assumes CourseForge is installed and you are signed in as the first administrator ([Installation](installation.md)). You will create a profile, a course and its outline, write the pages and publish the book.
+> [!SHORT]
+> Six steps: say who writes, describe the course, approve the outline, have the pages written, read them, publish. Your part takes about half an hour. The writing itself runs without you.
+
+This page assumes that CourseForge is installed and that you can sign in. If you are the first person here, somebody - perhaps you - has to [install it](installation.md) first.
+
+The first time you sign in, a guided tour explains every screen. You can skip it and start it again at any time with **Guided tour**, at the bottom left.
+
+## 1. Say who writes
+
+CourseForge does not contain an AI. It uses one of yours, and it has to know which. That answer, together with a few others, is saved as a [[profile]]. You make one profile and use it for all your courses.
+
+If a colleague has already made one for you, go on to step 2.
+
+Open **Profiles** in the menu on the left and click **New profile**. Then, on the first tab, **Accounts**:
+
+::shot ai-account | The AI account in a profile.
+
+1. Click **Add** in the part called **AI accounts**.
+2. Click the provider's name to choose another one, for example OpenAI or Google.
+3. Paste your [[API key]]. How to get one is explained in [Your AI account](ai-account.md).
+4. Click **Check this endpoint**. CourseForge asks the provider whether the key works.
+
+Then open the second tab, **Models & output**:
+
+::shot models | Which AI model does what.
+
+1. The model for the **course outline**. It is used only a few times per course, so take the best one you have.
+2. The model for the **course pages**. It does most of the work, and most of the cost comes from here.
+3. **fetch list** loads the names of the models you can use. Click into the field and pick one.
+4. Leave this off for your first course. It is a [cheaper but slower way](runs.md) to write.
+5. Click **Save**.
 
 > [!TIP]
-> No AI account? You can still follow along: design the outline and write the pages from Claude Code or another AI client instead, as described in [Connect an AI client](mcp.md#building-a-course-with-no-ai-provider-at-all). Everything from step 4 on works the same.
+> The key field is grey and will not take your key? Then the server has not passed its [security check](security.md) yet. CourseForge does not store a key where a stranger might read it. An administrator can fix this under **Security**.
 
-## 1. Create a profile
+Publishing needs a second entry in the profile, for your wiki. You can add it now or in step 6: [Your BookStack](connect-bookstack.md).
 
-A profile says **who writes a course and where it goes**. Open **Profiles** and click **New profile**. A profile has four tabs; for a first course you only need the first two.
+## 2. Describe the course
 
-![A profile: BookStack instances on the left, AI accounts on the right](images/profiles.webp "Profiles › Accounts: the wikis a course can publish into and the AI accounts that write it.")
+Open **Courses** and click **New course**.
 
-**Accounts.** Under **AI accounts**, click **Add** and choose a type:
+::shot new-course | The more precisely you describe the course, the better it fits.
 
-- **Anthropic API**, **OpenAI**, **Google Gemini** or **OpenRouter**: paste the API key.
-- One of sixteen **presets** (Groq, DeepSeek, Together, Mistral, a local Ollama…): the address and quirks are filled in; local servers need no key.
-- **Custom OpenAI-compatible endpoint**: any address you type.
+1. **What should it teach, to whom, and how far?** This is the most important sentence of the whole course.
+2. A name, if you like. Otherwise it is taken from the outline.
+3. The profile from step 1.
+4. How much effort goes into it. **Balanced** is right for most courses; [Quality levels](quality-levels.md) explains the others.
+5. Click **Create course**.
 
-Click **Check this account** to fetch the model list and prove the key works. Then, if you want to publish, add a **BookStack instance** on the left: its base URL and an API token id and secret (in BookStack: *your profile › Access & security › API tokens*; the user needs permission to create books, chapters and pages).
+Some descriptions that work well, and why:
+
+| Description | What makes it good |
+|---|---|
+| *Excel for people in our accounts department who already enter figures but have never written a formula. Up to pivot tables.* | Says what they can already do, and where it ends |
+| *First aid at work, for first aiders in an office who took their course a while ago. Short pages to look things up.* | Says how it will be used |
+| *Spanish for a two-week holiday: ordering, asking the way and being polite, without grammar tables.* | Says what to leave out |
+
+*"Excel"* or *"a course about health"* also gives you a course, but probably not the one you had in mind.
+
+## 3. Approve the outline
+
+Your course opens on the tab **Structure**. It is still empty.
+
+::shot design | On the right, the AI designs the outline from your description.
+
+1. Your description is here again, and you can still improve it.
+2. Click **Generate structure** and wait. The AI looks up what is current about the subject and then writes the [[outline]]. That takes one to five minutes.
+
+Then you see the whole course at a glance:
+
+::shot outline | The outline: as text on the left, as chapters and pages in the middle.
+
+1. The outline as text. You can change it like any text: rename a page, delete a line, move a chapter.
+2. The same outline as your readers will find it. The small line under a page says what this page teaches, and no other.
+3. When you have changed the text, click **Apply**. Until then, your changes are only on the left.
+4. **Design a new outline** starts again from your description.
+5. Or tell the AI what to change, in your own words: *"Put the chapter on sourdough last and add a page about gluten-free bread."*
+
+Take your time here. Changing the outline costs next to nothing; having pages written twice does. Ask yourself: *Is something missing? Is something in there that my readers do not need? Is the order right?*
+
+## 4. Have the pages written
+
+Open the tab **Content**. All pages are listed on the left, each with a dot: grey means *not written yet*.
+
+::shot write | The list of pages, and below it the buttons that start the writing.
+
+1. Shows all pages, or only some of them, such as those not written yet.
+2. This page has not been written yet.
+3. What to write. **Write all missing pages** is the right choice now.
+4. **Run in the background**: the server writes, and you can close the browser.
+5. Or watch: the pages are written while this window stays open.
 
 > [!NOTE]
-> Key fields stay greyed out with a red mark until **Administration › Security** has passed. CourseForge refuses to store a secret in a database the web server might hand to anybody. See [Security](security.md).
+> No button that says **Run in the background**? Then your CourseForge has no [scheduler](scheduler.md) yet, and there is one button that writes the pages while the window stays open. That works just as well; only leave the window open until it is done.
 
-**Models & output.** Pick which account and model designs the **outline** and which writes the **pages**. A strong model for the outline is worth it: it is one request. Set the **course language** and how many pages are written **in parallel**. Tick **write these pages through the provider's batch queue** if you want the whole course at about half price and can wait up to a day.
+Would you like to see how the AI writes before it writes everything? Choose **Write the next N pages** and set the number to 2.
 
-Save. The other two tabs - **Content defaults** and **Prompts** - can wait. See [Profiles](profiles.md).
+::shot running | How far it has got. This card is still there if you close the browser and come back tomorrow.
 
-## 2. Create a course
+A page takes between half a minute and a few minutes. If one fails - because the provider is overloaded, for example - its dot turns red. Choose **Retry the failed pages** and start again.
 
-Open **Courses** and click **New course**. Describe what should be taught, to whom and how far, in a full sentence. A good brief is specific:
+## 5. Read and improve
 
-```text
-Machine learning with Python - from a first linear model to a served pipeline,
-for developers who already write Python but have never trained a model.
-```
+Click a page in the list to read it.
 
-Pick the profile you just made. You land in the course workspace, which has five tabs: **Structure**, **Content**, **Details**, **Publish** and **Settings**.
+::shot content | A finished page: as text and as your readers will see it.
 
-## 3. Design the outline
+1. The list of pages. Click one to open it.
+2. Where you started the writing.
+3. The text of the page. You can change everything; `#`, `**` and `-` are [formatting marks](glossary.md#markdown).
+4. The page as your readers will see it.
+5. Saves your changes.
+6. The panel for this page: its elements, its tags, and **context**.
 
-On the **Structure** tab, the AI panel is on the right. Click **Design a new outline**. One request later, the editor on the left holds the outline as Markdown, and the middle shows what **Apply** would make of it: the book title and tags, one box per chapter with its pages numbered, and each page's **scope** underneath.
+You do not have to change a page yourself. Open **context** on the right and tell the AI what you want:
 
-![The Structure tab: the outline in an editor, the parsed preview with scopes, and the AI panel](images/structure.webp "The Structure tab. The scope under each page names what that page, and no other page, teaches.")
+::shot rewrite | Have a page rewritten in your own words.
 
-Read it. This is the cheapest moment to change the course:
+1. What this page teaches, from the outline.
+2. Facts the AI cannot know, or should not get wrong. They count more than what it believes.
+3. What should be different next time.
+4. Writes the page again, with your wishes.
+5. Has the AI compare the page with the facts it researched and correct mistakes.
 
-- **Edit the Markdown directly**: rename, reorder, add or delete pages, rewrite a scope.
-- **Request changes** in the AI panel: *"merge chapters 4 and 5, add a chapter on testing"*. The AI revises the outline and keeps every title you did not ask it to change.
+> [!IMPORTANT]
+> Read the pages before you publish them, above all numbers, names, dosages, laws and prices. An AI writes a mistake as confidently as a fact.
 
-When it looks right, click **Apply**. Chapters and pages are created; nothing is written yet. The outline format is documented on [The outline](outline.md).
+## 6. Publish
 
-> [!TIP]
-> If some pages show no scope - an older outline, or pages you added by hand - click **Plan missing scopes**. One request plans them all, so every page knows what its neighbours cover.
+Open the tab **Publish**.
 
-## 4. Decide what a page contains
+::shot publish | Everything about publishing on one screen.
 
-The **Details** tab decides what every page of the course is made of: learning objectives, a summary, exercises, code examples, tables, callouts, Mermaid diagrams, formulas, Anki cards, cross references, web research - and how long a page should be. Each row inherits from the profile and the installation until you switch it **on** or **off** here.
+1. **Publish everything** sends the course to your wiki.
+2. A wiki the course goes to. The switch takes it out for a while without forgetting it.
+3. The log says what has been done, step by step.
 
-![The Details tab with elements on the left and values on the right](images/details.webp "Details: elements on the left, values on the right. A green mark means this level decided; the arrow shows what it inherits.")
+If there is no wiki yet, click **Add destination**, choose one from your profile, and click **Save destinations**. The choice is empty when the profile has none: [Your BookStack](connect-bookstack.md) shows how to add one.
 
-Chapters and pages can override the course in the Content tab's inspector. See [Content details](content-details.md).
+After a minute or two your course is a book in your wiki:
 
-## 5. Write the pages
+::shot bookstack | The course in BookStack: a book with its chapters.
 
-Open the **Content** tab. The outline is on the left with a status dot per page, the editor in the middle and the inspector on the right.
+Changed something later? Click **Publish everything** again. Only what is new or different is sent, and links from outside keep working.
 
-![The Content tab: outline, editor and preview, inspector](images/content.webp "The Content tab. A page in split mode: Markdown on the left, rendered as BookStack will show it on the right.")
+## And now?
 
-At the bottom of the outline, choose what to write - **Write all missing pages**, **Write the next N pages**, **Retry the failed pages** or **Rewrite everything** - and start it:
-
-| Choice | What happens | Close the tab? |
-|---|---|---|
-| **Write them here** | The browser writes N pages at a time and you watch each land. | No |
-| **Start run** | The server writes them in the background, from the scheduler. | Yes |
-| **Queue as a batch** | The provider's batch queue writes them within a day, at about half price. | Yes |
-
-Which buttons appear depends on the profile and on whether the [scheduler](scheduler.md) is running. A run shows as a card with its own progress; it is still there tomorrow. Before a large run, the estimate tells you how many pages and roughly how many tokens are involved. See [Runs](runs.md).
-
-## 6. Review and refine
-
-Click a page to open it. The editor is a full Markdown editor (`Ctrl+S` saves); the preview renders code, diagrams and formulas the way BookStack will.
-
-- To change a page by hand, edit it and save.
-- To have the AI rewrite it with a correction, write the correction into the **feedback** box and click **Rewrite this page**: *"the second example uses a deprecated API; use the current one"*.
-- To give the AI facts it should treat as given for one page, use the **context** tab of the inspector. The page's scope is there too.
-
-See [Writing pages](writing-pages.md).
-
-## 7. Publish
-
-Open the **Publish** tab. Click **Add destination**, pick the BookStack instance from your profile, load its shelves, pick one, and **Save**. Then click **Publish everything**.
-
-![The Publish tab: the All destinations card, a destination card and the publish log](images/publish.webp "Publish. A push is a task the scheduler works through; the log is kept on the server.")
-
-The push is a task: you can close the tab and it carries on (with the scheduler running). CourseForge creates the book, puts it on the shelf, creates every chapter and page with its tags, and resolves cross references into real links at the end. Publishing again later only sends what changed. See [Publishing](publishing.md).
-
-## Where to go from here
-
-- Make BookStack render code, diagrams and formulas properly: [BookStackDev](bookstackdev.md).
-- Write courses from Claude Code or the Claude app: [Connect an AI client](mcp.md).
-- Invite colleagues: [Accounts and roles](accounts.md).
-- Tune what the AI is told: [The prompt library](prompt-library.md).
+- Something specific in mind? [How do I…?](how-to.md) has the short answers.
+- Show diagrams, formulas and program code properly in your wiki: [Better-looking pages](bookstackdev.md).
+- Let colleagues in: [Accounts](accounts.md).
+- Write courses from Claude, Codex or another AI app, without paying for each page: [Working from an AI app](mcp.md).

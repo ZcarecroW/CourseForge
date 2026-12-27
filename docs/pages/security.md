@@ -1,38 +1,63 @@
 ---
 title: Security
-description: The self-check that locks secrets until the server is safe, configuration for nginx, Caddy and IIS, keeping data out of the web root, and the hardening applied everywhere.
+description: Why CourseForge checks its own server before it stores a key, what to do when the check does not pass, and everything that protects your installation.
+for: administrator
 ---
 
-CourseForge keeps everything in `data/`: the SQLite database with every password hash and, **in plain text, every AI key and BookStack token** the installation has been given. They are never sent back to a browser and never written to the audit log, but at rest they are readable by anyone who can read the file. So the one thing that must never be true is that `data/app.sqlite` can be fetched over HTTP.
+> [!SHORT]
+> CourseForge stores keys that cost money if somebody steals them. So it first checks whether its private files can be reached from outside, and takes no key until they cannot. On most web hosts the check passes by itself. If it does not, the screen shows what to paste where.
 
-CourseForge protects itself with `.htaccess` files - and a file the server may not read is not a promise. So it checks.
+::shot security-check | The check has passed.
 
-## Administration › Security
+1. The result.
+2. Repeats the check, for example after you have changed something on the server.
+3. What CourseForge has found out about this server.
 
-![Administration › Security](images/security.webp "The verdict, the server CourseForge detected, and the configuration to paste for it.")
+## What the results mean
 
-The installation writes a small probe file into the data directory and fetches it - along with the database, the deny file, the shipped configuration, the invite file while there is one, and a few files that should not be served - from its own public address, reading a few kilobytes of each. The **verdict**:
+| The screen says | What it means | What to do |
+|---|---|---|
+| **This server keeps its private files private** | Everything is fine. Keys may be stored | Nothing |
+| **This server hands out its private files** | Anybody who guesses the address can read your files | Follow the instructions below, then **Check again**. If keys were already stored, create new ones with your AI company and in BookStack |
+| **The verdict could not be taken** | The server cannot reach its own address. Some web hosts do not allow it | Enter the right address under **Settings › General › Public address**, and check again |
+| **Nobody has checked yet** | The check has not run so far | Click **Check again** |
 
-| Verdict | Means |
-|---|---|
-| **secure** | every file that holds a secret was refused. Keys and tokens may be stored. |
-| **exposed** | at least one came back. Nothing that would store a secret is allowed to, and anything already stored should be treated as read. |
-| **unverified** | the server could not reach itself: no public address is known (set `app.public_url`), or the host blocks requests to its own name. |
-| **unknown** | nobody has checked yet. The check runs the first time the screen opens, then every six hours from the scheduler. |
+As long as the check has not passed, fields for keys are grey and marked in red, and a banner stands at the top of every screen. Everything else works. Keys that are already stored go on working too.
 
-![What the server was asked for](images/security-probes.webp "Each file the check asked for, and what came back.")
+The check is repeated every six hours if there is a [[scheduler]], because a server can be changed later.
 
-**Until the verdict is secure, every field that would store a secret is locked**: API keys and BookStack tokens on profiles, the cron and GitHub tokens in Settings. They are greyed out with a red mark, an administrator sees a banner on every screen, and the API refuses the write whichever door it comes through, MCP included. Nothing already stored stops working.
+## If it does not pass
 
-The screen names the server it detected - Apache, LiteSpeed, nginx, Caddy, IIS or PHP's own - with the configuration block to paste for it (switchable by hand, because a proxy can make the detection wrong), lists every file it asked for and what came back, and repeats the one arrangement that is safe on any server: the data directory outside the web root.
+Every web server needs to be told that some folders are not for the public. The kind called **Apache** or **LiteSpeed**, which most hosting companies use, reads that from files CourseForge brings along. Others do not.
+
+<div class="steps">
+
+1. Open **Security** and scroll down to the instructions. CourseForge has recognised the server and shows the right text for it. If it is wrong - behind a proxy, for example - choose another one above it.
+2. Send that text to your web host's support, with the sentence: *"Please add this to the configuration of my website."* Or do it yourself, if you have access.
+3. Click **Check again**.
+
+</div>
+
+**Can your host not do this?** Then there is a way that works on every server: put the folder `data` [outside the public part](#the-safest-arrangement) of the website.
 
 ### Accepting the risk
 
-At the bottom, framed in red, an administrator who has verified the server by hand - behind a proxy that will not let it fetch itself, say - can **accept the risk** by typing back a six-character code shown on the screen. The fields unlock, and the acceptance is written to the audit log with their name. It can be withdrawn, and the lock holds again.
+If you have made sure in another way that nobody can reach the files - by typing `https://your-website.com/data/app.sqlite` into a browser and getting an error, for example - you can take the responsibility at the bottom of the screen. You type in a code that is shown there. It is recorded with your name, and you can take it back.
 
-## The safest arrangement: data outside the web root
+## What you can do yourself
 
-Point CourseForge at a data directory the web server does not serve, and the question of what refuses `data/` stops arising:
+- **Use https.** Without it, passwords and keys travel readable through the network. Every web host offers it, usually for free.
+- **Install updates** when they appear. See [Updates](updates.md).
+- **Keep PHP up to date.** See [below](#the-php-floor). It is a setting at your web host, often one click.
+- **Give your AI key a limit.** Then even the worst case has a price. See [Set a limit](ai-account.md#set-a-limit).
+- **Give every person an account of their own**, and close it when they leave.
+- **Treat backups like keys.** The folder `data` contains your AI keys in readable form.
+
+The rest of this page is for whoever runs the server.
+
+## The safest arrangement
+
+Everything worth protecting is in `data/`: the database with all password hashes and, in plain text, every AI key and wiki token. Point CourseForge at a folder that the web server does not serve at all, and there is nothing left to refuse:
 
 ```apache
 SetEnv COURSEFORGE_DATA_DIR /var/lib/courseforge
@@ -42,16 +67,18 @@ SetEnv COURSEFORGE_DATA_DIR /var/lib/courseforge
 fastcgi_param COURSEFORGE_DATA_DIR /var/lib/courseforge;
 ```
 
-Then only `index.html`, `assets/`, `api/`, `cron.php` and `bs.php` need to be public. `config/` must remain readable by PHP but not by the web.
+The command line needs it too: `COURSEFORGE_DATA_DIR=/var/lib/courseforge php tools/cron.php`. Move the existing folder there before you switch. Then only `index.html`, `assets/`, `api/`, `cron.php` and `bs.php` have to be public. The check recognises this arrangement and then asks only for what is still in the public part.
 
 ## Serving it somewhere other than Apache
 
-**nginx, Caddy, IIS and PHP's built-in server ignore `.htaccess` entirely.** On those you reproduce the protection yourself. The shipped rules do five things:
+**nginx, Caddy, IIS and PHP's built-in server ignore `.htaccess` entirely.** On those you reproduce the protection yourself. The screen **Security** hands out the text for each, with the folder CourseForge is in already filled in; below it stands for an installation at the top of its own domain. For one in a folder, put that folder in front of every path: `/courseforge/data/` instead of `/data/`.
+
+The shipped rules do five things:
 
 1. route `/api/…` to `api/index.php`, and `/mcp` to `api/mcp.php`;
 2. leave `api/mcp.php` alone - it is a second front door with its own authentication;
-3. deny all access to `data/`, `config/`, `src/`, `tools/` and `tests/`;
-4. deny `*.sqlite` (and its `-wal`, `-shm`, `-journal` files), `*.db`, `*.json`, `*.md`, `*.log`, `*.ini`, `*.txt`, `*.zip`, `*.tar`, `*.gz`, `*.bak`, `*.sql` and `*.sh` everywhere;
+3. deny all access to `data/`, `config/`, `src/`, `tools/` and `tests/`, and to everything whose name begins with a dot;
+4. deny databases, configuration, logs, archives, keys and left-over copies everywhere, by their ending: `*.sqlite`, `*.json`, `*.ini`, `*.txt`, `*.zip`, `*.bak`, `*.pem` and the others in the lists below;
 5. re-expose the `Authorization` header, which Apache drops under CGI/FastCGI - without it every MCP request looks unauthenticated.
 
 `.php` is deliberately not on the deny list, because the application is made of PHP files. Routing itself is optional - the app calls `api/index.php?r=<route>` and works with no rewrite rules at all - but the directory and file-type protection is not.
@@ -65,6 +92,7 @@ location ^~ /config/ { deny all; return 403; }
 location ^~ /src/    { deny all; return 403; }
 location ^~ /tools/  { deny all; return 403; }
 location ^~ /tests/  { deny all; return 403; }
+location ~ /\.(?!well-known) { deny all; return 403; }
 
 # Block sensitive file types anywhere. .txt is here for INVITE-CODE.txt.
 location ~* \.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp|imported|new|old|orig|save|swp|pem|key|ppk|p12|pfx)$ {
@@ -93,10 +121,10 @@ location ~ \.php$ {
 courseforge.example.com {
     root * /var/www/courseforge
 
-    @privateDirs path /data/* /config/* /src/* /tools/* /tests/*
+    @privateDirs path /data/* /config/* /src/* /tools/* /tests/* /.git/*
     respond @privateDirs 403
 
-    @privateFiles path *.sqlite *.sqlite3 *.sqlite-wal *.sqlite-shm *.sqlite-journal *.db *.db-wal *.db-shm *.json *.md *.log *.ini *.txt *.zip *.tar *.gz *.bak *.sql *.sh *.tmp *.imported *.new *.old *.orig *.save *.swp *.pem *.key *.ppk *.p12 *.pfx
+    @privateFiles path *.sqlite *.sqlite3 *.sqlite-wal *.sqlite-shm *.sqlite-journal *.db *.db-wal *.db-shm *.json *.md *.log *.ini *.txt *.zip *.tar *.gz *.bak *.sql *.sh *.tmp *.imported *.new *.old *.orig *.save *.swp *.pem *.key *.ppk *.p12 *.pfx /.htaccess /.user.ini
     respond @privateFiles 403
 
     rewrite /mcp /api/mcp.php
@@ -107,11 +135,11 @@ courseforge.example.com {
 
 ### IIS
 
-Use `<requestFiltering><hiddenSegments>` for the five directories and `<fileExtensions>` for the suffixes, in `web.config`. IIS does not read `.htaccess` and does not fall back to it, so nothing is protected until that file exists.
+IIS needs a `web.config` that lists the directories as `hiddenSegments` and the endings as forbidden `fileExtensions`. The screen **Security** shows the whole file, ready to copy. IIS does not read `.htaccess`, so nothing is protected until it is there.
 
 ### PHP's built-in server
 
-`tools/router-dev.php` reproduces the directory rules and the database suffixes for development, but not the `.json`, `.txt` or `.md` deny - under `php -S`, `config/defaults.json` and `INVITE-CODE.txt` can be downloaded. Fine on a laptop; not a way to serve anybody else.
+`tools/router-dev.php` refuses the same files the shipped `.htaccess` does. It is meant for trying things out on your own computer, not for serving anybody else.
 
 ## The data directory guards itself
 
@@ -119,19 +147,20 @@ The release ships `data/.htaccess`, which denies everything in that directory. B
 
 ## The PHP floor
 
-CourseForge 5.5 needs **PHP 8.5.13 or newer**; every 8.6 qualifies. The floor is about security, not features:
+CourseForge needs **PHP 8.5.13 or newer**; every 8.6 qualifies. That is about security, not about features:
 
 - **21 October 2026** - PHP fixed CVE-2026-109618 and CVE-2026-109619 (CVSS 9.2): unauthenticated remote code execution through PHP-FPM, Apache mod_php, php-cgi, FrankenPHP and LiteSpeed, reached while the request is still being parsed - before a line of CourseForge, or of any other application, runs. Fixed in 8.5.12, 8.4.27, 8.3.36 and 8.2.35.
 - **19 November 2026** - a further security release whose highest severity was critical (among the issues reported: CVE-2026-129289 in PHP-FPM and CVE-2026-115560 in sessions). Fixed in 8.5.13, 8.4.28, 8.3.37, 8.2.36 and 8.6.0.
 - **PHP 8.1** has been end of life since the end of 2025 and received none of the November fixes. **PHP 8.2** reaches end of life on 31 December 2026.
 
-So the patch release matters, not the branch: 8.5.0 to 8.5.12 are as exposed as 8.1. Below the floor, the installation check under **Administration › Settings** (and `php tools/diagnose.php`) reports a **failure** that names the vulnerabilities. CourseForge keeps running there on purpose: refusing to start would not protect the server - the attack happens before CourseForge is reached - and would lock you out of the screen that tells you what to do. Updating CourseForge does not close the hole; upgrading PHP on the server does. Ask your host, or choose the PHP version in its control panel. Until then, PHP's own advice for the October issues is `session.upload_progress.enabled = 0` in `php.ini` or the FPM pool (not `.user.ini`), see [php.net](https://www.php.net/archive/2026.php).
+So the patch release matters, not the branch: 8.5.0 to 8.5.12 are as exposed as 8.1. Below the floor, **Settings › Installation check** (and `php tools/diagnose.php`) reports a **failure** that names the vulnerabilities. CourseForge keeps running there on purpose: refusing to start would not protect the server - the attack happens before CourseForge is reached - and would lock you out of the screen that tells you what to do. Updating CourseForge does not close the hole; upgrading PHP on the server does. Ask your host, or choose the PHP version in its control panel. Until then, PHP's own advice for the October issues is `session.upload_progress.enabled = 0` in `php.ini` or the FPM pool (not `.user.ini`), see [php.net](https://www.php.net/archive/2026.php).
 
-From 5.5 the updater reads the floor of a release before it installs it and refuses one that needs a newer PHP than the server runs, so an update never lands on a server it does not support.
+The updater reads the floor of a release before it installs it and refuses one that needs a newer PHP than the server runs, so an update never lands on a server it does not support.
 
 ## Hardening applied regardless of the server
 
 - **Sessions:** the cookie is `HttpOnly`, `SameSite=Lax`, scoped to the install directory, and `Secure` whenever HTTPS is detected (including behind a proxy that sets `X-Forwarded-Proto`). Strict mode, so a made-up session id is never adopted; the id is renewed on sign-in and on a password change.
+- **The check itself** asks for each file at the public address, reads a few kilobytes and looks for something only that file contains, so that a friendly error page is not taken for a leak.
 - **Requests:** every non-GET request needs a CSRF token; bodies above 16 MB are refused before they are read.
 - **Headers:** every response sends `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`; on Apache also `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: same-origin` and a `Content-Security-Policy` of `frame-ancestors 'self'; base-uri 'none'; object-src 'none'; form-action 'self'`. A `script-src` is deliberately not sent: the import map is inline and changes every release, and Vue's runtime template compiler needs `'unsafe-eval'`.
 - **Outbound addresses** a profile carries are vetted before they are stored: `http` or `https` only, a host, no credentials in the address, never the cloud metadata range (a local model server on the same machine is allowed). What an address answers is never quoted back verbatim. The HTTP client speaks HTTP and HTTPS only and follows redirects only to HTTPS, only for BookStack.
@@ -141,8 +170,6 @@ From 5.5 the updater reads the floor of a release before it installs it and refu
 - **Rendering:** previews are sanitised with DOMPurify with `<style>`, forms and inline `style` attributes forbidden, because the author of the text is a language model and the preview lives in the application's own origin. MathJax runs without the packages that could fetch extensions or create `javascript:` links.
 - **MCP:** a bearer token, an `Origin` check against `mcp.allowed_origins`, scopes that only narrow, and connection tokens minted over MCP that die with the connection that minted them.
 
-Always serve CourseForge over **HTTPS** - API tokens and session cookies travel with every request.
-
 ## Backups
 
-`data/` is the installation: `app.sqlite` and `config.json`. Back it up like the secret it is - a copy of the database holds every API key in plain text. The update backups under `data/backups/` are single zip archives on purpose: a backup tree would be a runnable second copy of the application under `data/`.
+`data/` is the installation: `app.sqlite`, `config.json` and the backups of the program that updates make. Back it up like the secret it is. The program backups are single zip files on purpose; as folders they would be a second copy of CourseForge that somebody could run.

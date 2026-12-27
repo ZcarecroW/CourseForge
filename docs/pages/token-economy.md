@@ -1,13 +1,17 @@
 ---
 title: Tokens and caching
+for: technical
 description: What a page knows about the rest of the course, why that keeps pages from repeating each other, and how CourseForge keeps the prompt small and cached.
 ---
+
+> [!SHORT]
+> Why the pages of a course do not repeat each other, and why it does not cost more: every page is told what all the others teach, and the AI company charges only a fraction for what it has already read. If you only want to know what a course costs, read [What it costs](costs.md).
 
 A page is written in a request of its own, so it knows about the rest of the course exactly what its prompt tells it. Two goals pull against each other here: a page should know enough about the others **not to repeat them**, and every page pays for whatever it is told. Since 5.3 CourseForge gets both.
 
 ## What a page is told
 
-**What every page owns.** The outline carries a [scope](outline.md#page-scopes) under every page, and the page prompt carries the **course map**: every chapter, and every page numbered `chapter.page` with its title and scope.
+**What every page owns.** The outline carries a [scope](outline.md#scopes-how-pages-stay-out-of-each-others-way) under every page, and the page prompt carries the **course map**: every chapter, and every page numbered `chapter.page` with its title and scope.
 
 ```text
 1. Foundations
@@ -84,4 +88,4 @@ So `get_chapter_brief` hands out a chapter: everything its pages need, once. The
 - **Use the batch queue** for whole courses you can wait a day for: about half price on top of caching where the provider caches batch requests.
 - **Keep the research briefing short.** It rides in the shared part of every page (cached, but not free).
 - **Research live on Claude when a page searches a lot.** Live pages use the search tool that filters results before the model reads them; queued pages use the basic one, at half the price per token.
-- **Estimate first.** `estimate_run` measures the real prompts and reports tokens before anything is spent. See [Runs](runs.md#estimating-first).
+- **Estimate first.** From an AI app, `estimate_run` measures the real prompts and reports tokens before anything is spent.

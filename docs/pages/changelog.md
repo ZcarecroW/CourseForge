@@ -1,9 +1,11 @@
 ---
-title: Changelog
-description: What changed in each release, newest first. Taken from the release notes in the README.
+title: What is new
+nav: What is new
+for: everyone
+description: What has changed in each version, newest first.
 toc: 2
 ---
 
-Every installation offers new releases on **Administration › Updates**; see [Updates](updates.md) and, for older versions, [Upgrading](upgrading.md). Downloads are on [GitHub Releases](https://github.com/ZcarecroW/CourseForge/releases).
+Your administrator installs new versions under **Updates**; see [Updates](updates.md) and, when coming from an older version, [what to look out for](upgrading.md). All versions can be downloaded from [GitHub](https://github.com/ZcarecroW/CourseForge/releases).
 
 ::changelog

@@ -1,7 +1,11 @@
 ---
 title: AI providers
+for: technical
 description: Every way CourseForge can reach a model - Anthropic, OpenAI, Gemini, OpenRouter, sixteen presets, any OpenAI-compatible endpoint or a local server - and what each one does differently.
 ---
+
+> [!SHORT]
+> To write courses, [Your AI account](ai-account.md) is all you need. This page is for looking things up: every way CourseForge can reach a model, and the peculiarities of each provider.
 
 CourseForge reaches a model through an **AI account** on a [profile](profiles.md). There are five types: four native adapters and one for everything else that speaks OpenAI's `/chat/completions`.
 
@@ -26,11 +30,13 @@ Because all four providers report at least one kind of failure with an **HTTP 20
 
 Every one of those raises an error with the provider's reason instead of storing half a page, on the live path and the batch path alike.
 
+What happens next depends on the reason. A provider that is **busy** (429, 529, *overloaded*) is waited for, longer each time; the page keeps its attempts. An answer that got **lost** is asked for again, up to three times. A **final** no - a wrong key, a model that does not exist, a refusal - is not repeated, because it would only cost money again.
+
 ## Anthropic
 
 - Speaks API version **`2026-10-21`**, which refuses `temperature`, `top_p` and `top_k` on every model, so none is sent: the profile's temperature does not apply to Claude.
 - A model that has been retired, or is not enabled for the workspace, is named as such instead of failing with the API's bare `model: <id>`. Aliases such as `claude-haiku-4-5` are matched to the dated id the listing carries.
-- What differs between models is read from the models endpoint's `capabilities` object - whether the batch queue takes a model and how long an answer it can produce - never from the model's name. The list is cached for a day. When the endpoint cannot be reached, the picker falls back to `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5`.
+- What differs between models is read from the models endpoint's `capabilities` object - whether the batch queue takes a model and how long an answer it can produce - never from the model's name. The list is cached for a day. When the endpoint cannot be reached, the picker falls back to the current Claude models.
 - The shared part of every page prompt carries **cache breakpoints**, so pages after the first read it from the prompt cache. A one-off request (an outline, a scope plan) gets none, because a cache write costs a quarter more and would never be read. Batches use the one-hour cache. See [Tokens and caching](token-economy.md).
 - Results of large batches are streamed line by line, so a gigabyte of prose never has to fit in PHP's memory.
 - **Web research** uses the search tool that filters results with code before the model reads them, on every model the list says can do it; it costs fewer input tokens on a page that searches a lot. Other models, and every queued page, use the basic tool. A long search that the API pauses is resumed, up to four times. Filtered search runs through code execution, so it is not covered by a zero-data-retention agreement.
@@ -60,9 +66,9 @@ Every one of those raises an error with the provider's reason instead of storing
 
 ## OpenRouter
 
-- One key for every vendor OpenRouter fronts. Model ids carry a vendor prefix (`anthropic/claude-opus-5`); routing suffixes such as `:free` or `:nitro` are typed in by hand rather than offered in the picker.
+- One key for every vendor OpenRouter fronts. Model ids carry a vendor prefix (`anthropic/claude-opus-5.6`); routing suffixes such as `:free` or `:nitro` are typed in by hand rather than offered in the picker.
 - Close to a hundred real OpenRouter slugs (96 on 30 November 2026) end in `:batch`, which collides with CourseForge's marker. The adapter splits a slug on its last colon and always sends the plain one upstream, so both readings agree.
-- Batches go to OpenRouter's Batch API (`/api/v1/batches`), which has no cancel route: a stopped run stays open until the provider is done. Only models with a batch variant can be queued, a queued page cannot search the web, a batch on Google Vertex can take up to 96 hours, and the finished batch is deleted from OpenRouter once its pages are stored.
+- Batches go to OpenRouter's Batch API (`/api/v1/batches`). A run can be stopped there only for some vendors and some accounts; where it cannot, the run says so and stays open until the pages are back. If OpenRouter takes only part of a batch, the rest is handed in again. Only models with a batch variant can be queued, a queued page cannot search the web, a batch on Google Vertex can take up to 96 hours, and the finished batch is deleted from OpenRouter once its pages are stored.
 - Web research uses OpenRouter's web plugin, capped at the page's search budget: $0.007 per search on OpenRouter's own engine, or the model vendor's price where it searches natively.
 - Caching: `cache_control` markers for Claude, Gemini and Qwen upstreams (with the one-hour cache lifetime for Claude in a batch), and `prompt_cache_key` for every model, which OpenRouter also uses to keep a course on one upstream provider.
 
@@ -89,7 +95,7 @@ The answer belongs to the **account**, not the preset, because the same address 
 
 ## Choosing models
 
-- **Outline slot:** your strongest model. It is one request per course, and every page inherits its quality through the scopes.
+- **Outline slot:** your strongest model. It designs the course, researches it and plans its chapters - a handful of requests, and every page inherits their quality.
 - **Page slot:** a capable mid-range model is usually the best trade. Try three pages in the tab before starting a run of three hundred.
 - **Batch:** if you can wait a day, the batch switch halves the price of the page slot on every provider that has a queue.
 - **Local:** a local model is free per token and fine for drafting outlines; make sure its context window holds the course map.
@@ -97,6 +103,6 @@ The answer belongs to the **account**, not the preset, because the same address 
 ## Not supported
 
 - **AWS Bedrock, Google Vertex AI and Azure** have no account type: each uses an authentication scheme of its own rather than a bearer key. Put a **LiteLLM proxy** in front of them and use the `litellm` preset.
-- **Streaming** and **webhooks** - see [Runs](runs.md#what-is-not-supported).
+- **Streaming** and **webhooks**. A page appears when it is complete, and batches are collected by asking.
 - **Mistral's own batch queue**, which is not OpenAI-shaped. Mistral is live-only.
 - **A Claude Pro/Max subscription as an AI account.** Releases 4.0-5.0 offered one, which ran the `claude` CLI on the same machine; it only ever worked on a laptop and was retired in 5.1. To use a subscription with a hosted CourseForge, turn it around: [connect the Claude app or Claude Code over MCP](mcp.md) and let it do the writing.

@@ -1,8 +1,12 @@
 ---
 title: Architecture
 nav: Architecture and contributing
+for: technical
 description: How CourseForge is built - a buildless Vue front end, a thin PHP API, an MCP server, SQLite - and how to run its tests and build these pages.
 ---
+
+> [!SHORT]
+> For developers: how CourseForge is put together, how to run its tests, how a release is made, and how these pages are built.
 
 CourseForge is a buildless single-page application plus a thin PHP JSON API, a second front door that speaks JSON-RPC for MCP clients, a scheduler endpoint and an endpoint that serves BookStackDev looks. There is no bundler, no package manager and no framework build step in any of them.
 
@@ -26,7 +30,7 @@ api/mcp.php           the MCP front door: bearer token, no cookie session
 cron.php              the scheduler over HTTP, for hosts without a crontab
 bs.php                BookStackDev looks, to the wikis that may load them
 
-src/Support/          Config, Settings, Db, Http, Request, Response, Router, Runtime, Audit, …
+src/Support/          Config, Settings, Db, Http, Request, Response, Router, Runtime, LateAnswer, …
 src/Security/         Actor, Access, Auth, Users, Invite, Session, LoginThrottle, Hardening
 src/Domain/           Projects, Chapters, Pages, Tags, Profiles, Details, Structure,
                       AutoLinker, LinkIndex, Runs, Targets, Tasks, Transfers, BookStackDev, …
@@ -53,7 +57,7 @@ docs/                 these pages: Markdown, the generator, images and diagrams
 
 Dependencies are vendored ES modules reached through bare specifiers in an import map, so application code reads `import { ref } from 'vue'` exactly as in a bundled project while deployment stays a file copy. The `@/` prefix gives every module an absolute path to any other.
 
-**Every asset URL carries the release** (`?v=5.3.0`). With no build step nothing is ever renamed when its contents change, while the caching rules promise `immutable` for a year - so the version stamp is what makes an upgrade reach returning visitors. `php tools/assets.php` writes the stamp into `index.html` after `CF_VERSION` is bumped, and `--check` says whether it was forgotten. Every module is listed in the map individually (a prefix mapping cannot carry a query string), and no module imports another by a relative path (a query string is not inherited). `index.html` is the one file served `no-cache`.
+**Every asset URL carries the release** (`?v=5.6.0`). With no build step nothing is ever renamed when its contents change, while the caching rules promise `immutable` for a year - so the version stamp is what makes an upgrade reach returning visitors. `php tools/assets.php` writes the stamp into `index.html` after `CF_VERSION` is bumped, and `--check` says whether it was forgotten. Every module is listed in the map individually (a prefix mapping cannot carry a query string), and no module imports another by a relative path (a query string is not inherited). `index.html` is the one file served `no-cache`.
 
 State is one reactive `state` object in `core/store.js` plus a few derived selectors: anything two views need lives in the store, anything one view needs stays in that view. All server traffic goes through `core/api.js`, which attaches the CSRF token, replays a request once after a 419, and turns an error envelope into an `ApiError`.
 
@@ -73,6 +77,8 @@ Everything a browser sends enters through `api/index.php`, which turns PHP warni
 
 `Runtime::beginLongRequest()` is what makes concurrent generation work: before any slow AI or BookStack call it closes the session (releasing PHP's session lock), lifts the time limit and sets `ignore_user_abort`, so requests of the same user do not queue behind each other and a closed tab does not discard a finished page.
 
+**An answer can outlive its connection.** Many web servers, proxies and hosting panels end a request after a minute or two while PHP goes on working. The browser sends an id with every long request (`X-CourseForge-Answer`); if the connection is cut, `Support\LateAnswer` keeps the finished answer under that id for the account that asked, and the browser fetches it from `GET answers/{id}`. A worker that has been silent for two minutes is taken for dead, and the browser is told so.
+
 ### Security
 
 - **Actor** - who is asking: user name, display name, role, and the `WHERE` fragment every scoped query uses.
@@ -87,7 +93,7 @@ The rule: authorisation reads the actor, data access reads the row's owner, and 
 
 ### Providers
 
-The `Provider` interface promises that `chat()` throws on any failure, including the ones that arrive as HTTP 200. `AiRequest` carries the system text, the shared context segments and the messages; each adapter maps the segments onto its provider's cache mechanism. Capability decisions come from the provider's model metadata where it exists (Anthropic) and from model-id rules where it does not (OpenAI), with a one-time retry on a 400 that blames a parameter.
+The `Provider` interface promises that `chat()` throws on any failure, including the ones that arrive as HTTP 200. `AiRequest` carries the system text, the shared context segments and the messages; each adapter maps the segments onto its provider's cache mechanism. Capability decisions come from the provider's model metadata where it exists (Anthropic) and from model-id rules where it does not (OpenAI), with a one-time retry on a 400 that blames a parameter. Each failure says of itself whether it is worth waiting for, worth repeating or final; the queue and the run act on that and nothing else.
 
 ### From a brief to a page
 
@@ -105,7 +111,7 @@ Secrets: passwords as `password_hash()` digests, invite codes and connection tok
 
 ## Design principles
 
-- **Title-based content preservation.** Content is matched to the outline by title, so a revision keeps what was written.
+- **Title-based content preservation.** Content is matched to the outline by title, so a revision keeps what was written. A chapter whose title changed is recognised by its pages.
 - **Prompt transparency.** Every instruction is a documented, editable slot.
 - **Store the source, derive the output.** Links are resolved on the way out; the stored text stays what was written.
 - **Declare it once.** Settings, tools and the content-detail catalogue each exist in one place that every screen, endpoint and tool reads.
@@ -117,7 +123,7 @@ Secrets: passwords as `password_hash()` digests, invite codes and connection tok
 No framework, no dependencies - CourseForge installs without Composer, so its tests must run without it too.
 
 ```bash
-php tests/run.php              # every test (621 in 5.6)
+php tests/run.php              # every test (about 750 in 5.6)
 php tests/run.php openrouter   # only the files whose name contains that word
 node tools/check-js.mjs        # every name the front end reads exists where it reads it
 node tools/outline-test.mjs    # the JavaScript outline parser against the PHP one's fixtures
@@ -144,10 +150,14 @@ The runner uses a scratch database in the system temp directory, never `data/`. 
 
 The documentation is generated from `docs/pages/*.md` by `docs/build.mjs`, which needs Node and PHP and nothing else: Markdown through the vendored marked, code highlighted at build time by the vendored Shiki, and the reference pages (MCP tools, settings, prompt slots, presets, content details) from `php tools/docs-data.php`, which reads the declarations in the code.
 
+Three things are there for readers who are not technical. `[[word]]` explains a word of the [glossary](glossary.md) where it stands. `::shot name | caption` shows a screenshot in the reader's light or dark theme, and the list below it explains the numbers on it. A quote that opens with `[!SHORT]` is the page in three sentences, and `for:` in the head of a page says for whom it is written.
+
+The screenshots are taken by a script, so they can be taken again after every change to a screen: `docs/shots/seed.mjs` fills a fresh installation with the example course, and `docs/shots/shoot.mjs` photographs it, as described in `docs/shots/list.mjs`.
+
 ```bash
 node docs/build.mjs                   # writes docs/dist/
 php -S 127.0.0.1:8000 -t docs/dist    # preview it with any static file server
 node docs/publish.mjs                 # build, then push docs/dist to the gh-pages branch
 ```
 
-GitHub Pages serves the `gh-pages` branch, which holds the generated site as a single commit replaced on every publish. A GitHub Actions workflow runs `docs/publish.mjs` on every push to `main` that touches the docs or the declarations they are generated from. The build fails on a link to a page or an anchor that does not exist.
+GitHub Pages serves the `gh-pages` branch, which holds the generated site as a single commit replaced on every publish. A GitHub Actions workflow runs `docs/publish.mjs` on every push to `main` that touches the docs or the declarations they are generated from. The build fails on a link to a page or an anchor that does not exist, on a word that is not in the glossary and on a missing screenshot.

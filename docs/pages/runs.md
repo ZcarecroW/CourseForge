@@ -1,109 +1,107 @@
 ---
-title: Runs - background and batch
+title: Runs and batches
 nav: Runs and batches
-description: Writing a whole course while the browser is closed - in the background from the scheduler, or through a provider's batch queue at about half price.
+description: Having a whole course written while the browser is closed - in the background, or in the provider's queue at about half the price.
+for: everyone
 ---
 
-There are three ways to have CourseForge write pages, and the difference that matters is not live versus batch - it is **browser versus server**.
+> [!SHORT]
+> **In this window** is right for a few pages you want to watch. **In the background** writes everything without you. The **batch queue** does the same within a day, for about half the price. Whatever is finished stays, in all three.
 
-| | Who does the work | Close the tab? | Price | Needs |
+## Three ways to have pages written
+
+| | Who works | Can you close the browser? | Price | What it needs |
 |---|---|---|---|---|
-| **In this tab** | the browser, N pages at a time | no | normal | nothing |
-| **In the background** | CourseForge, from the scheduler | yes | normal | [the scheduler](scheduler.md) |
-| **As a batch** | the provider's own queue | yes | about half | a `:batch` model and the scheduler |
+| **In this window** | your browser | no | normal | nothing |
+| **In the background** | the server | yes | normal | the [[scheduler]] |
+| **Batch queue** | the AI company, when it has time | yes | about half | the scheduler, and a provider that has a queue |
 
-The first is right for three pages you are watching: it starts immediately and you see each page land. The other two are **runs**. A run is written down on the server before any work starts, so it survives the tab, the session and a restart. The Content tab shows it as a card with its own progress; reopen the course tomorrow and the card is still there, still counting.
+The second and the third are called **runs**. A run is written down on the server before anything starts. It survives a closed window, a restart and a night.
 
-## Starting a run
+::shot running | A run at work. The card stays on the tab Content until you remove it.
 
-On the **Content** tab, choose what to write (all missing pages, the next N, the failed ones, everything) and click the run button. It offers whichever kind the profile is set up for:
+## Starting one
 
-- the page model has `:batch` on the end (the **batch queue** switch on [Profiles › Models & output](profiles.md#the-batch-switch)) - the run goes to the provider's queue;
-- otherwise - a background run, written by the scheduler.
+On the tab **Content**, choose what to write and press the blue button. Which way it offers depends on your profile:
 
-Until the scheduler is set up and calling in, the Content tab does not offer runs at all, and says why.
+- normally **Run in the background**,
+- **Queue as a batch · half price**, if [the batch switch](profiles.md#the-batch-switch) in the profile is on.
 
-## Background runs
+*Or write them now, in this tab* stands below it.
 
-A background run is worked by `cron.php`, one tick a minute. Each tick claims a page, writes it with the profile's page model, stores it, and moves on until its time is up; a page is stored the moment it is finished, so a tick cut short by a host time limit loses nothing.
+> [!NOTE]
+> **There is only one button, "Generate"?** Then no scheduler is calling CourseForge, so nobody could work on a run. The pages are written in this window instead. An administrator can [set up the scheduler](scheduler.md) in five minutes.
 
-How many pages are written at once is the scheduler's **worker count** (`app.cron_workers`): with two workers, a tick that arrives while the previous one is still busy takes the second slot, and roughly twice as many pages get written. Raise it only as far as your provider's rate limits allow - the failure mode of too many workers is a run full of 429 errors, not a faster course. See [The scheduler](scheduler.md).
+## What happens in the background
 
-On a course that plans its chapters, a chapter gets its plan before its first page and its pages are written in order, one at a time. A second worker takes another chapter meanwhile.
+Once a minute the scheduler wakes CourseForge up. It plans a chapter if it has no plan yet, writes one page after another, stores each as soon as it is finished, and stops when its time is up. The next minute it carries on. If the server cuts it off in between, nothing is lost but the page it was at, and that one is written again.
 
-A page that fails is retried on a later tick, up to the configured number of attempts, and then marked failed with the provider's reason.
+**Several at once.** An administrator can allow several workers ([Settings › Scheduler](settings.md)). Each takes a chapter of its own, because the pages of a chapter are written in order. Too many workers do not make it faster: the provider then refuses requests.
 
-## Batch runs: `:batch`
+**If something goes wrong:**
 
-Provider batch APIs answer within a day instead of straight away, and cost about half as much. CourseForge exposes that through a suffix on the page model:
+- **The provider is busy or limits you.** The run waits and tries again, longer each time. That costs no money and does not count as a failure.
+- **A page fails**, because an answer was lost, for example. It is tried up to three times.
+- **It cannot work**, because the key is wrong or the model refuses. Then it is not tried again. The page turns red and says why.
 
-```text
-claude-sonnet-5-5:batch
-gpt-6-luna:batch
-anthropic/claude-opus-5:batch
-```
+## Batch runs: half price, within a day
 
-The suffix is CourseForge's own marker, not part of any provider's model id. It is stripped before the request goes out, only ever from the end, so an OpenRouter slug such as `deepseek/deepseek-r1:free` survives untouched. A profile switches between live and queued generation by editing one string, or by ticking the box.
-
-Regenerating one page from the editor always runs live, whatever the slot says - waiting a day for a page you are looking at would be absurd. The outline is never batched either; it is one call.
-
-### What happens to a batch
+Anthropic, OpenAI, Google, OpenRouter and Groq sell unused capacity: you hand in all pages at once and get them back within 24 hours, often much sooner, for about half the price.
 
 <div class="steps">
 
-1. **Prepared**, if chapters are planned first and some have no plan: the scheduler makes the missing plans, one after another, and the card counts them.
-2. **Submitted.** CourseForge builds every page's prompt, packs them into the provider's queue format - in as many chunks as the provider's limits require - and submits them. The run records the provider's batch id.
-3. **Polled.** The scheduler asks the provider how far the batch has got, no more often than the polling interval in **Settings › Batch and runs**. **Check the run** on the card (or `poll_run` over MCP) asks immediately.
-4. **Collected.** Finished answers are written into the database as they arrive. A page that came back refused or cut off is marked failed with the reason, exactly as a live page would be.
-5. **Closed.** When the provider reports the batch done, the run closes. Failed pages can be retried with **Retry the failed pages**. On a Thorough course a second run then checks the finished pages.
+1. **Preparing.** If chapters have no plan yet, the scheduler makes the plans first. The card counts them.
+2. **Handed in.** CourseForge sends all pages, in several parts if there are many.
+3. **Waiting.** The scheduler asks from time to time how far it has got. **Check now** on the card asks at once.
+4. **Collected.** Finished pages are stored as they arrive. A page you have written in another way in the meantime is not overwritten.
+5. **Checked**, on the quality level Thorough, in a second run.
 
 </div>
 
-A batch answer that arrives for a page somebody has since written another way is discarded rather than applied, and reported as *already written*.
+What you should know:
 
-### Which providers have a queue
+- **All pages are written at the same time**, so no page can read the one before it. The [[chapter plan|chapter plans]] keep them apart instead. For the very best result, have the course written in the background.
+- **A single page you rewrite is written at once**, never in the queue. So is the outline.
+- **Leave the scheduler running.** Providers keep the results only for a while - Google throws away what is not finished after 48 hours.
 
-| Provider | Queue | Notes |
-|---|---|---|
-| **Anthropic** | Message Batches | Requests inline in one body. Results can be very large; CourseForge streams them line by line. |
-| **OpenAI** | Batch API | Upload a JSONL file, poll, download **two** result files (successes and failures). |
-| **Google Gemini** | Batch mode (paid tier) | A long-running operation. **Expires after 48 hours with no results at all** if not finished. |
-| **OpenRouter** | Batch beta | Requests inline; answers come back in the status response. No cancel route. |
-| **Groq** and probed presets | OpenAI-shaped file queue | Whether a gateway has a queue is asked of the endpoint with your key, not assumed. |
-| **Mistral**, local servers | none | Mistral's own queue is not OpenAI-shaped; Ollama, LM Studio, vLLM and llama.cpp have none. |
+<details>
+<summary>Which provider has a queue, and its limits</summary>
 
-**Check this account** on the profile records what the queue can do for your key. Whether an account can queue *right now* is three questions: does the adapter implement a queue, did the probe find one for this key, and does the provider say its queue takes this model. The profile's batch switch is disabled with the reason when the answer is no.
+| Provider | Unfinished work ends | Results can be fetched for | Notes |
+|---|---|---|---|
+| **Anthropic** | after 24 hours, not billed | 29 days | |
+| **OpenAI** | after 24 hours | 30 days | |
+| **Google Gemini** | **after 48 hours, and then nothing is returned** | about six weeks | needs billing switched on |
+| **OpenRouter** | after 24 hours | 30 days | takes part of a batch if only some models can be queued |
+| **Groq** and some other gateways | after 24 hours, Groq up to 7 days | 30 days | CourseForge asks the gateway, with your key, whether it has one |
+| **Mistral**, programs on your own computer | - | - | no queue CourseForge can use |
 
-### Two deadlines
+The switch in the profile stores `:batch` at the end of the model's name, as in `claude-sonnet-5-6:batch`. That is CourseForge's own mark; it is removed before the request is sent.
 
-| Provider | Unfinished work expires | Results downloadable until |
-|---|---|---|
-| Anthropic | 24 h after creation (unbilled) | 29 days |
-| OpenAI and file queues | 24 h (Groq also offers 7 days) | 30 days |
-| Gemini | **48 h, and then nothing is returned** | about six weeks (not currently documented by Google) |
-| OpenRouter | 24 h | 30 days |
-
-No provider is durable storage. CourseForge writes answers into its own database as they arrive and polls runs nearest their download deadline first - but only while the scheduler is running.
-
-## Estimating first
-
-Before a large run, the estimate (and `estimate_run` over MCP) answers what the run would do: how many pages, which model and provider, background or queue, and roughly how many input and output tokens. The input figure is **measured** from the real prompts the run would send - sampled across the selection and scaled up - and the answer says how many pages were measured. It gives no price, because CourseForge does not know what your account pays; multiply by your provider's per-token price. The warning worth reading is the one that says the provider has a queue you are not using.
+</details>
 
 ## Stopping a run
 
-**Stop run** on the card:
+**Stop this run** on its card. Finished pages stay, the others are simply not written.
 
-- A **background** run stops immediately: the run closes, and every page not yet written is released.
-- A **batch** is stopped at the provider's pace. The cancel is asynchronous and the provider keeps whatever it finished before the request landed, so the run stays open until the provider reports the batch cancelled. The next check then collects the finished pages, releases the ones that never ran, and closes the run. OpenRouter has no cancel route; a run there stays open and says so.
+- **In the background** it stops at once.
+- **In a queue** it stops as soon as the provider confirms it. What the provider had finished by then is still collected - and billed.
 
-A finished run's card can be removed with **Remove run**; old run records are cleaned up after the retention period in **Settings › Batch and runs**.
+A course can be deleted while a batch is on its way; CourseForge then stops the batch at the provider first. A profile or an AI account cannot, because its key is needed to fetch the pages.
 
-## What is not supported
+## Knowing beforehand what it will use
 
-- **Streaming.** Pages are requested whole and stored when complete; progress is shown per page, not per token.
-- **Webhooks.** Batches are collected by polling from the scheduler, which also works on hosts nothing inbound can reach.
-- **AWS Bedrock, Google Vertex AI, Azure.** No account type; put a [LiteLLM proxy](providers.md#the-presets) in front of them.
+CourseForge cannot name a price, because it does not know what your account pays. But the number of pages and their length say most of it: [What it costs](costs.md) has examples. Afterwards, **Settings › Tokens used** shows the real figures. From an AI app, `estimate_run` measures the real instructions and reports how many tokens a run would take.
 
-## Over MCP
+## Old runs
 
-`estimate_run`, `start_run`, `list_runs`, `get_run`, `poll_run`, `cancel_run`, `delete_run` and `scheduler_status`. **This is the group that spends money at scale** - narrow a connection's scopes if it does not need it. See the [MCP tool reference](mcp-tools.md#generation-runs).
+A finished run stays as a line on the tab **Content** until you remove it. Records are deleted by themselves after a time that is set under **Settings › Batch and runs**.
+
+## From an AI app
+
+`estimate_run`, `start_run`, `list_runs`, `get_run`, `poll_run`, `cancel_run`, `delete_run` and `scheduler_status`. These are the tools that spend money. If an app does not need them, do not give them to it when you [connect it](mcp.md). See the [list of tools](mcp-tools.md#generation-runs).
+
+## What it does not do
+
+- Show a page while it is being written, word by word. A page appears when it is complete.
+- AWS Bedrock, Google Vertex AI and Azure have no account type of their own. A [LiteLLM proxy](providers.md#the-presets) in front of them works.

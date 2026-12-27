@@ -1,123 +1,117 @@
 ---
 title: Writing pages
 nav: Writing pages (Content)
-description: The Content tab - generating pages, editing them in a real Markdown editor, and a preview that renders code, diagrams and formulas the way BookStack will.
+description: Having pages written, reading them, changing them yourself, and telling the AI what should be different.
+for: everyone
 ---
 
-The **Content** tab is where pages get written: by the AI in this tab while you watch, by a background run or a batch, or by hand. Three panes on a wide screen:
+> [!SHORT]
+> On the tab **Content** you have the pages written, read them, and improve them - by typing, or by telling the AI what you want. Nothing that is already written is replaced unless you say so.
 
-![The Content tab](images/content.webp "Left: the outline with status dots and the generation controls. Middle: the editor in split mode. Right: the inspector.")
+::shot content | The tab Content, with a page open.
 
-- **Left: the outline**, with a status dot per page, a filter, a search box and the generation controls at the bottom.
-- **Middle: the editor**: the page title, the Markdown body in *edit*, *split* or *preview* mode, a word count and a link to the published page.
-- **Right: the inspector** - **details**, **tags** and **context** for whatever is selected. Below 1280 px it becomes a slide-over.
+1. **The pages.** Click one to open it.
+2. **The writing** is started down here.
+3. **The text.** Type into it as in any editor.
+4. **The page as your readers see it**, with tables, diagrams and formulas. **edit**, **split** and **preview** above it choose what is shown.
+5. **Save**, or `Ctrl` `S`. If you leave without saving, CourseForge asks.
+6. **The panel for this page**: its elements, its tags, and everything about having it rewritten.
 
-Selecting a **chapter** instead of a page turns the middle pane into a chapter editor (title and goal) and points the inspector at the chapter.
+If you click a chapter instead of a page, you can change its title and goal, publish it alone, or correct its punctuation.
 
-## Page status
+## The coloured dots
 
-| Dot | Status |
+| Dot | The page |
 |---|---|
-| grey | not written yet |
-| amber, pulsing | being written right now |
-| blue | written |
-| amber | changed since it was last published |
-| green | published and in sync |
-| red | the last attempt failed - hover for the reason |
+| <span class="dot dot--grey"></span>grey | is not written yet |
+| <span class="dot dot--violet"></span>violet, slowly pulsing | is waiting in a run |
+| <span class="dot dot--orange"></span>orange, pulsing | is being written right now |
+| <span class="dot dot--blue"></span>blue | is written |
+| <span class="dot dot--green"></span>green | is published and up to date |
+| <span class="dot dot--orange"></span>orange | has changed since it was published |
+| <span class="dot dot--red"></span>red | could not be written. Point at it to see why |
 
-The filter above the outline narrows the list to **Not written yet**, **Written**, **Changed since publish** or **Failed**. A link icon marks pages that contain cross-reference markers ([Auto links](auto-links.md)).
+The list can be reduced to one kind, for example to everything **Not written yet**. A small chain beside a page means that it refers to other pages.
 
-## Generating pages
+## Having pages written
 
-The panel at the bottom of the outline chooses **what** to write:
+::shot write | Below the list: what to write, and how.
 
-| Choice | Writes |
-|---|---|
-| **Write all missing pages** | every page that has no text yet |
-| **Write the next N pages** | the next N unwritten pages in reading order |
-| **Retry the failed pages** | only the pages whose last attempt failed |
-| **Rewrite everything** | every page, replacing what is there |
+1. Which pages the list shows.
+2. A page that is not written yet.
+3. **What to write**: all missing pages, only the next few, the failed ones, or everything once more.
+4. **In the background**: the server writes, and you can close the browser.
+5. **In this window**: you watch, and the window stays open.
 
-…and **how**:
+In the background, or at half the price in a provider's queue, is what [Runs and batches](runs.md) explains. For two or three pages, this window is the simplest way.
 
-- **In this tab** - the browser runs as many requests in parallel as the profile allows and you watch each page land. On a course that plans its chapters, the pages of one chapter are written one after another and several chapters side by side; the first page of a chapter takes longer, because the plan is made with it. Pages already written are kept; **Stop** stops. It is a loop in the browser, so it stops when the tab closes.
-- **As a run** - the server takes over, in the background from the scheduler, or through the provider's batch queue at about half price. The button offers whichever the course is set up for, with *or write them now, in this tab* underneath. A run shows as a card with its own progress and is still there tomorrow.
+On most quality levels, a chapter is [planned](quality-levels.md#what-the-parts-do) before its first page is written. The first page of each chapter therefore takes longer, and the pages of a chapter are written one after another, because each one continues the one before.
 
-Which to use, what each costs and how to stop one is on [Runs](runs.md).
-
-A page that belongs to a run cannot be started again - not by a second run, not by the in-tab generator, not by **Rewrite this page**. The database enforces it, so two browser tabs cannot both start the same course.
-
-## What the AI is told about a page
-
-Every page is written from a brief that carries:
-
-- the **course map** - every chapter, and every page with its title and [scope](outline.md#page-scopes), numbered `chapter.page`;
-- its **own chapter** and the chapter's goal;
-- its own **place, scope and tags**, and the pages either side of it;
-- the [**plan of its chapter**](quality-levels.md#what-the-parts-do), if there is one: its sections, its examples and the facts it has to teach;
-- the **pages before it in its chapter**, in full or - on a course as in 5.5 - as their section headings, which is where plans drift;
-- the resolved **content details** - which elements to include, how long, for whom;
-- the course's **research briefing**, if it has one;
-- the page's **extra context**, and on a rewrite your **feedback**.
-
-That is how a page knows what the others teach without reading them. The shared part is the same for every page and is cached by the provider. The full assembly order is on [The prompt library](prompt-library.md#how-a-page-prompt-is-assembled); the reasoning and the measurements are on [Tokens and caching](token-economy.md).
-
-## Checking a page
-
-**Check this page** in the inspector's **context** tab has the page model compare the page with the researched facts and with what earlier pages already explain. It replaces single passages and leaves everything else word for word; each change is listed with its reason. A Thorough course does this by itself after every page.
+A page that is being written, or is waiting in a run, cannot be started a second time. That also holds when two windows, or two people, try it at once.
 
 ## Steering one page
 
-The inspector's **context** tab holds two things the AI reads for this page only:
+Click the page and choose **context** on the right:
 
-- **Scope** - what this page alone teaches. The same line as in the outline; editing it here rewrites the outline.
-- **Extra context** - facts and instructions that *outrank the model's own assumptions*: "use the `uv` workflow, not pip", "the examples target PostgreSQL 18". Saved with the page and sent with every generation of it.
+::shot rewrite | What the AI is told about this page alone.
 
-To correct a page that is already written, type the correction into the **feedback** box and click **Rewrite this page**. The AI receives the existing text and your feedback and rewrites the page. Leaving the box empty writes the page from scratch.
+1. **What this page alone teaches**: its [[scope]], the line under its title in the outline.
+2. **Extra context for this page**: facts it has to respect. They count more than what the AI believes. *"We use fresh yeast." "The deadline is 30 days, not 14."* They are saved with the page and used every time it is written.
+3. **Feedback for a rewrite**: what should be different this time. *"Shorter introduction." "The second example is wrong: …"*
+4. **Rewrite this page**. The AI gets the old text, your feedback and everything it knows about the course. If the feedback is empty, it writes the page from scratch.
+5. **Check this page** compares it with the facts CourseForge researched and with the pages before it. Single passages are corrected, the rest stays word for word, and every change is listed with its reason.
 
-The inspector's **details** tab overrides the course's [content details](content-details.md) for this page; **tags** attaches tags to it.
+Under **details** you can give this page other elements or another length than the rest of the course. See [Content details](content-details.md).
 
-## The Markdown editor
+## Writing and changing pages yourself
 
-The left half of the editor is a full CodeMirror editor, not a text box:
+You can write any page yourself; the AI does not mind. Useful to know:
 
-- Headings, emphasis, links, quotes, list markers and inline code are highlighted as you type; a fenced block is highlighted in its own language, for over a hundred languages.
-- Two CourseForge markers are picked out, so a malformed one is visible before it is published: a cross reference `(🔗 Exact Title)` and an Anki cloze `{{c1::hidden text}}`.
-- `Ctrl+F` finds, `Ctrl+Z` / `Ctrl+Y` undo and redo, `Tab` indents, brackets close themselves, long lines wrap. Undo history belongs to the page: switching pages cannot undo into the wrong one.
-- `Ctrl+S` saves. Leaving with unsaved edits asks first.
+- **If a page changed elsewhere while you had it open** - a run wrote it, or a connected AI app - CourseForge asks before it saves over it: keep yours, or load the other version. And if you change a page while the AI is rewriting it, your text wins.
+- `#`, `**`, `-` and `|` are [formatting marks](glossary.md#markdown). The right-hand side shows what they do.
+- `(🔗 Mixing and kneading)` becomes a link to the page with that title when you publish. See [Links between pages](auto-links.md).
+- `Ctrl` `F` finds text, `Ctrl` `Z` takes a change back.
 
 ## The preview
 
-The right half renders the page the way BookStack will:
+It shows the page the way BookStack will show it once it has a [look](bookstackdev.md):
 
-- **Code** is highlighted with the grammars VS Code uses, in 232 languages, loaded one grammar at a time as they are needed. Every block has a header with its language and three controls: **copy**, **line numbers** and **line wrapping** (the last two apply everywhere and are remembered).
-- **Diagrams**: a ` ```mermaid ` block is drawn as you type. A diagram that does not parse shows Mermaid's own error with the line and column, which is the point of having it here rather than discovering it after a publish.
-- **Formulas**: `\( … \)` inline and `$$ … $$` display maths are typeset with MathJax - the delimiters the prompts ask for and BookStack renders. A single `$` is left alone, so prices stay prices.
+- **Program code** in colour, in 232 languages. A block can be copied, numbered and wrapped.
+- **Diagrams** are drawn while you type. If one contains a mistake, you see which line it is in.
+- **Formulas** are written between `\(` and `\)`, or between `$$` on lines of their own. A single `$` stays a dollar sign.
 
-In **split** mode the two halves scroll together, matched block by block rather than by percentage, so a tall diagram does not throw the alignment off. The ⇅ button turns linking off and on; whichever half you touched last leads.
+In the divided view both sides scroll together. The button with the two arrows switches that off.
 
-### Code blocks with no language, or the wrong one
+<details>
+<summary>How the language of a code block is recognised</summary>
 
-AIs write many fenced blocks and do not always label them. When a fence names no language, says `text`, or names a language that clearly does not match its contents, CourseForge reads the block and works the language out - in the preview and the editor alike.
+AIs do not always say which language a code block is in, or they say the wrong one. CourseForge then reads the block and works it out, for the preview and the editor alike. It rather says nothing than guesses: a language is used only when it is clearly ahead of all others. Program output, a list of folders or a line of prose stays plain.
 
-It is built to decline rather than guess. Each language is recognised by things that are hard to write by accident (`defmodule`, `#include <stdio.h>`, `let mut`, `{ get; set; }`), and a guess is only used when one language is well clear of every other. Program output, a directory tree or a line of prose stays plain.
-
-| The fence says | What it takes to override it |
+| The block says | What it takes to overrule it |
 |---|---|
 | nothing | a clear winner |
-| `text`, `plain`, `none` | a strong winner - the author may have meant it |
-| a language | an emphatic one, for a language the detector can assess |
+| `text`, `plain`, `none` | a strong winner, because the author may have meant it |
+| a language | a very strong one |
 
-A language that was worked out rather than read off the fence is marked **auto** in the block header; hover it to see what happened.
+A language that was worked out is marked **auto** in the head of the block. Point at it to see what happened.
 
-## Word counts
+</details>
 
-The word count under the editor is the same count `get_page` and the course list report, over the Markdown as stored. Chinese and Japanese are counted by character.
+## What the AI knows about a page
 
-## Punctuation
+Every page is written in a request of its own. So that it fits into the course, that request contains:
 
-Generated pages have their quotation marks, apostrophes, dashes and spacing set the way the course language sets them before they are stored. **Punctuation** in the inspector applies the same rules to one page by hand; the chapter editor has the same button for a chapter. See [Punctuation](typography.md).
+- all chapters and pages with their scopes,
+- the goal and the plan of its chapter, with the facts to teach from,
+- the pages before it in the chapter,
+- what the briefing found out about the subject,
+- the elements and the length you chose,
+- your extra context, and your feedback for a rewrite.
 
-## Publishing one page
+Why this is cheaper than it sounds is explained under [Tokens and caching](token-economy.md).
 
-**Publish just this page** in the inspector sends the selected page to every destination of the course; the chapter editor's **Publish chapter** does the same for a chapter and its pages. See [Publishing](publishing.md).
+## Other small things
+
+- **The number of words** stands below the text. Chinese and Japanese are counted by character.
+- **Punctuation**: quotation marks and dashes are set the way your language does before a page is stored. The button in the panel does the same for a page you wrote yourself. See [Punctuation](typography.md).
+- **Publish just this page**, in the panel, sends it to every wiki of the course.
