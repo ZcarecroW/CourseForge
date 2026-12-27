@@ -14,6 +14,7 @@ use CourseForge\Security\Actor;
 use CourseForge\Security\Invite;
 use CourseForge\Security\Users;
 use CourseForge\Support\Audit;
+use CourseForge\Support\Db;
 use CourseForge\Support\Config;
 use CourseForge\Support\Cron;
 use CourseForge\Support\HttpException;
@@ -704,6 +705,20 @@ final class AdminTools
 
         $target = (string)Users::require($args->requiredStr('username'))['username'];
         $isSelf = strcasecmp($target, $actor->username) === 0;
+        if ($isSelf && $args->has('password')) {
+            throw HttpException::unprocessable(
+                'This is the account the connection belongs to. change_my_password sets its password: it asks for '
+                . 'the current one, and it leaves the connection working.'
+            );
+        }
+
+        // Everything asked for, or nothing.
+        return Db::transaction(static fn(): array => self::applyToUser($actor, $args, $target, $isSelf));
+    }
+
+    /** @return array<string,mixed> */
+    private static function applyToUser(Actor $actor, Args $args, string $target, bool $isSelf): array
+    {
         $changed = [];
 
         if ($args->has('role')) {

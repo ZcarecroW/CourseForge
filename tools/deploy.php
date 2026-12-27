@@ -49,12 +49,29 @@ $options = [
     'allow-plain' => in_array('--allow-plaintext', $argv, true),
 ];
 
-/** Files and directories that are the server's, not the release's. */
+/**
+ * What a release consists of, by the first part of its path. Nothing else in
+ * the working copy is sent.
+ *
+ * It used to be the other way round, a list of what to leave out - and a
+ * working copy collects what nobody thought to put on it: a private key, a
+ * .env.local, the file with this tool's own password in it, all of them
+ * uploaded into a document root.
+ */
+const RELEASE = [
+    '.htaccess', '.user.ini', 'LICENSE', 'README.md', 'docs.md', 'index.html', 'bs.php', 'cron.php',
+    'api', 'assets', 'config', 'docs', 'src', 'tests', 'tools', 'data',
+];
+
+/** Files and directories that are the server's, not the release's, or nobody's but yours - wherever they are. */
 const NEVER_SEND = [
     '.git', '.github', '.idea', '.vscode', 'node_modules',
     'data', 'INVITE-CODE.txt', '.gitignore', '.gitattributes',
-    'deploy.json', '.deploy', '.netrc', '.env',
+    'deploy.json', '.deploy', '.netrc', '.env', 'docs/dist',
 ];
+
+/** And whatever looks like a secret, a leftover of an editor or an archive, in any directory. */
+const NEVER_SEND_LIKE = '/^\.env|^\._|credential|\.(pem|key|ppk|p12|pfx|sqlite3?|db|log|bak|old|orig|swp|tmp|zip|tar|gz)$|~$/i';
 
 /**
  * Paths sent even though the directory holding them is skipped.
@@ -120,6 +137,12 @@ function localTree(string $root): array
             $relative = $prefix === '' ? $entry : $prefix . '/' . $entry;
             $path = $dir . '/' . $entry;
 
+            if ($prefix === '' && !in_array($entry, RELEASE, true)) {
+                continue;
+            }
+            if (is_file($path) && preg_match(NEVER_SEND_LIKE, $entry) === 1) {
+                continue;
+            }
             if (in_array($entry, NEVER_SEND, true) || in_array($relative, NEVER_SEND, true)) {
                 // A skipped directory may still hold something the release owns.
                 if (is_dir($path)) {
@@ -276,6 +299,10 @@ $failed = [];
  * Upload beside the target and rename over it: a connection that drops half way
  * cannot leave a truncated PHP file being served, which on a directory of PHP is
  * the difference between a deploy that fails and a site that half works.
+ *
+ * Most servers rename onto an existing file. Only where one refuses is the old
+ * file deleted first, because a connection that drops between the two leaves
+ * neither.
  */
 $put = static function (mixed $ftp, string $local, string $remote) use (&$known): bool {
     ensureDirectory($ftp, dirname($remote), $known);
@@ -284,6 +311,9 @@ $put = static function (mixed $ftp, string $local, string $remote) use (&$known)
     if (!@ftp_put($ftp, $temporary, $local, FTP_BINARY)) {
         @ftp_delete($ftp, $temporary);
         return false;
+    }
+    if (@ftp_rename($ftp, $temporary, $remote)) {
+        return true;
     }
     @ftp_delete($ftp, $remote);
     if (!@ftp_rename($ftp, $temporary, $remote)) {

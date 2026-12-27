@@ -41,8 +41,20 @@ final class Hardening
     /** How old a verdict may be before the scheduler takes it again. */
     public const RECHECK_SECONDS = 6 * 3600;
 
-    /** The file the probe asks the server for. Written into data/, read over HTTP. */
-    public const PROBE_FILE = 'security-probe.txt';
+    /**
+     * The file the probe asks the server for. Written into the data directory,
+     * read over HTTP.
+     *
+     * It has no extension on purpose. The shipped rules refuse the directory
+     * and, apart from that, every file type that can hold a secret; called
+     * .txt, this file was refused by the second rule alone, and said nothing
+     * about the first - on a server where only the types were denied, session
+     * files and an imported users.json came back while the verdict was secure.
+     */
+    public const PROBE_FILE = 'security-probe';
+
+    /** How many unattended checks in a row may go unanswered before a good verdict is given up. */
+    private const PATIENCE = 4;
 
     /** How long a confirmation code stays valid once it is on screen. */
     private const CODE_SECONDS = 900;
@@ -153,12 +165,21 @@ final class Hardening
     /**
      * Takes the verdict: probes the server and writes down what it found.
      *
+     * $unattended is the scheduler asking. It may have been called by a name
+     * nobody else uses - a panel's cron job reaching the machine by its
+     * internal host name - so it asks at the address the last check used. And
+     * where it gets no answer at all, a verdict that was good stands: one night
+     * of a server too busy to answer itself used to lock every secret field
+     * until somebody pressed the button.
+     *
      * @return array<string,mixed> the status afterwards
      */
-    public static function check(): array
+    public static function check(bool $unattended = false): array
     {
+        $last = self::lastCheck();
         $server = self::server();
-        $base = self::baseUrl();
+        $base = self::baseUrl($unattended ? (string)($last['base_url'] ?? '') : '');
+        $data = self::dataPath($last);
         $result = [
             'at' => time(),
             'verdict' => self::VERDICT_UNVERIFIED,
@@ -166,6 +187,7 @@ final class Hardening
             'probes' => [],
             'server' => $server,
             'base_url' => $base,
+            'data_path' => $data,
         ];
 
         if ($base === '') {
@@ -176,16 +198,18 @@ final class Hardening
         }
 
         $token = bin2hex(random_bytes(16));
-        $probeWritten = self::writeProbe($token);
+        $probeWritten = $data !== null && self::writeProbe($token);
 
         $probes = [];
         $reachable = true;
-        foreach (self::probeList($probeWritten) as $probe) {
+        foreach (self::probeList($probeWritten, $data) as $probe) {
             $probes[] = $answer = self::probe($base, $probe, $token);
             // The first transport failure says the server cannot be reached
             // from here at all; asking eight more times only makes the check
-            // slow, and the answer is the same for each.
-            if ($answer['outcome'] === 'unreachable') {
+            // slow, and the answer is the same for each. Only where the answer
+            // would have counted: the last three are PHP files that may be
+            // slow to refuse, and by then every file that matters has answered.
+            if ($answer['outcome'] === 'unreachable' && $answer['critical']) {
                 $reachable = false;
                 break;
             }
@@ -198,6 +222,10 @@ final class Hardening
             $result['reason'] = 'The server could not be reached from itself at ' . $base . ' ('
                 . (string)($failed['detail'] ?? 'no answer') . '). The verdict cannot be taken until it can: check '
                 . '"Public address" under Settings, or allow the server to make HTTP requests to its own address.';
+            $silent = (int)($last['unanswered'] ?? 0) + 1;
+            if ($unattended && ($last['verdict'] ?? '') === self::VERDICT_SECURE && $silent < self::PATIENCE) {
+                $result = ['at' => time(), 'unanswered' => $silent] + $last;
+            }
             self::store($result);
             return self::status();
         }
@@ -243,14 +271,18 @@ final class Hardening
      * secret. The rest are worth knowing - a served `tests/` directory is a
      * mistake - but do not lock the installation.
      *
+     * A path is read from the installation's own address, one that begins with
+     * a slash from the top of the site. $data is where the data directory
+     * answers, see dataPath().
+     *
      * @return array<int,array{path:string,label:string,critical:bool,marker:string,why:string}>
      */
-    public static function probeList(bool $probeWritten = true): array
+    public static function probeList(bool $probeWritten = true, ?string $data = 'data'): array
     {
         $list = [];
-        if ($probeWritten) {
+        if ($probeWritten && $data !== null) {
             $list[] = [
-                'path' => 'data/' . self::PROBE_FILE,
+                'path' => $data . '/' . self::PROBE_FILE,
                 'label' => 'A file in the data directory',
                 'critical' => true,
                 'marker' => 'probe',
@@ -264,18 +296,24 @@ final class Hardening
             'marker' => 'Require all denied',
             'why' => 'A server that serves the deny file is not reading it.',
         ];
-        $list[] = [
-            'path' => 'data/app.sqlite',
-            'label' => 'The database',
-            'critical' => true,
-            'marker' => 'SQLite format 3',
-            'why' => 'Every password hash, AI key and BookStack token.',
-        ];
+        // The folder the release ships, and the one in use where that is
+        // another: a database left behind by a move is a database all the same.
+        foreach (array_unique(array_filter(['data', $data], 'is_string')) as $folder) {
+            $list[] = [
+                'path' => $folder . '/app.sqlite',
+                'label' => 'The database',
+                'critical' => true,
+                'marker' => 'SQLite format 3',
+                'why' => 'Every password hash, AI key and BookStack token.',
+            ];
+        }
         $list[] = [
             'path' => 'config/defaults.json',
             'label' => 'The shipped configuration',
             'critical' => true,
-            'marker' => '"prompts"',
+            // From the top of the file: only its first kilobytes are fetched,
+            // and a word from further down made this probe pass everywhere.
+            'marker' => '"default_concurrency"',
             'why' => 'Not secret in itself, but the same rule that refuses it refuses data/config.json - which holds the cron and GitHub tokens.',
         ];
         if (is_file(CF_ROOT . '/' . Invite::FILE)) {
@@ -319,8 +357,9 @@ final class Hardening
      */
     private static function probe(string $base, array $probe, string $token): array
     {
-        $url = $base . '/' . ltrim($probe['path'], '/');
-        $answer = self::fetch($url);
+        $answer = self::fetch(str_starts_with($probe['path'], '/')
+            ? (preg_match('#^[a-z]+://[^/]+#i', $base, $m) === 1 ? $m[0] : $base) . $probe['path']
+            : $base . '/' . $probe['path']);
 
         $row = [
             'path' => $probe['path'],
@@ -463,12 +502,42 @@ final class Hardening
         return ['status' => $status, 'body' => $body, 'error' => ''] + $hops;
     }
 
-    /** The address to ask, or '' when there is none worth trying. */
-    private static function baseUrl(): string
+    /**
+     * Where the data directory answers over HTTP: a path under the installation
+     * ('data'), one from the top of the site ('/private'), or null when no web
+     * server serves the place it is in.
+     *
+     * COURSEFORGE_DATA_DIR may put it anywhere, and anywhere includes another
+     * folder of the same web space. Asked for under `data/` only, such a
+     * directory was reported as private without having been asked for at all.
+     *
+     * @param array<string,mixed> $last the last check, for a shell that has no document root to go by
+     */
+    private static function dataPath(array $last): ?string
+    {
+        $encode = static fn(string $path): string => implode('/', array_map('rawurlencode', explode('/', $path)));
+
+        $under = DataDirectory::under(CF_ROOT);
+        if ($under !== null) {
+            return $encode($under);
+        }
+        $documents = (string)($_SERVER['DOCUMENT_ROOT'] ?? '');
+        if ($documents === '') {
+            return is_string($last['data_path'] ?? null) ? $last['data_path'] : null;
+        }
+        $under = DataDirectory::under($documents);
+        return $under === null ? null : '/' . $encode($under);
+    }
+
+    /** The address to ask, or '' when there is none worth trying. $known is the one an earlier check used. */
+    private static function baseUrl(string $known = ''): string
     {
         $configured = trim(Config::str('app.public_url', ''));
         if ($configured !== '') {
             return rtrim($configured, '/');
+        }
+        if ($known !== '') {
+            return $known;
         }
         if (!isset($_SERVER['HTTP_HOST'])) {
             return '';

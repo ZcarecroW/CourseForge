@@ -30,6 +30,14 @@ use CourseForge\Support\Db;
  * fixed in the code before was the *ratio* between them, which is the one part
  * of this an administrator could not see and had no way to reason about.
  *
+ * And one exception to the second. Behind a reverse proxy, a Docker port or an
+ * office router every visitor has the same address, and twenty guesses by
+ * anybody shut the door on everybody. An account that has signed in from that
+ * address within the last day is therefore judged by its own failures there
+ * alone, against the looser cap it always had there: its owner gets in whatever
+ * others are guessing at, and a guesser standing at the same address has no
+ * more tries at this account than the address has at everything.
+ *
  * A sign-in that succeeds clears the failures recorded for that account at that
  * address, and nothing else. Somebody proving they know tess's password is
  * evidence about tess and about nobody else: clearing the whole address, which
@@ -61,14 +69,18 @@ final class LoginThrottle
         $max = self::maxAttempts();
         $before = max(0, $before);
 
-        $remaining = self::lockFor('ip = ?', [$ip], self::maxAddressAttempts(), $window, $lock, $before);
         // The account lock holds against every address - that is what makes
         // it a lock - except the addresses this account has actually signed
         // in from lately. Five wrong guesses from anywhere on the internet
         // must not be able to keep the real owner out of their own account
         // from their own desk, which is the denial of service the hard lock
-        // otherwise hands to anybody who knows a user name.
-        if ($username !== '' && !self::trusted($ip, $username)) {
+        // otherwise hands to anybody who knows a user name. Nor may guesses at
+        // other names from an address they have to share - see the class note.
+        if ($username !== '' && self::trusted($ip, $username)) {
+            return self::lockFor('ip = ? AND username = ? COLLATE NOCASE', [$ip, $username], self::maxAddressAttempts(), $window, $lock, $before);
+        }
+        $remaining = self::lockFor('ip = ?', [$ip], self::maxAddressAttempts(), $window, $lock, $before);
+        if ($username !== '') {
             $remaining = max(
                 $remaining,
                 self::lockFor('username = ? COLLATE NOCASE', [$username], $max, $window, $lock, $before)
@@ -138,10 +150,13 @@ final class LoginThrottle
     {
         Db::run(
             'INSERT INTO login_attempts (ip, username, ok, ts) VALUES (?,?,?,?)',
-            [$ip, trim($username), $ok ? 1 : 0, time()]
+            [$ip, mb_substr(trim($username), 0, Users::MAX_USERNAME), $ok ? 1 : 0, time()]
         );
         $id = Db::lastId();
-        Db::run('DELETE FROM login_attempts WHERE ts < ?', [time() - 86400]);
+        // A day, or as long as a lockout can still be counted from: both of
+        // its numbers may be set to a day each.
+        $keep = max(86400, self::window() + max(0, Config::int('security.lockout_minutes', 15)) * 60);
+        Db::run('DELETE FROM login_attempts WHERE ts < ?', [time() - $keep]);
         return $id;
     }
 
@@ -208,6 +223,11 @@ final class LoginThrottle
      * `lockout_minutes` measured from the most recent failure, so somebody who
      * keeps guessing keeps the door shut on themselves.
      *
+     * The window is counted back from that most recent failure, not from now.
+     * Counted from now, the failures that filled the counter slid out of it
+     * while the lock was still on, and a lockout longer than the window ended
+     * with the window: an hour that lasted fifteen minutes.
+     *
      * $before, when given, counts only the rows written before that id - the
      * attempts that are ahead of the one asking. See claim().
      *
@@ -215,15 +235,15 @@ final class LoginThrottle
      */
     private static function lockFor(string $where, array $args, int $max, int $window, int $lock, int $before = 0): int
     {
-        $row = Db::row(
-            'SELECT COUNT(*) AS failures, COALESCE(MAX(ts), 0) AS last
-               FROM login_attempts WHERE ' . $where . ' AND ok = 0 AND ts > ?' . ($before > 0 ? ' AND id < ?' : ''),
-            $before > 0 ? [...$args, time() - $window, $before] : [...$args, time() - $window]
-        ) ?? ['failures' => 0, 'last' => 0];
+        $mine = 'FROM login_attempts WHERE ' . $where . ' AND ok = 0' . ($before > 0 ? ' AND id < ?' : '');
+        $args = $before > 0 ? [...$args, $before] : $args;
 
-        if ((int)$row['failures'] < $max) {
+        $last = (int)(Db::row('SELECT COALESCE(MAX(ts), 0) AS last ' . $mine, $args)['last'] ?? 0);
+        $remaining = ($last + $lock) - time();
+        if ($last === 0 || $remaining <= 0) {
             return 0;
         }
-        return max(0, ((int)$row['last'] + $lock) - time());
+        $failures = (int)(Db::row('SELECT COUNT(*) AS n ' . $mine . ' AND ts > ?', [...$args, $last - $window])['n'] ?? 0);
+        return $failures < $max ? 0 : $remaining;
     }
 }

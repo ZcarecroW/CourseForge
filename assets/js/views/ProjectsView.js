@@ -145,10 +145,11 @@ export const ProjectsView = {
       if (deleting.value) return;
       deleting.value = true;
       try {
-        await del(`projects/${project.id}`);
+        const { notes = [] } = await del(`projects/${project.id}`);
         confirmDelete.value = null;
         await loadProjects();
         toast.success(`"${project.name}" deleted.`);
+        notes.forEach((note) => toast.info(note, 15000));
       } finally {
         deleting.value = false;
       }

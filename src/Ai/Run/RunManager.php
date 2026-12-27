@@ -18,6 +18,7 @@ use CourseForge\Domain\Runs;
 use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Meta;
+use CourseForge\Support\Runtime;
 use Throwable;
 
 /**
@@ -251,6 +252,41 @@ final class RunManager
         Projects::touch((int)$run['project_id']);
 
         return Runs::summary(Runs::require($username, $runId));
+    }
+
+    /**
+     * Stops what a provider is still writing for courses that are about to go.
+     *
+     * With the course its runs go too, and nobody asks about a batch any more:
+     * it was written to the end, paid for, and never collected. So it is
+     * stopped first - as far as the provider lets it. What cannot be stopped is
+     * said and does not keep the course: somebody who deletes one is not going
+     * to wait a day for a batch they no longer want.
+     *
+     * A live run needs none of this. It ends with its rows.
+     *
+     * @return string[] what is still running somewhere, in words
+     */
+    public static function withdraw(string $username, ?int $projectId = null): array
+    {
+        $notes = [];
+        foreach (Runs::open($username, Runs::MODE_BATCH) as $run) {
+            if ($projectId !== null && (int)$run['project_id'] !== $projectId) {
+                continue;
+            }
+            try {
+                $answer = BatchDriver::cancel($username, (int)$run['id']);
+                $stopped = ($answer['canceled'] ?? true) !== false;
+            } catch (Throwable $e) {
+                Runtime::log('run.withdraw', $e);
+                $stopped = false;
+            }
+            if (!$stopped && (string)$run['remote_id'] !== '') {
+                $notes[] = 'A batch of ' . count(Runs::items((int)$run['id'])) . ' page(s) could not be stopped at the provider ('
+                    . (string)$run['model'] . '). It is written to the end there and paid for, and nobody collects it.';
+            }
+        }
+        return $notes;
     }
 
     /* ------------------------------------------------------------ internals */

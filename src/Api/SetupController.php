@@ -137,19 +137,21 @@ final class SetupController
     private static function accountFromInvite(Request $request, string $createdBy): array
     {
         $ip = LoginThrottle::ip();
-        $locked = LoginThrottle::lockoutRemaining($ip);
-        if ($locked > 0) {
-            throw HttpException::forbidden(
-                'Too many failed attempts from this address. Try again in ' . (int)ceil($locked / 60) . ' minute(s).'
-            );
-        }
-
         try {
             $invite = Invite::verify(
                 $request->str('invite_code'),
                 $createdBy === 'setup' ? Invite::AUDIENCE_INSTALLER : Invite::AUDIENCE_HOLDER
             );
         } catch (HttpException $e) {
+            // Only a wrong code meets the lock. The right one is twenty-four
+            // random characters that nobody has guessed, and its holder may
+            // share an address with somebody who is guessing at passwords.
+            $locked = LoginThrottle::lockoutRemaining($ip);
+            if ($locked > 0) {
+                throw HttpException::forbidden(
+                    'Too many failed attempts from this address. Try again in ' . (int)ceil($locked / 60) . ' minute(s).'
+                );
+            }
             // Against the address and against no account: a user name typed
             // here must never be able to lock out the account that bears it.
             LoginThrottle::record($ip, '', false);

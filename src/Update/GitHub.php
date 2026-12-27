@@ -88,7 +88,9 @@ final class GitHub
      * the old repository, or on the other channel, is not the newest release
      * of the new one. The release itself stays stored, because a screen with
      * no answer at all is worse than one with an old answer and the right
-     * date beside it - and the next check replaces it within a minute.
+     * date beside it - and the next check replaces it within a minute. It is
+     * stored with where it came from, and cached() hands it to nobody who has
+     * since moved to another repository or channel.
      */
     public static function forgetFailure(): void
     {
@@ -164,7 +166,9 @@ final class GitHub
 
             Meta::set(self::META_CHECKED, (string)time());
             Meta::set(self::META_ERROR, $note);
-            Meta::set(self::META_LATEST, $release === null ? '' : (string)json_encode($release->toArray()));
+            Meta::set(self::META_LATEST, $release === null ? '' : (string)json_encode(
+                ['repository' => $repository, 'channel' => $channel] + $release->toArray()
+            ));
 
             return array_merge($answer, [
                 'release' => $release,
@@ -198,8 +202,17 @@ final class GitHub
             return null;
         }
         $data = json_decode($raw, true);
+        if (!is_array($data)) {
+            return null;
+        }
+        // An answer stored by an older release does not say where it is from,
+        // and is taken as it always was until the next check replaces it.
+        if (strcasecmp((string)($data['repository'] ?? self::repository()), self::repository()) !== 0
+            || ($data['channel'] ?? self::channel()) !== self::channel()) {
+            return null;
+        }
 
-        return is_array($data) ? Release::fromArray($data) : null;
+        return Release::fromArray($data);
     }
 
     /* -------------------------------------------------------- configuration */

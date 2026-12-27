@@ -7,8 +7,21 @@ DirectoryIndex index.html
 # because an update stores the version it replaced as one, under data/; nothing
 # CourseForge serves is a zip. `.php` deliberately is NOT here - the application
 # is made of PHP files - which is why an update backup is a single archive
-# rather than a live tree of executable files.
-<FilesMatch "\.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp)$">
+# rather than a live tree of executable files. The second line is what other
+# programs and people leave lying about: a key, a copy an editor kept.
+<FilesMatch "\.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp|imported|new|old|orig|save|swp|pem|key|ppk|p12|pfx)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# And every file whose name begins with a dot: .env, .user.ini, .htaccess.new.
+# Nothing here serves one, and /.well-known/ is a directory, which this leaves be.
+<FilesMatch "^\.">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

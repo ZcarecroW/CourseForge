@@ -16,6 +16,8 @@
     "cron_workers": 2,
     "cron_max_attempts": 3,
     "cron_item_timeout_seconds": 1800,
+    "task_max_attempts": 20,
+    "typography": true,
     "research_default_searches": 8,
     "bookstack_description_max": 2000,
     "public_url": ""

@@ -202,6 +202,7 @@ export const SettingsView = {
     const load = () => attempt(async () => {
       await loadSettings();
       seed();
+      revealedCronUrl.value = '';
       loading.value = false;
     }, 'Load settings');
 
@@ -370,6 +371,9 @@ export const SettingsView = {
         const values = {};
         for (const field of dirtyFields.value) values[field.key] = fromDraft(field, draft[field.key]);
         applySettings(await put('admin/settings', { values }));
+        // The address on screen belongs to the token it was asked with, and
+        // this one would have been pasted into a host.
+        if (CRON_TOKEN in values) revealedCronUrl.value = '';
         reseed(Object.keys(values));
         toast.success(`${plural(Object.keys(values).length, 'setting')} saved.`);
       } finally {
@@ -403,6 +407,7 @@ export const SettingsView = {
       try {
         applySettings(await post('admin/settings/reset', { keys }));
         reseed(keys);
+        if (keys.includes(CRON_TOKEN)) revealedCronUrl.value = '';
         confirmResetAll.value = false;
         confirmSecret.value = null;
         toast.success(message
@@ -627,7 +632,8 @@ export const SettingsView = {
         <button v-if="dirtyCount" class="btn btn--ghost btn--sm" @click="discard">
           <app-icon name="undo" :size="12"/> Discard
         </button>
-        <button class="btn btn--ghost btn--icon hide-sm" title="Reload from the server"
+        <button class="btn btn--ghost btn--icon hide-sm" :disabled="saving || dirtyCount > 0"
+                :title="dirtyCount ? 'Save or discard your changes first' : 'Reload from the server'"
                 aria-label="Reload the settings from the server" @click="load">
           <app-icon name="refresh" :size="15"/>
         </button>
@@ -1101,7 +1107,7 @@ export const SettingsView = {
             </div>
 
             <p v-if="diagBusy && !report" class="hint">
-              Working through the checks. The update check asks GitHub, which can take a few seconds.
+              Working through the checks. This can take a few seconds.
             </p>
 
             <div v-for="section in (report ? report.sections : [])" :key="section.key" class="col gap-2">

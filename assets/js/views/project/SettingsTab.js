@@ -79,12 +79,13 @@ export const SettingsTab = {
     };
 
     const remove = () => attempt(async () => {
-      await del(`projects/${project.value.id}`);
+      const { notes = [] } = await del(`projects/${project.value.id}`);
       confirmDelete.value = false;
       state.project = null;
       state.view = 'projects';
       await loadProjects();
       toast.success('Course deleted.');
+      notes.forEach((note) => toast.info(note, 15000));
     }, 'Delete course');
 
     // Vue's parser closes an interpolation at the first `}}`, so the literal

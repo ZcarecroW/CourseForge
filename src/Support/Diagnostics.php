@@ -445,7 +445,12 @@ final class Diagnostics
 
             // Every content feature needs both halves of its prompt pair, or a
             // course that switches the feature off says nothing about it at all.
-            foreach (array_keys($catalogue['features']) as $feature) {
+            // The switches of the process are not about what a page contains,
+            // and have none.
+            foreach ($catalogue['features'] as $feature => $about) {
+                if (($about['group'] ?? '') === Details::GROUP_PROCESS) {
+                    continue;
+                }
                 foreach (['on', 'off'] as $state) {
                     $slot = 'feature_' . $feature . '_' . $state;
                     if (!isset($slots[$slot])) {
@@ -809,7 +814,7 @@ final class Diagnostics
             }
 
             $checks[] = self::ok('runs_open', 'Runs open', $waiting === 0 ? 'none' : (string)$waiting);
-            $checks[] = self::ok('cron_workers', 'Worker slots', (string)max(1, min(8, Config::int('app.cron_workers', 2))));
+            $checks[] = self::ok('cron_workers', 'Worker slots', (string)max(1, min(\CourseForge\Ai\Run\LiveDriver::MAX_WORKERS, Config::int('app.cron_workers', 2))));
         } catch (Throwable $e) {
             $checks[] = self::fail('scheduler', 'Scheduler', $e->getMessage());
         }

@@ -51,7 +51,7 @@ final class Json
         }
 
         $dir = dirname($file);
-        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+        if (!is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) {
             throw new RuntimeException('Cannot create the directory ' . $dir . '.');
         }
 
@@ -59,14 +59,20 @@ final class Json
         if (@file_put_contents($tmp, $json . "\n", LOCK_EX) === false) {
             throw new RuntimeException($dir . ' is not writable (needed to save ' . basename($file) . ').');
         }
-        @chmod($tmp, 0664);
+        // The owner and the group, and nobody else on the machine: the cron and
+        // the GitHub token are in one of the files written here.
+        @chmod($tmp, 0660);
 
-        if (DIRECTORY_SEPARATOR === '\\' && is_file($file)) {
-            @unlink($file);
-        }
+        // Never deleted first. rename() replaces an existing file on Windows as
+        // it does anywhere else, except one somebody has open - and then the
+        // bytes go into it - so there is no moment in which a reader finds no
+        // settings at all.
         if (!@rename($tmp, $file)) {
+            $inPlace = is_file($file) && @copy($tmp, $file);
             @unlink($tmp);
-            throw new RuntimeException('Cannot replace ' . $file . '.');
+            if (!$inPlace) {
+                throw new RuntimeException('Cannot replace ' . $file . '.');
+            }
         }
     }
 

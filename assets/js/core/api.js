@@ -14,6 +14,7 @@ const ENDPOINT = 'api/index.php';
 
 let csrf = '';
 let onUnauthorized = () => {};
+let onPasswordDue = () => {};
 
 export function setCsrf(token) {
   if (typeof token === 'string' && token) csrf = token;
@@ -31,6 +32,16 @@ export function getCsrf() {
  */
 export function setUnauthorizedHandler(handler) {
   onUnauthorized = typeof handler === 'function' ? handler : () => false;
+}
+
+/**
+ * Registered once by the store. An administrator who sets somebody's password
+ * while that person is working leaves their screen one refusal behind: the
+ * server answers 403 to everything until a new password is chosen, and the
+ * dialog that asks for one has to be told to open.
+ */
+export function setPasswordDueHandler(handler) {
+  onPasswordDue = typeof handler === 'function' ? handler : () => false;
 }
 
 /**
@@ -94,6 +105,9 @@ export async function api(path, { method = 'GET', body = null, soft = false, ret
   let announced = false;
   if (response.status === 401 && path !== 'session') {
     announced = onUnauthorized() === true;
+  }
+  if (response.status === 403 && payload?.must_change_password === true) {
+    announced = onPasswordDue() === true;
   }
 
   if (soft) return payload;

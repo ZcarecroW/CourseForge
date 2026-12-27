@@ -30,15 +30,21 @@ const FAMILIES = [
   { key: 'builtin', label: 'PHP built-in', icon: 'terminal' },
 ];
 
-const DENY_TYPES = 'sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp';
+const DENY_TYPES = 'sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp'
+  + '|imported|new|old|orig|save|swp|pem|key|ppk|p12|pfx';
+
+/* The folder CourseForge is in, or '' at the top of the site. The rules below
+   name paths from the top, and a block that says /data/ protects nothing on an
+   installation whose data is at /courseforge/data/. */
+const AT = window.location.pathname.replace(/\/(index\.html)?$/, '').replace(/[^\w./~%-]/g, '');
 
 const SNIPPETS = {
   nginx: `# Block the private directories outright
-location ^~ /data/   { deny all; return 403; }
-location ^~ /config/ { deny all; return 403; }
-location ^~ /src/    { deny all; return 403; }
-location ^~ /tools/  { deny all; return 403; }
-location ^~ /tests/  { deny all; return 403; }
+location ^~ ${AT}/data/   { deny all; return 403; }
+location ^~ ${AT}/config/ { deny all; return 403; }
+location ^~ ${AT}/src/    { deny all; return 403; }
+location ^~ ${AT}/tools/  { deny all; return 403; }
+location ^~ ${AT}/tests/  { deny all; return 403; }
 location ~ /\\.(?!well-known) { deny all; return 403; }
 
 # Block sensitive file types anywhere. .txt is here for INVITE-CODE.txt.
@@ -48,10 +54,10 @@ location ~* \\.(${DENY_TYPES})$ {
 
 # API front controller. The regex location below matches .php first, so
 # api/mcp.php is handed to PHP rather than routed into index.php.
-location /api/ {
-    try_files $uri /api/index.php$is_args$args;
+location ${AT}/api/ {
+    try_files $uri ${AT}/api/index.php$is_args$args;
 }
-location = /mcp { rewrite ^ /api/mcp.php last; }
+location = ${AT}/mcp { rewrite ^ ${AT}/api/mcp.php last; }
 
 location ~ \\.php$ {
     include fastcgi_params;
@@ -62,13 +68,13 @@ location ~ \\.php$ {
   caddy: `courseforge.example.com {
     root * /var/www/courseforge
 
-    @privateDirs path /data/* /config/* /src/* /tools/* /tests/* /.git/*
+    @privateDirs path ${['data', 'config', 'src', 'tools', 'tests', '.git'].map((d) => `${AT}/${d}/*`).join(' ')}
     respond @privateDirs 403
 
-    @privateFiles path ${DENY_TYPES.split('|').map((t) => `*.${t}`).join(' ')} /.htaccess /.user.ini
+    @privateFiles path ${DENY_TYPES.split('|').map((t) => `*.${t}`).join(' ')} ${AT}/.htaccess ${AT}/.user.ini
     respond @privateFiles 403
 
-    rewrite /mcp /api/mcp.php
+    rewrite ${AT}/mcp ${AT}/api/mcp.php
     php_fastcgi unix//run/php/php-fpm.sock
     file_server
 }`,

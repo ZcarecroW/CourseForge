@@ -287,6 +287,29 @@ final class SafeUrl
     }
 
     /**
+     * An address this installation is reached at, tidied - or null when what was
+     * typed is not one.
+     *
+     * filter_var() is no judge of it: it refuses an umlaut and an underscore,
+     * which real host names have, and it accepts `javascript://` and `ftp://`,
+     * from which a scheduler URL and a link in somebody's wiki were then built.
+     */
+    public static function webAddress(string $value): ?string
+    {
+        if (preg_match('~^(https?)://(\[[0-9a-f:.]+\]|[^\s/?#@:\[\]]+)(:\d{1,5})?(/[^\s?#]*)?$~iu', trim($value), $m) !== 1) {
+            return null;
+        }
+        $host = mb_strtolower($m[2]);
+        if (preg_match('/[^\x00-\x7F]/', $host) === 1 && function_exists('idn_to_ascii')) {
+            $host = (string)idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
+        }
+        if (preg_match('/^(\[.+\]|[\p{L}\p{N}]([\p{L}\p{N}._-]*[\p{L}\p{N}])?)$/u', $host) !== 1) {
+            return null;
+        }
+        return strtolower($m[1]) . '://' . $host . ($m[3] ?? '') . rtrim($m[4] ?? '', '/');
+    }
+
+    /**
      * Whether a host name has the shape of one, for the addresses this
      * installation hands out about itself.
      *

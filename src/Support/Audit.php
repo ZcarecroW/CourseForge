@@ -38,7 +38,7 @@ final class Audit
         try {
             Db::run(
                 'INSERT INTO audit_log (ts, actor, action, subject, detail, ip, source) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                [time(), $actor, $action, $subject, mb_substr($detail, 0, 2000), self::ip(), $source]
+                [time(), mb_substr($actor, 0, 200), $action, mb_substr($subject, 0, 500), mb_substr($detail, 0, 2000), self::ip(), $source]
             );
             if (random_int(1, 50) === 1) {
                 self::trim(str_starts_with($action, self::LOGIN_PREFIX));

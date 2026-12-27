@@ -124,9 +124,9 @@ final class AccountTools
                 description: 'Sets a new password for this account. The current one has to be given and has to be '
                     . 'right, so a connection that has been handed round cannot lock the owner out of their own '
                     . 'installation. A password needs at least ' . Users::MIN_PASSWORD . ' characters and has to '
-                    . 'differ from the current one. This does not sign anything out and does not revoke any '
-                    . 'connection: open browser sessions and every MCP connection, this one included, carry on '
-                    . 'working. Costs nothing.',
+                    . 'differ from the current one. Every browser the account is signed in with has to sign in '
+                    . 'again. No MCP connection is revoked: they carry on working, this one included. Costs '
+                    . 'nothing.',
                 properties: [
                     'current_password' => Schema::text(
                         'The password this account has now. Ask the person for it rather than guessing - a wrong '
@@ -477,8 +477,9 @@ final class AccountTools
         return [
             'changed' => true,
             'username' => $actor->username,
-            'note' => 'Nothing was signed out and no connection was revoked. Browser sessions and MCP connections, '
-                . 'this one included, keep working; use revoke_my_connection to end any of them.',
+            'note' => 'Every browser this account was signed in with has to sign in again, with the new password. No '
+                . 'MCP connection was revoked: they keep working, this one included; use revoke_my_connection to end '
+                . 'any of them.',
         ];
     }
 

@@ -148,6 +148,21 @@ final class Text
         return is_int($value) && $value > 0 ? $value : null;
     }
 
+    /** A whole number within bounds out of a decoded request - compared before it is cast, see id(). */
+    public static function whole(mixed $value, int $min, int $max, int $default): int
+    {
+        if (!is_numeric($value)) {
+            return max($min, min($max, $default));
+        }
+        $number = (float)$value;
+        return match (true) {
+            is_nan($number) => max($min, min($max, $default)),
+            $number <= $min => $min,
+            $number >= $max => $max,
+            default => (int)$number,
+        };
+    }
+
     /** One-line excerpt for error messages. */
     public static function snippet(string $value, int $length = 300): string
     {

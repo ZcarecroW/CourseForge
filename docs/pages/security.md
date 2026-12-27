@@ -67,7 +67,7 @@ location ^~ /tools/  { deny all; return 403; }
 location ^~ /tests/  { deny all; return 403; }
 
 # Block sensitive file types anywhere. .txt is here for INVITE-CODE.txt.
-location ~* \.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh)$ {
+location ~* \.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp|imported|new|old|orig|save|swp|pem|key|ppk|p12|pfx)$ {
     deny all; return 403;
 }
 
@@ -96,7 +96,7 @@ courseforge.example.com {
     @privateDirs path /data/* /config/* /src/* /tools/* /tests/*
     respond @privateDirs 403
 
-    @privateFiles path *.sqlite *.sqlite3 *.sqlite-wal *.sqlite-shm *.sqlite-journal *.db *.db-wal *.db-shm *.json *.md *.log *.ini *.txt *.zip *.tar *.gz *.bak *.sql *.sh
+    @privateFiles path *.sqlite *.sqlite3 *.sqlite-wal *.sqlite-shm *.sqlite-journal *.db *.db-wal *.db-shm *.json *.md *.log *.ini *.txt *.zip *.tar *.gz *.bak *.sql *.sh *.tmp *.imported *.new *.old *.orig *.save *.swp *.pem *.key *.ppk *.p12 *.pfx
     respond @privateFiles 403
 
     rewrite /mcp /api/mcp.php

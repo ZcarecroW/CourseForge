@@ -134,7 +134,12 @@ final class Tags
     {
         $existing = self::byName($username, $name);
         if ($existing === null) {
-            return self::create($username, $name, $value);
+            try {
+                return self::create($username, $name, $value);
+            } catch (HttpException $e) {
+                // Made by somebody else since it was looked for: then it is there.
+                $existing = self::byName($username, $name) ?? throw $e;
+            }
         }
         if (trim($value) !== '' && $existing['value'] !== trim($value)) {
             return self::update($username, (int)$existing['id'], (string)$existing['name'], $value);
@@ -174,17 +179,13 @@ final class Tags
         $tag = self::ensure($username, $name, $value);
         $inherit = $inherit && $type !== 'page'; // a page has no children
 
-        $existing = Db::row('SELECT id FROM tag_links WHERE tag_id = ? AND entity_type = ? AND entity_id = ?',
-            [$tag['id'], $type, $entityId]);
-
-        if ($existing !== null) {
-            // Attaching by hand promotes an AI link to a real one and re-enables it.
-            Db::run('UPDATE tag_links SET inherit = ?, project_id = ?, auto = ?, enabled = 1 WHERE id = ?',
-                [$inherit ? 1 : 0, (int)$project['id'], $auto ? 1 : 0, (int)$existing['id']]);
-            return;
-        }
+        // Attaching by hand promotes an AI link to a real one and re-enables it.
+        // One statement, because looking first and writing then answered the
+        // second of two clicks with a database error.
         Db::run(
-            'INSERT INTO tag_links (tag_id, project_id, entity_type, entity_id, inherit, auto, enabled) VALUES (?,?,?,?,?,?,1)',
+            'INSERT INTO tag_links (tag_id, project_id, entity_type, entity_id, inherit, auto, enabled) VALUES (?,?,?,?,?,?,1)
+             ON CONFLICT (tag_id, entity_type, entity_id) DO UPDATE
+                SET inherit = excluded.inherit, project_id = excluded.project_id, auto = excluded.auto, enabled = 1',
             [$tag['id'], (int)$project['id'], $type, $entityId, $inherit ? 1 : 0, $auto ? 1 : 0]
         );
     }

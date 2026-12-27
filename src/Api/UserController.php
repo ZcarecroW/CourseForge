@@ -7,6 +7,7 @@ use CourseForge\Security\Actor;
 use CourseForge\Security\Invite;
 use CourseForge\Security\Users;
 use CourseForge\Support\Audit;
+use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Request;
 
@@ -76,11 +77,25 @@ final class UserController
         return ['user' => $user, 'password' => isset($generated) ? $password : ''];
     }
 
+    /**
+     * Everything asked for, or nothing: a password that is refused used to
+     * leave the role that came in the same request changed.
+     */
     public static function update(Request $request, ?Actor $actor): array
     {
         $me = self::admin($actor);
         $target = self::target($request);
+        if (strcasecmp($target, $me->username) === 0 && $request->has('password') && $request->raw('password') !== '') {
+            throw HttpException::unprocessable(
+                'Change your own password from your account, at the foot of the sidebar: it asks for the current one.'
+            );
+        }
+        return Db::transaction(static fn(): array => self::apply($request, $me, $target));
+    }
 
+    /** @return array<string,mixed> */
+    private static function apply(Request $request, Actor $me, string $target): array
+    {
         if ($request->has('role')) {
             $role = $request->enum('role', [Actor::ROLE_USER, Actor::ROLE_ADMIN], Actor::ROLE_USER);
             if (strcasecmp($target, $me->username) === 0 && $role !== Actor::ROLE_ADMIN) {
@@ -129,7 +144,7 @@ final class UserController
             : '';
 
         $summary = Users::contentSummary($target);
-        Users::delete($target, $content, $transferTo);
+        $notes = Users::delete($target, $content, $transferTo);
 
         Audit::record(
             $me->username,
@@ -140,7 +155,7 @@ final class UserController
                 : 'content deleted (' . $summary['courses'] . ' course(s), ' . $summary['pages'] . ' page(s))'
         );
 
-        return ['users' => Users::all()];
+        return ['users' => Users::all(), 'notes' => $notes];
     }
 
     /**

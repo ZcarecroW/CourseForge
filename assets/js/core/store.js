@@ -31,7 +31,7 @@
  * edits nobody has saved. See generationBlocks() and declareUnsaved().
  */
 import { reactive, computed, onBeforeUnmount } from 'vue';
-import { api, get, setCsrf, setUnauthorizedHandler } from '@/core/api.js';
+import { api, get, setCsrf, setUnauthorizedHandler, setPasswordDueHandler } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
 
 export const state = reactive({
@@ -685,5 +685,12 @@ setUnauthorizedHandler(() => {
   if (!state.user) return false;
   resetSession();
   toast.error('Your session expired. Please sign in again.');
+  return true;
+});
+
+/** The dialog that asks for a new password opens by itself once this is true. */
+setPasswordDueHandler(() => {
+  if (!state.user) return false;
+  state.user.must_change_password = true;
   return true;
 });

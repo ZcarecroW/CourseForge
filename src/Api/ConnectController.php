@@ -252,11 +252,6 @@ final class ConnectController
     /**
      * The scopes asked for, reduced to a list of non-empty strings.
      *
-     * They are not checked against `Tools::scopes()`, and that is on purpose:
-     * an unknown scope grants nothing, because the endpoint decides what a
-     * scope means when the tool is called. Rejecting one here would only mean
-     * that adding a tool group breaks every client issued before it.
-     *
      * @return string[]
      */
     private static function requestedScopes(Request $request, ?Actor $actor = null): array
@@ -279,7 +274,17 @@ final class ConnectController
         // somebody else's hands, issued as "read-only".
         if ($actor !== null) {
             $ceiling = Scopes::forActor($actor);
-            $scopes = array_values(array_intersect($scopes, $ceiling));
+            $held = array_values(array_intersect($scopes, $ceiling));
+            // An empty list means every group. Left with nothing of what was
+            // asked for, a connection somebody wanted narrow came out as the
+            // widest there is.
+            if ($held === [] && $scopes !== []) {
+                throw HttpException::unprocessable(
+                    'None of these tool groups can be given to this connection: ' . implode(', ', $scopes)
+                    . '. Nothing was created. Reload the page and choose again.'
+                );
+            }
+            $scopes = $held;
         }
         return $scopes;
     }

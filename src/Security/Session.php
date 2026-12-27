@@ -33,11 +33,18 @@ final class Session
 
     public static function boot(): void
     {
+        $lifetime = Config::int('security.session_lifetime_minutes', 480) * 60;
+
         if (session_status() === PHP_SESSION_ACTIVE) {
+            // session.auto_start: PHP opened one before any of this ran, under
+            // the host's name and path. Too late to set anything up, and the
+            // same case as a PHP that refuses to be told - so it is carried on
+            // with in the same way. Leaving here, which is what this did, left
+            // the session without its token, and nobody could sign in.
+            self::$frozen = true;
+            self::open($lifetime);
             return;
         }
-
-        $lifetime = Config::int('security.session_lifetime_minutes', 480) * 60;
 
         try {
             // The first call that can throw for the reason above, and it throws
@@ -65,6 +72,12 @@ final class Session
             self::$frozen = true;
         }
         session_start();
+        self::open($lifetime);
+    }
+
+    /** What a running session needs before a request may use it. */
+    private static function open(int $lifetime): void
+    {
         self::reissueCookie();
 
         if (isset($_SESSION['user'], $_SESSION['last_seen']) && (time() - (int)$_SESSION['last_seen']) > $lifetime) {
@@ -209,6 +222,16 @@ final class Session
         // /app/api/index.php → /app/
         $dir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/'))), '/');
         $dir = preg_replace('#/api$#', '', $dir) ?? $dir;
+
+        // Behind a proxy that maps the top of a site to a folder of this
+        // server, the browser never asks for the folder, and a cookie scoped to
+        // it is never sent back: signing in led back to the sign-in form. Where
+        // the public address says another folder than the request does, the
+        // cookie is good for the whole host instead.
+        $public = trim(Config::str('app.public_url', ''));
+        if ($public !== '' && rtrim((string)parse_url($public, PHP_URL_PATH), '/') !== $dir) {
+            $dir = '';
+        }
 
         return [
             'lifetime' => 0,

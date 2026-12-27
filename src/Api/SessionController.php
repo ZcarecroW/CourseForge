@@ -99,9 +99,9 @@ final class SessionController
         }
         LoginThrottle::release($claim['id']);
 
-        // A new password, a new session id: whatever was holding the old one
-        // does not get to keep riding this session.
-        Session::regenerate();
+        // The old password took every session with it, this one included, so
+        // whoever just chose the new one is signed in again - under a new id.
+        Auth::establish(Users::require($me->username));
         Audit::record($me->username, 'account.password_changed', $me->username);
         return ['user' => Auth::describe(), 'csrf' => Session::csrf()];
     }

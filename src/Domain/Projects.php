@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CourseForge\Domain;
 
+use CourseForge\Ai\Run\RunManager;
 use CourseForge\Publish\Targets;
 use CourseForge\Support\Config;
 use CourseForge\Support\Db;
@@ -169,9 +170,12 @@ final class Projects
         return self::require($username, $id);
     }
 
-    public static function delete(string $username, int $id): void
+    /** @return string[] what a provider goes on doing for it, in words - see RunManager::withdraw() */
+    public static function delete(string $username, int $id): array
     {
+        $notes = RunManager::withdraw($username, $id);
         Db::run('DELETE FROM projects WHERE username = ? AND id = ?', [$username, $id]);
+        return $notes;
     }
 
     /**

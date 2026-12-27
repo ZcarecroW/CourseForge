@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CourseForge\Security;
 
+use CourseForge\Ai\Run\RunManager;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Meta;
@@ -37,6 +38,9 @@ final class Users
      * before the hash can quietly enforce it worse.
      */
     public const MAX_PASSWORD_BYTES = 72;
+
+    public const MAX_USERNAME = 64;
+    public const MAX_DISPLAY_NAME = 120;
 
     public static function count(): int
     {
@@ -164,6 +168,7 @@ final class Users
             throw HttpException::unprocessable('An account called "' . $username . '" already exists.');
         }
 
+        $displayName = self::validateDisplayName($displayName);
         $now = time();
         try {
             Db::run(
@@ -171,7 +176,7 @@ final class Users
                  VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)',
                 [
                     $username,
-                    trim($displayName) !== '' ? trim($displayName) : $username,
+                    $displayName !== '' ? $displayName : $username,
                     self::hash($password),
                     Actor::normaliseRole($role),
                     $now,
@@ -213,7 +218,10 @@ final class Users
         if ($role === Actor::ROLE_ADMIN) {
             Db::run($sql, $args);
         } else {
-            self::writeKeepingAnAdmin($sql, $args, $username, 'change the role of');
+            Db::transaction(static function () use ($sql, $args, $username, $user): void {
+                self::writeKeepingAnAdmin($sql, $args, $username, 'change the role of');
+                Invite::revokeIssuedBy((string)$user['username']);
+            });
         }
         return self::publicView(self::require($username));
     }
@@ -221,11 +229,16 @@ final class Users
     public static function setDisabled(string $username, bool $disabled): array
     {
         $user = self::require($username);
-        $sql = 'UPDATE users SET disabled = ?, updated_at = ? WHERE id = ?';
+        // Switching an account off ends its sessions rather than pausing them:
+        // switched on again, it is signed in to again.
+        $sql = 'UPDATE users SET disabled = ?, updated_at = ?' . ($disabled ? ', session_epoch = session_epoch + 1' : '') . ' WHERE id = ?';
         $args = [$disabled ? 1 : 0, time(), (int)$user['id']];
 
         if ($disabled) {
-            self::writeKeepingAnAdmin($sql, $args, $username, 'disable');
+            Db::transaction(static function () use ($sql, $args, $username, $user): void {
+                self::writeKeepingAnAdmin($sql, $args, $username, 'disable');
+                Invite::revokeIssuedBy((string)$user['username']);
+            });
         } else {
             Db::run($sql, $args);
         }
@@ -235,7 +248,7 @@ final class Users
     public static function setDisplayName(string $username, string $displayName): array
     {
         $user = self::require($username);
-        $name = trim($displayName);
+        $name = self::validateDisplayName($displayName);
         Db::run(
             'UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?',
             [$name === '' ? (string)$user['username'] : $name, time(), (int)$user['id']]
@@ -249,7 +262,13 @@ final class Users
         Db::run('UPDATE users SET tour_seen_at = ? WHERE username = ? COLLATE NOCASE', [time(), trim($username)]);
     }
 
-    /** Changing your own password: the old one has to be right. */
+    /**
+     * Changing your own password: the old one has to be right.
+     *
+     * Every browser session ends with the old password; the caller signs its
+     * own in again. Somebody changes a password because they think another
+     * person may have it, and that person's open tab went on working.
+     */
     public static function changePassword(string $username, string $old, string $new): bool
     {
         $user = self::find($username);
@@ -258,7 +277,7 @@ final class Users
         }
         self::validatePassword($new);
         Db::run(
-            'UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?',
+            'UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ?, session_epoch = session_epoch + 1 WHERE id = ?',
             [self::hash($new), time(), (int)$user['id']]
         );
         return true;
@@ -283,7 +302,7 @@ final class Users
         self::validatePassword($new);
         $now = time();
         Db::run(
-            'UPDATE users SET password_hash = ?, must_change_password = ?, updated_at = ?, password_reset_at = ? WHERE id = ?',
+            'UPDATE users SET password_hash = ?, must_change_password = ?, updated_at = ?, password_reset_at = ?, session_epoch = session_epoch + 1 WHERE id = ?',
             [self::hash($new), $mustChange ? 1 : 0, $now, $now, (int)$user['id']]
         );
     }
@@ -296,8 +315,9 @@ final class Users
      * accident is unrecoverable, and leaving it orphaned is worse.
      *
      * @param 'delete'|'transfer' $content
+     * @return string[] what a provider goes on doing for it, in words
      */
-    public static function delete(string $username, string $content, string $transferTo = ''): void
+    public static function delete(string $username, string $content, string $transferTo = ''): array
     {
         $user = self::require($username);
         $owner = (string)$user['username'];
@@ -315,6 +335,16 @@ final class Users
             $heir = (string)$target['username'];
         }
 
+        // Before the transaction, because it talks to the providers, and after
+        // asking whether this account may go at all.
+        $notes = [];
+        if ($content === 'delete') {
+            if (Db::row('SELECT 1 FROM users WHERE id = ? AND ' . self::KEEPS_AN_ADMIN, [(int)$user['id']]) === null) {
+                self::refuseLastAdmin('delete');
+            }
+            $notes = RunManager::withdraw($owner);
+        }
+
         // The account row goes first, so the transaction opens as a writer -
         // which is what lets SQLite's busy handler apply - and the
         // last-administrator condition is decided by the same statement that
@@ -329,12 +359,18 @@ final class Users
             // because it came back as somebody else.
             Db::run('DELETE FROM mcp_clients WHERE username = ? COLLATE NOCASE', [$owner]);
 
+            // And so do the invites it handed out. One of them is an account
+            // waiting to be made - an administrator's, if it says so - and the
+            // person removed is the one most likely to be holding the code.
+            Invite::revokeIssuedBy($owner);
+
             if ($content === 'transfer') {
                 self::transferContent($owner, $heir);
             } else {
                 self::deleteContent($owner);
             }
         });
+        return $notes;
     }
 
     /**
@@ -478,8 +514,8 @@ final class Users
         if ($username === '') {
             throw HttpException::unprocessable('A user name is required.');
         }
-        if (mb_strlen($username) > 64) {
-            throw HttpException::unprocessable('That user name is too long (64 characters at most).');
+        if (mb_strlen($username) > self::MAX_USERNAME) {
+            throw HttpException::unprocessable('That user name is too long (' . self::MAX_USERNAME . ' characters at most).');
         }
         if (!preg_match('/^[\p{L}\p{N}][\p{L}\p{N} ._@+-]*$/u', $username)) {
             throw HttpException::unprocessable(
@@ -487,6 +523,16 @@ final class Users
             );
         }
         return $username;
+    }
+
+    /** The name an account is shown by, trimmed. Empty is allowed and means the user name. */
+    public static function validateDisplayName(string $name): string
+    {
+        $name = trim($name);
+        if (mb_strlen($name) > self::MAX_DISPLAY_NAME) {
+            throw HttpException::unprocessable('That name is too long (' . self::MAX_DISPLAY_NAME . ' characters at most).');
+        }
+        return $name;
     }
 
     public static function validatePassword(string $password): void
@@ -563,6 +609,11 @@ final class Users
         }
 
         self::require($username); // gone rather than guarded: that is a 404
+        self::refuseLastAdmin($verb);
+    }
+
+    private static function refuseLastAdmin(string $verb): never
+    {
         throw HttpException::unprocessable(
             'This is the only administrator left. Promote another account before you ' . $verb . ' this one.'
         );

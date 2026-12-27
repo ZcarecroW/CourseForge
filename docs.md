@@ -592,8 +592,9 @@ here — destroying somebody's work by accident is unrecoverable, and leaving it
 orphaned is worse — so the dialog counts what the account owns and makes you say
 which of the two you mean:
 
-- **transfer** hands the courses, profiles, runs and connections to another
-  account, and merges the tag library into theirs by name. A tag whose name is
+- **transfer** hands the courses, profiles and runs to another account, and
+  merges the tag library into theirs by name. Connections are not among them: a
+  token is the account's own key, and it stops working with the account. A tag whose name is
   already taken there has its links repointed at the existing one and is then
   dropped, because tags are unique per owner and name and a collision has to be
   resolved rather than allowed to abort the transfer half way through.
@@ -2682,7 +2683,7 @@ location ^~ /tools/  { deny all; return 403; }
 location ^~ /tests/  { deny all; return 403; }
 
 # Block sensitive file types anywhere. .txt is here for INVITE-CODE.txt.
-location ~* \.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh)$ {
+location ~* \.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp|imported|new|old|orig|save|swp|pem|key|ppk|p12|pfx)$ {
     deny all; return 403;
 }
 
@@ -2711,7 +2712,7 @@ courseforge.example.com {
     @privateDirs path /data/* /config/* /src/* /tools/* /tests/*
     respond @privateDirs 403
 
-    @privateFiles path *.sqlite *.sqlite3 *.sqlite-wal *.sqlite-shm *.sqlite-journal *.db *.db-wal *.db-shm *.json *.md *.log *.ini *.txt *.zip *.tar *.gz *.bak *.sql *.sh
+    @privateFiles path *.sqlite *.sqlite3 *.sqlite-wal *.sqlite-shm *.sqlite-journal *.db *.db-wal *.db-shm *.json *.md *.log *.ini *.txt *.zip *.tar *.gz *.bak *.sql *.sh *.tmp *.imported *.new *.old *.orig *.save *.swp *.pem *.key *.ppk *.p12 *.pfx
     respond @privateFiles 403
 
     rewrite /mcp /api/mcp.php

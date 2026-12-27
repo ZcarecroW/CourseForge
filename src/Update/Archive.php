@@ -378,6 +378,12 @@ final class Archive
      * one, through a temporary name, so an interrupted restore leaves whole
      * files rather than half of one.
      *
+     * A file that already is what the archive holds is left as it is. Going
+     * back after a swap that got stuck used to rewrite everything the swap had
+     * never reached - which failed again, on the same full disk or the same
+     * directory PHP may not write to, and left the installation half and half
+     * for the sake of files that were right all along.
+     *
      * @param callable(string):bool|null $accept answers for each entry name
      * @return array<int,string>
      */
@@ -405,6 +411,10 @@ final class Archive
                     continue;
                 }
 
+                if (self::isAlready($into . '/' . $name, $zip->statIndex($i))) {
+                    continue;
+                }
+
                 $stream = $zip->getStream($name);
                 if ($stream === false) {
                     throw new RuntimeException('The entry ' . $name . ' could not be read out of ' . basename($file) . '.');
@@ -417,6 +427,15 @@ final class Archive
         }
 
         return $written;
+    }
+
+    /** Whether a file on disk has the size and the checksum an archive records. */
+    private static function isAlready(string $target, array|false $stat): bool
+    {
+        if ($stat === false || !is_file($target) || @filesize($target) !== $stat['size']) {
+            return false;
+        }
+        return @hash_file('crc32b', $target) === sprintf('%08x', $stat['crc'] & 0xffffffff);
     }
 
     /** One entry's contents out of a zip, or null when it is not in there. */

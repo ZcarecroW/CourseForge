@@ -737,6 +737,9 @@ final class Db
         // not want it.
         self::ensureColumn($pdo, 'invites', 'label', "TEXT NOT NULL DEFAULT ''");
         self::ensureColumn($pdo, 'users', 'tour_seen_at', 'INTEGER NOT NULL DEFAULT 0');
+        // Version 13: moved on whenever the account's open sessions have to
+        // end - see Auth::current().
+        self::ensureColumn($pdo, 'users', 'session_epoch', 'INTEGER NOT NULL DEFAULT 0');
         // Which connection issued this one, so revoking a connection revokes
         // what it minted. Zero is a connection a person made from the browser.
         self::ensureColumn($pdo, 'mcp_clients', 'parent_id', 'INTEGER NOT NULL DEFAULT 0');

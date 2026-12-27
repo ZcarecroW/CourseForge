@@ -44,6 +44,13 @@ final class Auth
         if (strcasecmp((string)$user['username'], $username) !== 0) {
             return null;
         }
+        // Signed in before the password was changed, or before the account was
+        // switched off: that session ended with it. A session of an older
+        // release carries no number, which reads as the one every account
+        // starts on, so an update signs nobody out.
+        if ((int)($_SESSION['epoch'] ?? 0) !== (int)($user['session_epoch'] ?? 0)) {
+            return null;
+        }
 
         return Actor::make(
             (string)$user['username'],
@@ -79,6 +86,13 @@ final class Auth
     {
         $ip = LoginThrottle::ip();
         $username = trim($username);
+
+        // Longer than any name there can be, so there is nobody to look up and
+        // nothing to write down: this is a door anybody can knock at, and what
+        // is stored about a knock used to be as long as the caller liked.
+        if (mb_strlen($username) > Users::MAX_USERNAME) {
+            return ['ok' => false, 'error' => 'Invalid credentials.', 'locked_for' => 0, 'throttled' => true];
+        }
 
         // Claimed BEFORE the password is checked, and judged by what came
         // before it - both counters: this account being guessed at from
@@ -152,6 +166,9 @@ final class Auth
         Session::regenerate();
         $_SESSION['user'] = (string)$user['username'];
         $_SESSION['uid'] = (int)$user['id'];
+        // Read here rather than taken from the caller, whose copy may be the
+        // public view, or from before the write that moved it on.
+        $_SESSION['epoch'] = (int)(Users::byId((int)$user['id'])['session_epoch'] ?? 0);
         $_SESSION['last_seen'] = time();
     }
 

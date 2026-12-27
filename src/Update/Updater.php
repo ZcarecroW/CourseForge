@@ -92,6 +92,25 @@ final class Updater
      */
     private const LOCK_SECONDS = 1800;
 
+    /**
+     * The lease from the first replaced file on, pushed out as the work goes.
+     *
+     * What follows needs minutes, not half an hour, and a process killed in
+     * the middle of it leaves the one state somebody has to be able to repair
+     * at once: half of each release. Under the long lease the button that puts
+     * the old one back was refused for up to thirty minutes.
+     */
+    private const SWAP_SECONDS = 300;
+
+    /** Roughly what a release weighs, for one that does not say: GitHub's own zipballs. */
+    private const TYPICAL_DOWNLOAD = 10 * 1024 * 1024;
+
+    private const CUT_OFF = 'Cut off before it finished: the server stopped it, or was restarted. If the installation '
+        . 'misbehaves, restore the previous version or install the update again.';
+
+    /** The release this installation went back from, which it does not install again by itself. */
+    private const META_WENT_BACK = 'updates.went_back_from';
+
     private const META_AUTO_CHECK = 'updates.auto_check_on';
     private const META_AUTO_INSTALL = 'updates.auto_install_on';
 
@@ -153,6 +172,7 @@ final class Updater
 
         return [
             'version' => CF_VERSION,
+            'now' => time(),
             'repository' => $check['repository'],
             'channel' => $check['channel'],
             'checked_at' => $check['checked_at'],
@@ -209,9 +229,15 @@ final class Updater
         // Inlined rather than bound: SQLite will not take a parameter in LIMIT,
         // and the value is clamped here to a small integer.
         $limit = max(1, min(200, $limit));
+        $running = self::running();
 
         return array_map(
-            static fn(array $row): array => self::readable($row),
+            // Nobody holds the lease, so nobody is working on a row that says
+            // so: the process was stopped. begin() writes that down when the
+            // next update starts, and it is true before then.
+            static fn(array $row): array => self::readable($row['status'] === 'running' && !$running
+                ? ['status' => 'failed', 'error' => self::CUT_OFF] + $row
+                : $row),
             Db::rows('SELECT * FROM update_history ORDER BY id DESC LIMIT ' . $limit)
         );
     }
@@ -337,7 +363,7 @@ final class Updater
             $zip ? 'ext-zip is loaded.' : 'ext-zip is not enabled, and a release is a zip file.'
         );
 
-        [$writable, $writeDetail] = self::probeWritable(CF_ROOT);
+        [$writable, $writeDetail] = self::probeInstallation();
         $checks[] = self::check('install_writable', 'PHP may write to the installation', $writable, true, $writeDetail);
 
         [$dataWritable, $dataDetail] = self::probeWritable(CF_DATA);
@@ -378,14 +404,16 @@ final class Updater
         );
 
         $free = @disk_free_space(CF_DATA);
-        $needed = ($release?->assetSize ?? 0) * 3; // download, extraction, backup
+        // The download, what it unpacks to - about four times that - and a backup.
+        $needed = max((int)($release?->assetSize ?? 0), self::TYPICAL_DOWNLOAD) * 6;
         $checks[] = self::check(
             'disk',
             'There is room for the download and a backup',
-            !is_float($free) || $needed === 0 || $free > $needed,
+            !is_float($free) || $free > $needed,
             false,
             is_float($free)
-                ? Archive::size((int)$free) . ' free in the data directory.'
+                ? Archive::size((int)$free) . ' free in the data directory, and an update needs about '
+                    . Archive::size($needed) . ' while it runs.'
                 : 'The free space could not be read.'
         );
 
@@ -413,7 +441,9 @@ final class Updater
         $check = GitHub::check(true);
         $release = $check['release'];
 
-        if ($release === null) {
+        // A check that failed comes back with the last answer that worked,
+        // for a screen to show. It is not something to install.
+        if ($release === null || $check['error'] !== '') {
             throw HttpException::unprocessable(
                 $check['error'] !== '' ? $check['error'] : 'No release could be read from ' . $check['repository'] . '.'
             );
@@ -471,6 +501,7 @@ final class Updater
 
             $staging = self::stagingRoot();
             Archive::ensureDirectory($staging);
+            self::emptyStaging();
 
             $token = GitHub::token();
             $archive = Archive::download($release, $token, $staging, $log);
@@ -494,19 +525,24 @@ final class Updater
             // a process full of the old one, which is a mixture nobody has ever
             // tested.
             self::warmUp();
-            self::renewLease($owner, $log, true);
+            self::renewLease($owner, $log, true, self::SWAP_SECONDS);
 
             $backupFile = self::backupFile($from);
-            $manifest = self::swap($stagedRoot, $shipped, $backupFile, $release, $from, $log);
+            $manifest = self::swap($stagedRoot, $shipped, $backupFile, $release, $from, $log, $owner);
 
             self::refresh($log);
-            self::renewLease($owner, $log, false);
+            self::renewLease($owner, $log, false, self::SWAP_SECONDS);
 
             $problems = self::smoke($shipped, $release, $from, $log);
             if ($problems !== []) {
                 $log('SMOKE CHECK FAILED. Putting ' . $from . ' back.');
+                self::renewLease($owner, $log, false, self::SWAP_SECONDS);
                 self::restore($backupFile, $log);
                 self::refresh($log);
+                $backupFile = self::spent($backupFile);
+                // It will fail tomorrow for the reason it failed today, so the
+                // scheduler waits for the next release. The button does not.
+                Meta::set(self::META_WENT_BACK, $release->version);
                 $log('Rolled back to ' . $from . '. Nothing further was changed.');
 
                 $row = self::finish($historyId, 'rolled_back', $lines, implode(' ', $problems), $backupFile);
@@ -517,6 +553,7 @@ final class Updater
 
             self::writeManifest($shipped, $release, $stagedRoot);
             self::prune($log);
+            Meta::set(self::META_WENT_BACK, '');
 
             $log('Update complete. CourseForge is now ' . $release->version . '.');
             $row = self::finish($historyId, 'installed', $lines, '', $backupFile);
@@ -534,6 +571,16 @@ final class Updater
             Runtime::log('update.install', $e);
             $log('FAILED: ' . $e->getMessage());
 
+            // First of all, room. A full disk is one of the ways to arrive
+            // here, and neither the restore nor the row that explains it can be
+            // written on one.
+            if ($extracted !== '') {
+                Archive::remove($extracted);
+            }
+            if ($archive !== '' && is_file($archive)) {
+                @unlink($archive);
+            }
+
             // A failure after the first file was replaced leaves a mixture of
             // two releases on disk, which is the one state that must not be
             // left behind. The backup exists from the moment before the swap
@@ -542,8 +589,10 @@ final class Updater
             // whether or not the swap got as far as returning.
             if ($backupFile !== '' && is_file($backupFile)) {
                 try {
+                    self::renewLease($owner, $log, false, self::SWAP_SECONDS);
                     self::restore($backupFile, $log);
                     self::refresh($log);
+                    $backupFile = self::spent($backupFile);
                     $log('Put ' . $from . ' back from the backup.');
                 } catch (Throwable $restore) {
                     Runtime::log('update.restore', $restore);
@@ -620,7 +669,17 @@ final class Updater
                 ? 'The restored installation parses and its configuration and database read back.'
                 : 'The restored installation still reports: ' . implode(' ', $problems));
 
-            $row = self::finish($historyId, 'restored', $lines, implode(' ', $problems), (string)$backup['path']);
+            // Going back is a decision about the release gone back from, and an
+            // unattended install a minute later would take it back.
+            if (Release::normalise($from) !== Release::normalise($to)) {
+                Meta::set(self::META_WENT_BACK, $from);
+            }
+            // Kept while there is something wrong, for a second attempt. After
+            // that it holds the version that is installed, and only hides the
+            // backup before it from the next "restore the previous version".
+            $path = $problems === [] ? self::spent((string)$backup['path']) : (string)$backup['path'];
+
+            $row = self::finish($historyId, 'restored', $lines, implode(' ', $problems), $path);
             Audit::record($actor, 'update.rollback', (string)$backup['name'], $from . ' back to ' . $to, self::source($trigger));
 
             return ['history' => $row, 'log' => (string)$row['log'], 'ok' => $problems === []];
@@ -708,7 +767,9 @@ final class Updater
                 Meta::set(self::META_AUTO_CHECK, $today);
                 $report['checked'] = true;
             } else {
-                $report['note'] = 'check failed: ' . $check['error'];
+                // What is stored is then the answer to an earlier question -
+                // good enough to show, and nothing to install.
+                return array_merge($report, ['note' => 'check failed: ' . $check['error']]);
             }
         }
 
@@ -721,6 +782,10 @@ final class Updater
         }
         if (!$report['available']) {
             return array_merge($report, ['note' => $report['note'] !== '' ? $report['note'] : 'nothing newer than ' . CF_VERSION]);
+        }
+        if (Release::normalise(Meta::get(self::META_WENT_BACK)) === Release::normalise($release->version)) {
+            return array_merge($report, ['note' => $release->version . ' was rolled back on this installation, so it is '
+                . 'installed again only by hand; the next release will be installed as usual']);
         }
         if (Meta::get(self::META_AUTO_INSTALL) === $today) {
             return array_merge($report, ['note' => 'the unattended slot for ' . $today . ' has already been used']);
@@ -816,6 +881,8 @@ final class Updater
             'next_install_at' => $due === false ? 0 : $due->getTimestamp(),
             'last_check_day' => Meta::get(self::META_AUTO_CHECK),
             'last_install_day' => Meta::get(self::META_AUTO_INSTALL),
+            // As the release itself spells it, so a screen can compare the two.
+            'went_back_from' => Release::normalise(Meta::get(self::META_WENT_BACK)),
         ];
     }
 
@@ -836,7 +903,7 @@ final class Updater
      * @param callable(string):void $log
      * @return array{replaced:array<int,string>,added:array<int,string>,deleted:array<int,string>}
      */
-    private static function swap(string $stagedRoot, array $shipped, string $backupFile, Release $release, string $from, callable $log): array
+    private static function swap(string $stagedRoot, array $shipped, string $backupFile, Release $release, string $from, callable $log, string $owner = ''): array
     {
         $previous = self::readManifest();
 
@@ -894,15 +961,23 @@ final class Updater
                 'added' => $added,
                 'deleted' => $deleted,
                 // The manifest that was in force before this update, so a
-                // rollback restores the bookkeeping along with the files.
+                // rollback restores the bookkeeping along with the files. The
+                // list on its own is what a release up to 5.5 reads; whole, it
+                // holds the hashes as well, and without those a .htaccess
+                // nobody ever touched counts as edited from then on.
                 'manifest_before' => $previous,
+                'installed_before' => self::manifestContent(),
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
         ]);
         $log('Backed up ' . (count($replaced) + count($deleted)) . ' file(s) into '
             . basename($backupFile) . ' (' . Archive::size((int)@filesize($backupFile)) . ').');
 
+        $done = 0;
         foreach ($targets as $relative => $target) {
             Archive::copyFile($stagedRoot . '/' . $relative, CF_ROOT . '/' . $target);
+            if ($owner !== '' && ++$done % 100 === 0) {
+                self::renewLease($owner, $log, false, self::SWAP_SECONDS);
+            }
         }
         $log(count($replaced) . ' file(s) replaced, ' . count($added) . ' added.');
         foreach ($kept as $relative) {
@@ -977,8 +1052,11 @@ final class Updater
             }
         }
 
+        $whole = $manifest['installed_before'] ?? null;
         $before = $manifest['manifest_before'] ?? null;
-        if (is_array($before)) {
+        if (is_array($whole) && $whole !== []) {
+            Json::write(self::manifestFile(), $whole);
+        } elseif (is_array($before)) {
             Json::write(self::manifestFile(), ['files' => array_values(array_map('strval', $before))]);
         }
 
@@ -1306,7 +1384,10 @@ final class Updater
 
         foreach ([sys_get_temp_dir(), CF_DATA . '/updates'] as $directory) {
             $directory = rtrim((string)$directory, '/\\');
-            if ($directory === '' || !is_dir($directory) || !is_writable($directory)) {
+            // Quietly: under open_basedir - every site on some hosting panels
+            // has one - merely asking about a path outside it is a warning,
+            // and a warning in the middle of an update used to roll it back.
+            if ($directory === '' || !@is_dir($directory) || !@is_writable($directory)) {
                 continue;
             }
             if (@file_put_contents($directory . '/' . $name, $source, LOCK_EX) !== false) {
@@ -1429,7 +1510,7 @@ final class Updater
     private static function phpBinary(): string
     {
         $binary = (string)PHP_BINARY;
-        if ($binary !== '' && is_file($binary) && self::looksLikeCli($binary)) {
+        if ($binary !== '' && @is_file($binary) && self::looksLikeCli($binary)) {
             return $binary;
         }
         if (!self::canSpawn()) {
@@ -1455,7 +1536,7 @@ final class Updater
         foreach ($directories as $directory) {
             foreach ($names as $name) {
                 $candidate = rtrim($directory, '/\\') . DIRECTORY_SEPARATOR . $name;
-                if ($candidate === $binary || !is_file($candidate) || !is_executable($candidate)) {
+                if ($candidate === $binary || !@is_file($candidate) || !@is_executable($candidate)) {
                     continue;
                 }
                 $probe = self::spawn([$candidate, '-r', $question], 10);
@@ -1597,6 +1678,42 @@ final class Updater
     private static function manifestFile(): string
     {
         return self::stagingRoot() . '/installed.json';
+    }
+
+    /** installed.json as it stands, or null. @return array<string,mixed>|null */
+    private static function manifestContent(): ?array
+    {
+        try {
+            return Json::read(self::manifestFile());
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /** Everything in the staging directory but the record of what is installed: what a killed update left. */
+    private static function emptyStaging(): void
+    {
+        foreach ((array)@scandir(self::stagingRoot()) as $entry) {
+            $entry = (string)$entry;
+            if (in_array($entry, ['', '.', '..', '.htaccess', 'installed.json'], true)) {
+                continue;
+            }
+            Archive::remove(self::stagingRoot() . '/' . $entry);
+        }
+    }
+
+    /**
+     * Deletes a backup that has just been put back, and answers '' for its path.
+     *
+     * The installation is what it holds again, so there is nothing left for it
+     * to undo. Kept, it was the newest one, and the next "restore the previous
+     * version" restored the version that was already there; after a few failed
+     * nights every backup that led anywhere had been crowded out.
+     */
+    private static function spent(string $backupFile): string
+    {
+        Archive::remove($backupFile);
+        return '';
     }
 
     /* --------------------------------------------------------------- helpers */
@@ -1748,9 +1865,9 @@ final class Updater
      *
      * @param callable(string):void $log
      */
-    private static function renewLease(string $owner, callable $log, bool $mayStop): void
+    private static function renewLease(string $owner, callable $log, bool $mayStop, int $seconds = self::LOCK_SECONDS): void
     {
-        if (Lock::renew(self::LOCK, self::LOCK_SECONDS, $owner)) {
+        if (Lock::renew(self::LOCK, $seconds, $owner)) {
             return;
         }
 
@@ -1842,6 +1959,45 @@ final class Updater
         @unlink($probe);
 
         return [true, Text::path($directory)];
+    }
+
+    /**
+     * The same for the whole installation: its root by writing, and every
+     * directory a release is copied into by asking.
+     *
+     * One directory uploaded by another user is enough to stop a swap half way,
+     * and the root alone had nothing to say about it.
+     *
+     * @return array{0:bool,1:string}
+     */
+    private static function probeInstallation(): array
+    {
+        [$ok, $detail] = self::probeWritable(CF_ROOT);
+        if (!$ok) {
+            return [$ok, $detail];
+        }
+        $closed = [];
+        $queue = [''];
+        while ($queue !== []) {
+            $at = array_pop($queue);
+            foreach ((array)@scandir(CF_ROOT . '/' . $at) as $entry) {
+                $relative = ltrim($at . '/' . $entry, '/');
+                if ($entry === '' || $entry === false || $entry[0] === '.' || !is_dir(CF_ROOT . '/' . $relative)
+                    || is_link(CF_ROOT . '/' . $relative) || self::isProtected($relative)) {
+                    continue;
+                }
+                if (!is_writable(CF_ROOT . '/' . $relative)) {
+                    $closed[] = $relative;
+                }
+                $queue[] = $relative;
+            }
+        }
+        if ($closed !== []) {
+            sort($closed);
+            return [false, 'PHP cannot write to ' . Text::snippet(implode(', ', $closed), 200) . '. Give '
+                . (count($closed) === 1 ? 'this directory' : 'these directories') . ' the same owner as the rest.'];
+        }
+        return [true, $detail];
     }
 
     /** @return array{key:string,label:string,ok:bool,blocking:bool,detail:string} */
@@ -1938,6 +2094,13 @@ final class Updater
 
     private static function begin(string $from, string $to, string $channel, string $trigger, string $actor): int
     {
+        // Whoever gets here holds the lease, so a row that still says it is
+        // running belongs to a process that is not. It would say so for ever.
+        Db::run(
+            "UPDATE update_history SET status = 'failed', finished_at = ?, error = ? WHERE status = 'running'",
+            [time(), self::CUT_OFF]
+        );
+
         // "trigger" is a reserved word in SQLite, so it is quoted wherever it
         // appears in a statement.
         Db::run(

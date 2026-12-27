@@ -46,6 +46,9 @@ final class LiveDriver
      */
     public const BUSY_ATTEMPTS = 20;
 
+    /** How many ticks may write side by side, whatever the setting says. */
+    public const MAX_WORKERS = 8;
+
     /** Renews the slot this worker holds, while it is inside work(). */
     private static ?\Closure $keepSlot = null;
 
@@ -60,7 +63,7 @@ final class LiveDriver
         $failed = 0;
         $claimed = 0;
 
-        $slots = max(1, min(8, Config::int('app.cron_workers', 2)));
+        $slots = max(1, min(self::MAX_WORKERS, Config::int('app.cron_workers', 2)));
         $lease = self::slotLease();
 
         // Take the first free slot. All busy means another tick is already doing

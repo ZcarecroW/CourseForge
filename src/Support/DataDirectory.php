@@ -119,18 +119,32 @@ final class DataDirectory
         return true;
     }
 
-    /** True when the directory is under something a web server serves. */
+    /**
+     * True when the directory is under something a web server serves: the
+     * installation, or another folder of the same web space.
+     */
     public static function isUnderDocumentRoot(): bool
     {
-        $data = realpath(CF_DATA);
-        $root = realpath(CF_ROOT);
+        $documents = (string)($_SERVER['DOCUMENT_ROOT'] ?? '');
+        return self::under(CF_ROOT) !== null || ($documents !== '' && self::under($documents) !== null);
+    }
+
+    /** The data directory as a path below $root, or null when it is not there. */
+    public static function under(string $root): ?string
+    {
+        $data = @realpath(CF_DATA);
+        $root = @realpath($root);
         if ($data === false || $root === false) {
-            return false;
+            return null;
         }
         $data = str_replace('\\', '/', $data);
         $root = rtrim(str_replace('\\', '/', $root), '/');
+        // The top of the file system is a document root nobody has set.
+        if ($root === '' || preg_match('#^[A-Za-z]:$#', $root) === 1) {
+            return null;
+        }
 
-        return $data === $root || str_starts_with($data, $root . '/');
+        return str_starts_with($data . '/', $root . '/') ? ltrim(substr($data, strlen($root)), '/') : null;
     }
 
     /** The deny file's contents, with the heredoc's indentation removed. */

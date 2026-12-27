@@ -3,7 +3,9 @@ declare(strict_types=1);
 
 namespace CourseForge\Support;
 
+use CourseForge\Ai\Run\LiveDriver;
 use CourseForge\Domain\Details;
+use CourseForge\Domain\Profiles;
 use CourseForge\Security\Actor;
 
 /**
@@ -72,7 +74,7 @@ final class Settings
                 'key' => 'app.default_concurrency', 'group' => 'general', 'type' => 'int',
                 'label' => 'Pages at a time, in the browser',
                 'description' => 'How many pages the in-tab generator writes in parallel. Background runs use the cron worker count instead.',
-                'default' => 2, 'min' => 1, 'max' => 16,
+                'default' => 2, 'min' => 1, 'max' => Profiles::MAX_CONCURRENCY,
             ],
             [
                 'key' => 'app.public_url', 'group' => 'general', 'type' => 'string',
@@ -145,7 +147,7 @@ final class Settings
                 'key' => 'app.cron_workers', 'group' => 'scheduler', 'type' => 'int',
                 'label' => 'Parallel workers',
                 'description' => 'How many ticks may work side by side. Two writes roughly two pages a minute. Raise it only as far as your provider rate limits allow.',
-                'default' => 2, 'min' => 1, 'max' => 16,
+                'default' => 2, 'min' => 1, 'max' => LiveDriver::MAX_WORKERS,
             ],
             [
                 'key' => 'app.cron_max_attempts', 'group' => 'scheduler', 'type' => 'int',
@@ -611,10 +613,10 @@ final class Settings
         // and it was the one string in this catalogue with no check at all - so
         // "not a url" was stored and handed back as
         // "not a url/cron.php?token=..." beside configured: true.
-        if (in_array($field['key'], ['mcp.public_url', 'app.public_url'], true)
-            && $v !== ''
-            && !filter_var($v, FILTER_VALIDATE_URL)) {
-            throw HttpException::unprocessable('The public URL has to be a full address, starting with https://.');
+        if (in_array($field['key'], ['mcp.public_url', 'app.public_url'], true) && $v !== '') {
+            return SafeUrl::webAddress($v) ?? throw HttpException::unprocessable(
+                'The public address has to be a full one, starting with https:// - without a question mark or anything after it.'
+            );
         }
         if ($field['key'] === 'app.cron_token' && $v !== '' && mb_strlen($v) < 16) {
             throw HttpException::unprocessable(

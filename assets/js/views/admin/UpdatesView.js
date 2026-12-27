@@ -29,7 +29,7 @@
  * automatic installation is switched on but nothing is calling the scheduler,
  * so it can never actually happen.
  */
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { state, loadUpdate, loadSettings, go } from '@/core/store.js';
 import { get, post } from '@/core/api.js';
 import { attempt } from '@/core/toast.js';
@@ -97,7 +97,7 @@ export const UpdatesView = {
      * a dialog that can be dismissed while files are being swapped invites
      * somebody to navigate away mid-update.
      */
-    const job = reactive({ kind: '', phase: '', result: null, error: '' });
+    const job = reactive({ kind: '', phase: '', result: null, error: '', lost: false });
 
     const info = computed(() => state.updateInfo ?? {});
     const latest = computed(() => info.value.latest ?? null);
@@ -112,6 +112,21 @@ export const UpdatesView = {
       const data = await get('admin/update/history');
       history.value = data.history ?? [];
     };
+
+    /** How many seconds this computer's clock is ahead of the server's. */
+    const clockAhead = computed(() => (info.value.now ? Math.floor(Date.now() / 1000) - info.value.now : 0));
+
+    /* An update somebody else started, or the scheduler: the screen that says
+       "wait for it to finish" has to notice when it has. */
+    let watching = null;
+    watch(() => info.value.running === true && job.phase !== 'running', (yes) => {
+      clearInterval(watching);
+      if (!yes) return;
+      watching = setInterval(() => {
+        loadUpdate().then(loadHistory).catch(() => { /* being replaced; the next round will tell */ });
+      }, 8000);
+    });
+    onBeforeUnmount(() => clearInterval(watching));
 
     /**
      * The scheduler heartbeat lives with the settings, not with the update
@@ -222,8 +237,8 @@ export const UpdatesView = {
           + 'a new version waits here until somebody presses Install.';
       }
       if (auto.auto_install) {
-        return `CourseForge installs a newer release by itself at ${at}, but nothing asks GitHub whether `
-          + 'there is one, so it will only ever install a release a manual check has already found.';
+        return `CourseForge installs a newer release by itself at ${at}. It asks GitHub for one when that time `
+          + 'comes; with the daily check off, this screen only knows of a release somebody has looked for.';
       }
       return 'CourseForge does nothing on its own. It neither looks for a new release nor installs one '
         + 'unless somebody on this screen asks it to.';
@@ -296,6 +311,31 @@ export const UpdatesView = {
       job.kind = '';
     };
 
+    /**
+     * Waits for the outcome of an update whose answer never arrived.
+     *
+     * A web server, a proxy or a hosting panel cuts a request off after a
+     * minute or two; PHP carries on behind it and finishes the job. That is a
+     * lost connection and not a refusal, and this screen used to say that
+     * nothing had been touched while the files were being replaced. The history
+     * row is where the outcome is written, so that is what is asked, however
+     * often the half-replaced application answers with an error in between.
+     */
+    const follow = async (since) => {
+      job.lost = true;
+      const until = Date.now() + 15 * 60 * 1000;
+      while (Date.now() < until && job.phase === 'running') {
+        await new Promise((resolve) => { setTimeout(resolve, 4000); });
+        try {
+          const data = await get('admin/update/history');
+          const row = (data.history ?? []).find((entry) => entry.started_at >= since - 60);
+          if (row && row.status !== 'running') return { history: row, log: row.log ?? '' };
+          if (!row && data.running === false) return null;
+        } catch { /* the application is being replaced; ask again */ }
+      }
+      return null;
+    };
+
     const startJob = async () => {
       // Two clicks on Install would be two downloads and two file swaps racing
       // each other. The server's lease would refuse the second, but this is the
@@ -304,13 +344,24 @@ export const UpdatesView = {
       job.phase = 'running';
       job.result = null;
       job.error = '';
+      job.lost = false;
+      const since = Math.floor(Date.now() / 1000) - clockAhead.value;
       try {
         job.result = await post(`admin/update/${job.kind === 'install' ? 'install' : 'rollback'}`);
       } catch (error) {
-        // A refusal before anything was touched - a failed precondition, a lock
-        // somebody else holds, no release to install. It arrives as a message
-        // and there is no log, because nothing ran.
-        job.error = error.message;
+        // No answer, or one the application did not write: a gateway's page.
+        if (error.status === 0 || (error.status >= 500 && !error.payload)) {
+          job.result = await follow(since);
+          if (!job.result) {
+            job.error = 'The connection to the server was lost, and it has not said how it ended. Look at the '
+              + 'history below in a few minutes.';
+          }
+        } else {
+          // A refusal before anything was touched - a failed precondition, a
+          // lock somebody else holds, no release to install. It arrives as a
+          // message and there is no log, because nothing ran.
+          job.error = error.message;
+        }
       }
       job.phase = 'done';
 
@@ -338,9 +389,11 @@ export const UpdatesView = {
         return { ok: false, label: 'Refused', tone: 'c-danger', message: job.error };
       }
       const row = job.result?.history ?? null;
+      const broken = /THE ROLLBACK ALSO FAILED/.test(String(job.result?.log ?? ''));
       const outcome = OUTCOMES[row?.status] ?? { label: row?.status || 'Unknown', tone: 'badge--warning', ok: false };
       return {
         ok: outcome.ok && !(row?.error),
+        broken,
         label: outcome.label,
         tone: outcome.ok && !(row?.error) ? 'c-success' : 'c-danger',
         message: row?.error || job.result?.note || '',
@@ -540,7 +593,11 @@ export const UpdatesView = {
 
           <p class="t-sm">{{ automatic }}</p>
 
-          <p v-if="schedule.auto_install && schedule.next_install_at" class="hint">
+          <p v-if="schedule.auto_install && schedule.went_back_from && latest && latest.version === schedule.went_back_from" class="hint c-warning">
+            {{ schedule.went_back_from }} was rolled back on this installation, so it is not installed by itself
+            again. The next release will be; this one only with the button above.
+          </p>
+          <p v-else-if="schedule.auto_install && schedule.next_install_at" class="hint">
             The next automatic install would happen on {{ formatDateTime(schedule.next_install_at) }}, and only
             if a newer release has been published by then.
           </p>
@@ -630,7 +687,7 @@ export const UpdatesView = {
             {{ plural(backups[0].files, 'file') }}.
             <template v-if="backups.length > 1">
               {{ plural(backups.length - 1, 'older backup') }} {{ backups.length === 2 ? 'is' : 'are' }} also
-              on disk, but only the newest one can be restored from here.
+              on disk. The newest is restored first, and the one before it is next.
             </template>
             <template v-if="settings.keep_backups">
               CourseForge keeps the {{ settings.keep_backups }} most recent and deletes the rest.
@@ -709,6 +766,10 @@ export const UpdatesView = {
           Downloading, backing up and swapping the files. This can take a minute or two on a slow server.
           Leave this window open - the whole log appears here when it is done.
         </p>
+        <p v-if="job.lost" class="t-sm c-warning" style="max-width:48ch">
+          The connection was cut off, which some servers do after a minute or two. The update carries on without
+          it, and this window is waiting for the outcome.
+        </p>
       </div>
 
       <!-- report ------------------------------------------------------------ -->
@@ -736,6 +797,15 @@ export const UpdatesView = {
         <p v-if="finished.ok" class="hint">
           This page is still the one that was loaded before the swap, so it is running the old code. Reload to
           pick up the new version.
+        </p>
+        <p v-else-if="finished.broken" class="note-strip note-strip--danger">
+          <app-icon name="alert-circle" :size="14" class="c-danger"/>
+          <span>
+            The previous files could not all be put back, so the installation may be a mixture of two versions.
+            The log names the reason - most often a full disk or a folder PHP may not write to. Put that right,
+            then use <strong>Restore the previous version</strong>, or unpack the backup named in the log over the
+            installation by hand.
+          </span>
         </p>
         <p v-else-if="logLines.length" class="hint">
           Nothing was left half-installed: the update puts the previous files back the moment anything goes

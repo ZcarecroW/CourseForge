@@ -812,7 +812,9 @@ test('a batch that may have arrived is never sent a second time by itself', stat
     $run = Runs::reserve('q-once', (int)$project['id'], (int)$project['profile_id'], 'page',
         ['mode' => Runs::MODE_BATCH, 'provider' => 'oai-compat', 'ai_id' => 'q', 'model' => 'm', 'options' => ['prepare' => true]],
         [['page_id' => (int)$pages[0]['id'], 'custom_id' => 'cf-page-' . $pages[0]['id'], 'title' => 'P']]);
-    $model->onSubmit = static fn(): never => throw HttpException::badRequest('timed out', ['retry_after' => 0, 'uncertain' => true]);
+    $model->onSubmit = static function (): never {
+        throw HttpException::badRequest('timed out', ['retry_after' => 0, 'uncertain' => true]);
+    };
     BatchDriver::prepareNext();
     $after = Runs::require('q-once', $run);
     same(Runs::FAILED, $after['status'], 'the run ends');

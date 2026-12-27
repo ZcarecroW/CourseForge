@@ -12,7 +12,7 @@
  * at any given moment - the sign-in screen should be a sign-in screen and
  * nothing else.
  */
-import { ref, onMounted, onBeforeUnmount } from 'vue';
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import { state, inviteOpen, loadWorkspace } from '@/core/store.js';
 import { api, setCsrf } from '@/core/api.js';
 import { toast } from '@/core/toast.js';
@@ -39,6 +39,10 @@ export const LoginView = {
       userField.value?.focus();
     });
     onBeforeUnmount(() => clearInterval(timer));
+
+    // The lock is on a name, so another name is another matter. The server is
+    // what decides either way.
+    watch(username, () => { locked.value = 0; error.value = ''; });
 
     const submit = async () => {
       busy.value = true;
@@ -104,10 +108,11 @@ export const LoginView = {
             <app-icon name="alert-circle" :size="14" class="c-danger"/><span>{{ error }}</span>
           </p>
           <p v-if="locked > 0" class="t-xs c-warning" style="text-align:center">
-            Locked for {{ locked }} more second(s).
+            {{ error ? '' : 'There have been many failed attempts from your address. ' }}Try again in
+            {{ locked >= 120 ? Math.ceil(locked / 60) + ' minutes' : locked + ' seconds' }}{{ error ? '.' : ', or sign in now with an account that has been used from here today.' }}
           </p>
 
-          <button type="submit" class="btn btn--primary btn--block" :disabled="busy || locked > 0">
+          <button type="submit" class="btn btn--primary btn--block" :disabled="busy || (locked > 0 && error !== '')">
             <app-icon :name="busy ? 'refresh' : 'log-in'" :size="14" :spin="busy"/>
             {{ busy ? 'Signing in…' : 'Sign in' }}
           </button>

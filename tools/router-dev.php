@@ -25,7 +25,7 @@ $path = '/' . ltrim($path, '/');
 // where somebody checks whether a file is exposed.
 if (preg_match('#(^|/)\.[^/]+(/|$)#', $path)
     || preg_match('#^/(data|src|tools|config|tests)/#', $path)
-    || preg_match('#\.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp)$#', $path)) {
+    || preg_match('#\.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp|imported|new|old|orig|save|swp|pem|key|ppk|p12|pfx)$#', $path)) {
     http_response_code(403);
     header('Content-Type: application/json');
     echo '{"ok":false,"error":"Forbidden."}';

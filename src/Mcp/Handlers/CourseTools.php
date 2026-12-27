@@ -627,10 +627,11 @@ final class CourseTools
             );
         }
 
-        Projects::delete($owner, (int)$project['id']);
+        $notes = Projects::delete($owner, (int)$project['id']);
         Audit::record($actor->username, 'course.delete', (string)$project['name'], 'via MCP', 'mcp');
 
-        return ['deleted' => true, 'course_id' => (int)$project['id'], 'name' => (string)$project['name']];
+        return ['deleted' => true, 'course_id' => (int)$project['id'], 'name' => (string)$project['name']]
+            + ($notes === [] ? [] : ['notes' => $notes]);
     }
 
     /** @return array<string,mixed> */

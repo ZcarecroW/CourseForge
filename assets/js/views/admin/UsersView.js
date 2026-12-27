@@ -295,7 +295,7 @@ export const UsersView = {
       // Read before the row goes: the dialog says something different about an
       // account that owned nothing, and so should the message afterwards.
       const owned = ownsAnything(user);
-      await del(`admin/users/${user.id}`, {
+      const { notes = [] } = await del(`admin/users/${user.id}`, {
         content: deleteChoice.value,
         transfer_to: deleteChoice.value === 'transfer' ? transferTo.value : '',
       });
@@ -311,6 +311,7 @@ export const UsersView = {
           ? `"${user.username}" has been removed. Everything it owned now belongs to ${transferTo.value}.`
           : `"${user.username}" and everything it owned have been deleted.`);
       }
+      notes.forEach((note) => toast.info(note, 15000));
     }, 'Delete account');
 
     /* --------------------------------------------------------------- invite */
@@ -571,9 +572,10 @@ export const UsersView = {
                          to, which a row read out on its own does not otherwise
                          say. -->
                     <div class="row gap-1 end">
-                      <button class="btn btn--ghost btn--sm btn--icon" title="Set a password for this account"
+                      <button class="btn btn--ghost btn--sm btn--icon" :disabled="user.is_you"
+                              :title="user.is_you ? 'Your own password is changed in your account, at the foot of the sidebar.' : 'Set a password for this account'"
                               :aria-label="'Set a password for ' + user.username"
-                              :disabled="busy" @click="openPassword(user)">
+                              :disabled="busy || user.is_you" @click="openPassword(user)">
                         <app-icon name="key" :size="13"/>
                       </button>
                       <button v-if="user.disabled" class="btn btn--ghost btn--sm btn--icon"
@@ -809,11 +811,12 @@ export const UsersView = {
       <div class="col gap-4">
         <p class="t-sm">
           This replaces whatever <strong>{{ passwordFor.display_name }}</strong> is using now. Their courses,
-          profiles and tags are not touched, and a browser tab they have open is not signed out.
+          profiles and tags are not touched.
         </p>
         <p class="t-sm">
-          Every MCP connection they made before now stops working, because a reset is how somebody who has held
-          this password is cut off. They can make new ones from the Connect screen once they have signed in.
+          Every browser they are signed in with has to sign in again, and every MCP connection they made before
+          now stops working, because a reset is how somebody who has held this password is cut off. They can make
+          new connections from the Connect screen once they have signed in.
         </p>
 
         <div class="form-row">
@@ -890,9 +893,10 @@ export const UsersView = {
             <span>
               <span class="semi">Hand the work to somebody else</span>
               <span class="hint" style="display:block">
-                Every course, profile, tag and connection changes owner. Nothing is lost and nothing is
-                republished - the new owner finds all of it in their own lists. This is almost always what you
-                want when somebody leaves.
+                Every course, profile and tag changes owner, and the new owner finds all of it in their own
+                lists. Nothing is lost and nothing is republished. Connections are not handed on: a token is
+                this account's key, and it stops working. This is almost always what you want when somebody
+                leaves.
               </span>
             </span>
           </label>

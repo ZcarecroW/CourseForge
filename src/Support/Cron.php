@@ -125,7 +125,7 @@ final class Cron
         //    set: from a shell with no address to ask, the last verdict stands.
         try {
             if (Hardening::due() && (isset($_SERVER['HTTP_HOST']) || trim(Config::str('app.public_url', '')) !== '')) {
-                $report['security'] = (string)Hardening::check()['verdict'];
+                $report['security'] = (string)Hardening::check(unattended: true)['verdict'];
             }
         } catch (Throwable $e) {
             $report['errors'][] = 'security: ' . $e->getMessage();

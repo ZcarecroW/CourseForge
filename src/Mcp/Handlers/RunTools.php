@@ -649,7 +649,7 @@ final class RunTools
             'healthy' => $cron['healthy'],
             'last_run_at' => self::when($cron['last_at']),
             'seconds_since_last_run' => $cron['last_at'] > 0 ? $cron['seconds_ago'] : null,
-            'workers' => max(1, min(8, Config::int('app.cron_workers', 2))),
+            'workers' => max(1, min(LiveDriver::MAX_WORKERS, Config::int('app.cron_workers', 2))),
             'seconds_per_tick' => max(5, Config::int('app.cron_seconds', 50)),
             'open_runs' => ['live' => $live, 'batch' => $batch, 'total' => $live + $batch],
             'pages_outstanding' => $outstanding,

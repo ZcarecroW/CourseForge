@@ -241,16 +241,21 @@ final class Config
      * cannot interleave their read and write; and two saves of the SAME key
      * resolve to the later one, which is what last-write-wins should mean.
      *
-     * A lock that cannot be taken is not a reason to lose a write, so the write
-     * still happens - a re-read without exclusion is worth far more than the
-     * request-long stale copy it replaces.
+     * The lock is waited for: a save takes a few milliseconds, and asking once
+     * and then writing anyway lost one of two saves made within ten of them.
+     * One that cannot be had in five seconds is not a reason to lose a write,
+     * so the write still happens - a re-read without exclusion is worth far
+     * more than the request-long stale copy it replaces.
      *
      * @param callable(array<string,mixed>):array<string,mixed> $change
      */
     private static function rewrite(callable $change): void
     {
         $owner = bin2hex(random_bytes(8));
-        $held = Lock::acquire('config-write', 10, $owner) !== false;
+        $until = microtime(true) + 5;
+        while (!($held = Lock::acquire('config-write', 10, $owner) !== false) && microtime(true) < $until) {
+            usleep(25000);
+        }
 
         try {
             self::flush();

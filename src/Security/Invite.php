@@ -331,6 +331,24 @@ final class Invite
         return $closed ? $invite : null;
     }
 
+    /**
+     * Takes back every open invite one account has issued.
+     *
+     * For an administrator who is being removed, switched off or made an
+     * ordinary user: what they may no longer do themselves must not be waiting
+     * in a code they sent themselves beforehand. Safe inside a transaction -
+     * such an invite was never written to a file.
+     *
+     * @return int how many were closed
+     */
+    public static function revokeIssuedBy(string $username): int
+    {
+        return Db::run(
+            "UPDATE invites SET used_at = ?, used_by = 'revoked' WHERE issued_by = ? COLLATE NOCASE AND used_at = 0",
+            [time(), $username]
+        )->rowCount();
+    }
+
     /** Takes every open invite back. @return int how many were closed */
     public static function revokeAll(): int
     {

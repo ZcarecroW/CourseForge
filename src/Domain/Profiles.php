@@ -12,6 +12,7 @@ use CourseForge\Support\SafeUrl;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Runtime;
+use CourseForge\Support\Text;
 use Throwable;
 
 /**
@@ -33,6 +34,9 @@ final class Profiles
     private const SECRETS = ['ai' => 'api_key', 'bookstack' => 'token_secret'];
 
     private const MODEL_SLOTS = ['overview', 'page'];
+
+    /** How many pages a browser tab may write at once. */
+    public const MAX_CONCURRENCY = 12;
 
     /** @return array<string,mixed> */
     public static function defaults(): array
@@ -199,6 +203,7 @@ final class Profiles
     /** @param array<string,mixed> $data @return array<string,mixed> */
     public static function create(string $username, string $name, array $data): array
     {
+        self::assertShape($data);
         // A key or a token is about to be written into the database, which
         // is only safe on a server that keeps the database private.
         if (self::carriesSecret($data)) {
@@ -215,6 +220,7 @@ final class Profiles
     /** @param array<string,mixed> $data @return array<string,mixed> */
     public static function update(string $username, int $id, string $name, array $data): array
     {
+        self::assertShape($data);
         if (self::carriesSecret(self::withoutStored(self::require($username, $id)['data'], $data))) {
             Hardening::assertSecretsWritable();
         }
@@ -442,6 +448,34 @@ final class Profiles
     }
 
     /**
+     * Refuses a list where a word belongs, before anything reads it as one.
+     *
+     * normalise() gives every known key its type by casting, and casting a list
+     * to text is a warning rather than a value - so a request that had one
+     * field wrong was answered with "unexpected server error".
+     *
+     * @param array<string,mixed> $data
+     */
+    private static function assertShape(array $data): void
+    {
+        $entries = [];
+        foreach (['bookstack', 'ai', 'models'] as $group) {
+            foreach ((array)($data[$group] ?? []) as $entry) {
+                $entries[] = is_array($entry) ? $entry : [];
+            }
+        }
+        $entries[] = array_intersect_key($data, ['language' => 1, 'concurrency' => 1, 'typography' => 1]);
+
+        foreach ($entries as $entry) {
+            foreach ($entry as $field => $value) {
+                if (is_array($value) && !in_array($field, ['preset', 'batch_probe'], true)) {
+                    throw HttpException::unprocessable('"' . $field . '" in a profile holds a list where one value belongs. Nothing was saved.');
+                }
+            }
+        }
+    }
+
+    /**
      * Explicit shaping instead of a recursive merge: unknown keys are dropped,
      * every known key gets the right type, and a removed account really is gone.
      *
@@ -466,8 +500,7 @@ final class Profiles
                 // The BookStackDev look this instance wears, by id, or null for
                 // plain BookStack. Whether the row still exists is the look's
                 // business - a deleted one clears itself off every instance.
-                'bookstackdev_id' => is_numeric($entry['bookstackdev_id'] ?? null) && (int)$entry['bookstackdev_id'] > 0
-                    ? (int)$entry['bookstackdev_id'] : null,
+                'bookstackdev_id' => Text::id($entry['bookstackdev_id'] ?? null),
             ];
         }
 
@@ -520,7 +553,7 @@ final class Profiles
                 'ai_id' => (string)($incoming['ai_id'] ?? ''),
                 'model' => trim((string)($incoming['model'] ?? '')),
                 'temperature' => max(0.0, min(2.0, (float)($incoming['temperature'] ?? 0.7))),
-                'max_tokens' => max(0, (int)($incoming['max_tokens'] ?? 0)),
+                'max_tokens' => Text::whole($incoming['max_tokens'] ?? 0, 0, 10_000_000, 0),
             ];
         }
 
@@ -538,7 +571,7 @@ final class Profiles
             'bookstack' => $bookstack,
             'ai' => $ai,
             'models' => $models,
-            'concurrency' => max(1, min(12, (int)($data['concurrency'] ?? $defaults['concurrency']))),
+            'concurrency' => Text::whole($data['concurrency'] ?? $defaults['concurrency'], 1, self::MAX_CONCURRENCY, 2),
             'language' => trim((string)($data['language'] ?? $defaults['language'])) ?: (string)$defaults['language'],
             // Absent means "whatever the installation says", which is what lets
             // an administrator change the answer for every profile that has

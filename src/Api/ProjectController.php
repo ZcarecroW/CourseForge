@@ -172,8 +172,8 @@ final class ProjectController
         $id = $request->id('id');
         $owner = (string)Access::project($me, $id)['username'];
 
-        Projects::delete($owner, $id);
-        return ['projects' => Projects::all(Access::listingOwner($me, $request->query('owner')))];
+        $notes = Projects::delete($owner, $id);
+        return ['projects' => Projects::all(Access::listingOwner($me, $request->query('owner'))), 'notes' => $notes];
     }
 
     /* ------------------------------------------------------------- transfer */
