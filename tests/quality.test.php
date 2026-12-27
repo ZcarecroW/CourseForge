@@ -778,11 +778,9 @@ test('a page whose check was cut off is not written again', static function (): 
 test('the worker is told between the requests of a page', static function (): void {
     ['project' => $project, 'profile' => $profile, 'pages' => $pages] = qCourse('q-alive', 'thorough');
     $beats = 0;
-    Runtime::whileWorking(static function () use (&$beats): void {
+    Runtime::keepAlive(static function () use (&$beats): void {
         $beats++;
-    });
-    PageGenerator::run($profile, $project, (int)$pages[0]['id']);
-    Runtime::whileWorking(null);
+    }, static fn(): array => PageGenerator::run($profile, $project, (int)$pages[0]['id']));
     ok($beats >= 2, 'after the plan and after the page');
 });
 

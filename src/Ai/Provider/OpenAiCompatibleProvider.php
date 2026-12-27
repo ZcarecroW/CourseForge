@@ -509,6 +509,7 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
             throw HttpException::badRequest($this->label() . ': ' . $refusal);
         }
 
+        Http::pulseWhileWaiting($ch);
         curl_exec($ch);
         $blocked = $refused || SafeUrl::refusedAfter($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);

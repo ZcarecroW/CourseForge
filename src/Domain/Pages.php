@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace CourseForge\Domain;
 
 use CourseForge\Publish\Targets;
-use CourseForge\Support\Config;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Text;
@@ -146,10 +145,21 @@ final class Pages
         }
     }
 
-    /** A page that has been "being written" since before this has nobody writing it any more. */
+    /** Whoever is writing a page says so every few seconds. See Runtime::keepAlive(). */
+    public static function stillWriting(int $id): void
+    {
+        Db::run("UPDATE pages SET updated_at = ? WHERE id = ? AND status = 'generating'", [time(), $id]);
+    }
+
+    /**
+     * A page of which nothing has been heard since before this has nobody
+     * writing it any more: the host ended the request, or the machine was
+     * restarted. Not longer than somebody is willing to wait before they press
+     * the button again.
+     */
     private static function lostSince(): int
     {
-        return time() - max(3600, Config::int('app.ai_timeout_seconds', 1800) * 2);
+        return time() - 180;
     }
 
     /**

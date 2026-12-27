@@ -88,6 +88,7 @@ final class Http
             return new HttpResult(0, '', null, $refusal, CURLE_COULDNT_CONNECT, sent: false);
         }
 
+        self::pulseWhileWaiting($ch);
         $response = curl_exec($ch);
         $error = curl_error($ch);
         $errno = curl_errno($ch);
@@ -116,6 +117,22 @@ final class Http
             $responseHeaders,
             $sent,
         );
+    }
+
+    /**
+     * Lets whoever holds a lease, or an answer somebody waits for, say so while
+     * this transfer runs: cURL calls this about once a second even when nothing
+     * is coming in, which is most of the time a model is thinking.
+     */
+    public static function pulseWhileWaiting(\CurlHandle $ch): void
+    {
+        curl_setopt($ch, CURLOPT_NOPROGRESS, false);
+        // The current option has a constant from PHP 8.2 on.
+        curl_setopt($ch, defined('CURLOPT_XFERINFOFUNCTION') ? CURLOPT_XFERINFOFUNCTION : CURLOPT_PROGRESSFUNCTION,
+            static function (): int {
+                Runtime::pulse();
+                return 0;
+            });
     }
 
     /**

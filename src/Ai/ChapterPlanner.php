@@ -28,6 +28,9 @@ use CourseForge\Support\Runtime;
  */
 final class ChapterPlanner
 {
+    /** How long a chapter being planned is held between two renewals; see Runtime::keepAlive(). */
+    private const LEASE_SECONDS = 180;
+
     /**
      * The prompt for one chapter plan, without sending anything.
      *
@@ -164,17 +167,20 @@ final class ChapterPlanner
         $name = 'plan:' . $chapterId;
         $patience = max(60, Config::int('app.ai_timeout_seconds', 1800));
         $until = time() + $patience;
-        while (($owner = Lock::acquire($name, $patience + 60)) === false) {
+        while (($owner = Lock::acquire($name, self::LEASE_SECONDS)) === false) {
             if (time() >= $until) {
                 throw new HttpException('Another request has been planning this chapter for a long time. Try again shortly.', 409);
             }
             sleep(2);
-            Runtime::stillWorking();
+            Runtime::pulse();
         }
 
         try {
             if (!ChapterPlans::has(Chapters::require($projectId, $chapterId))) {
-                self::run($profile, $project, $chapterId);
+                Runtime::keepAlive(
+                    static fn(): bool => Lock::renew($name, self::LEASE_SECONDS, $owner),
+                    static fn(): array => self::run($profile, $project, $chapterId),
+                );
             }
         } catch (HttpException $e) {
             // Said as what it is, and marked: no other page of the chapter can

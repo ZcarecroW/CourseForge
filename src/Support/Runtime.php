@@ -26,6 +26,7 @@ final class Runtime
         }
         self::$long = true;
 
+        LateAnswer::open();
         Session::release();
         @set_time_limit(0);
         @ini_set('max_execution_time', '0');
@@ -33,26 +34,62 @@ final class Runtime
         ignore_user_abort(true);
     }
 
-    /** @var (\Closure():void)|null what a worker does to say it is still there */
-    private static ?\Closure $alive = null;
+    /** How often those who hold something say so while they wait for somebody else. */
+    private const PULSE_SECONDS = 10;
+
+    /** @var array<int,callable():mixed> what is done to say "still here", the outermost first */
+    private static array $holders = [];
+    private static int $pulsed = 0;
 
     /**
-     * Has something done after every request to a provider, until called with
-     * null. A page can take many of them - a search that is resumed, an answer
-     * fetched in parts, the plan before it and the check after it - and a
-     * worker that says nothing in between is taken for dead.
+     * Runs something that can take long, and has $say called every few seconds
+     * in the meantime.
      *
-     * @param (\Closure():void)|null $alive
+     * A worker's slot, the page it has in hand and the chapter it is planning
+     * are held by leases, because a process can vanish without a word. A lease
+     * that has to outlast the longest answer a provider may take holds
+     * everybody up for just as long when its process is gone. One that is
+     * renewed while the answer is waited for can be short.
+     *
+     * @template T
+     * @param callable():mixed $say
+     * @param callable():T $body
+     * @return T
      */
-    public static function whileWorking(?\Closure $alive): void
+    public static function keepAlive(callable $say, callable $body): mixed
     {
-        self::$alive = $alive;
+        self::$holders[] = $say;
+        try {
+            return $body();
+        } finally {
+            array_pop(self::$holders);
+        }
     }
 
-    public static function stillWorking(): void
+    /** The same until the request ends. @param callable():mixed $say */
+    public static function whileWaiting(callable $say): void
     {
-        if (self::$alive !== null) {
-            (self::$alive)();
+        array_unshift(self::$holders, $say);
+    }
+
+    /**
+     * Called wherever something is waited for, as often as that likes: once a
+     * second out of a running request - see Http - and in every waiting loop.
+     *
+     * @param bool $now without looking when it was last done, between two steps
+     */
+    public static function pulse(bool $now = false): void
+    {
+        if (self::$holders === [] || (!$now && time() - self::$pulsed < self::PULSE_SECONDS)) {
+            return;
+        }
+        self::$pulsed = time();
+        foreach (self::$holders as $say) {
+            try {
+                $say();
+            } catch (\Throwable $e) {
+                self::log('pulse', $e); // a lease that could not be renewed ends by itself
+            }
         }
     }
 

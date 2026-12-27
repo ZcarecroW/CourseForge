@@ -50,8 +50,16 @@ final class LiveDriver
     /** How many ticks may write side by side, whatever the setting says. */
     public const MAX_WORKERS = 8;
 
-    /** Renews the slot this worker holds, while it is inside work(). */
-    private static ?\Closure $keepSlot = null;
+    /**
+     * How long a worker slot is held for between two renewals.
+     *
+     * It is renewed every few seconds, also while a provider is thinking (see
+     * Runtime::keepAlive()), so this is how long an installation goes without
+     * the slot of a worker that was killed - which hosts do. It used to outlast
+     * the longest request instead, and two killed workers stopped all writing
+     * for half an hour.
+     */
+    private const SLOT_SECONDS = 180;
 
     /**
      * Works the queue until the deadline, or until there is nothing left.
@@ -65,7 +73,6 @@ final class LiveDriver
         $claimed = 0;
 
         $slots = max(1, min(self::MAX_WORKERS, Config::int('app.cron_workers', 2)));
-        $lease = self::slotLease();
 
         // Take the first free slot. All busy means another tick is already doing
         // this work, and the right thing is to leave immediately rather than
@@ -74,7 +81,7 @@ final class LiveDriver
         $owner = false;
         for ($i = 1; $i <= $slots; $i++) {
             $name = 'cron.worker.' . $i;
-            $owner = Lock::acquire($name, $lease);
+            $owner = Lock::acquire($name, self::SLOT_SECONDS);
             if ($owner !== false) {
                 $slot = $name;
                 break;
@@ -84,13 +91,13 @@ final class LiveDriver
             return ['claimed' => 0, 'written' => 0, 'failed' => 0, 'slot' => ''];
         }
 
-        self::$keepSlot = static fn(): bool => Lock::renew($slot, $lease, $owner);
+        $keepSlot = static fn(): bool => Lock::renew($slot, self::SLOT_SECONDS, $owner);
         try {
             while (microtime(true) < $deadline) {
                 // Batches waiting for chapter plans first: each step is short,
                 // and until the last one is done nothing of the batch runs.
-                if (BatchDriver::prepareNext()) {
-                    if (!Lock::renew($slot, $lease, $owner)) {
+                if (Runtime::keepAlive($keepSlot, BatchDriver::prepareNext(...))) {
+                    if (!$keepSlot()) {
                         break;
                     }
                     continue;
@@ -102,12 +109,12 @@ final class LiveDriver
                 }
                 $claimed++;
 
-                Runtime::whileWorking(self::heartbeat($item));
-                try {
-                    $outcome = self::writeOne($item);
-                } finally {
-                    Runtime::whileWorking(null);
-                }
+                // The page stays this worker's while it is at it, and so does the slot.
+                $keepPage = static function () use ($item, $keepSlot): void {
+                    Runs::touchItem((int)$item['job_id'], (string)$item['custom_id'], (string)($item['owner'] ?? ''));
+                    $keepSlot();
+                };
+                $outcome = Runtime::keepAlive($keepPage, static fn(): ?bool => self::writeOne($item));
                 if ($outcome === true) {
                     $written++;
                 } elseif ($outcome === false) {
@@ -115,40 +122,15 @@ final class LiveDriver
                 }
 
                 // Hold the slot for as long as we are actually using it.
-                if (!Lock::renew($slot, $lease, $owner)) {
+                if (!$keepSlot()) {
                     break; // somebody decided we were dead; do not fight over it
                 }
             }
         } finally {
-            self::$keepSlot = null;
             Lock::release($slot, $owner);
         }
 
         return ['claimed' => $claimed, 'written' => $written, 'failed' => $failed, 'slot' => $slot];
-    }
-
-    /**
-     * How long a worker slot is held for between two renewals.
-     *
-     * The slot is renewed between the requests of a page and after it, never
-     * during one, so the lease has to outlast the longest request rather than
-     * the tick. It used to be the tick
-     * plus a minute - under two minutes - while a page is allowed as long as
-     * `app.ai_timeout_seconds`, half an hour by default. A page that took longer
-     * than two minutes let its slot lapse while the worker was still inside the
-     * provider call, the next tick took the slot, and the installation ran more
-     * workers at once than `app.cron_workers` says it may - which is the one
-     * number a host with a rate limit or a small CPU allowance sets on purpose.
-     * A worker that dies still lets go: release() runs in a finally, and a
-     * process killed outright leaves a lease that expires on its own.
-     */
-    private static function slotLease(): int
-    {
-        return max(
-            Config::int('app.cron_seconds', 50),
-            Config::int('app.ai_timeout_seconds', 1800),
-            60,
-        ) + 60;
     }
 
     /**
@@ -229,22 +211,6 @@ final class LiveDriver
         Runs::closeIfDone($runId);
 
         return true;
-    }
-
-    /**
-     * Says between the requests of one page that somebody is still at it: the
-     * page stays this worker's, and so does its slot.
-     *
-     * @param array<string,mixed> $item
-     */
-    private static function heartbeat(array $item): \Closure
-    {
-        return static function () use ($item): void {
-            Runs::touchItem((int)$item['job_id'], (string)$item['custom_id'], (string)($item['owner'] ?? ''));
-            if (self::$keepSlot !== null) {
-                (self::$keepSlot)();
-            }
-        };
     }
 
     /**
@@ -474,11 +440,7 @@ final class LiveDriver
         $maxAttempts = max(1, Config::int('app.cron_max_attempts', 3));
         $released = 0;
 
-        // Never less than one request may take: the worker says it is there
-        // after each of them and cannot during one, and a page handed on
-        // while it is being written is paid for twice.
-        $stale = max(120, Config::int('app.cron_item_timeout_seconds', 1800), Config::int('app.ai_timeout_seconds', 1800) + 60);
-        foreach (Runs::staleItems($stale) as $item) {
+        foreach (Runs::staleItems(max(120, Config::int('app.cron_item_timeout_seconds', 300))) as $item) {
             $runId = (int)$item['job_id'];
             $pageId = (int)$item['page_id'];
             $customId = (string)$item['custom_id'];

@@ -48,7 +48,7 @@ use CourseForge\Support\SafeUrl;
 require_once __DIR__ . '/support/fake-wire.php';
 
 /** A gateway whose answers, and whose batch, a test decides. */
-final class PaModel extends OpenAiCompatibleProvider
+final class PvModel extends OpenAiCompatibleProvider
 {
     public int $asked = 0;
 
@@ -101,8 +101,8 @@ final class PaModel extends OpenAiCompatibleProvider
     }
 }
 
-/** @return array{project:array<string,mixed>,profile:array<string,mixed>,model:PaModel,ids:int[]} */
-function paCourse(string $owner, int $pages = 2): array
+/** @return array{project:array<string,mixed>,profile:array<string,mixed>,model:PvModel,ids:int[]} */
+function pvCourse(string $owner, int $pages = 2): array
 {
     $profile = Profiles::create($owner, 'p', array_replace(Profiles::defaults(), [
         'ai' => [['id' => 'a', 'name' => 'First account', 'kind' => 'oai-compat', 'base_url' => 'https://model.test/v1', 'api_key' => 'k']],
@@ -115,8 +115,8 @@ function paCourse(string $owner, int $pages = 2): array
     $project = Projects::create($owner, 'T', 'Topic', (int)$profile['id']);
     Projects::applyStructure($project, $outline);
     Projects::patchDetails($owner, (int)$project['id'], [], ['quality_level' => 'classic']);
-    $model = new PaModel();
-    Providers::$factory = static fn(array $account): ?PaModel => ($account['id'] ?? '') === 'a' ? $model : null;
+    $model = new PvModel();
+    Providers::$factory = static fn(array $account): ?PvModel => ($account['id'] ?? '') === 'a' ? $model : null;
 
     return [
         'project' => Projects::require($owner, (int)$project['id']),
@@ -127,7 +127,7 @@ function paCourse(string $owner, int $pages = 2): array
 }
 
 /** @param int[] $ids */
-function paRun(string $owner, array $project, array $ids, string $mode): int
+function pvRun(string $owner, array $project, array $ids, string $mode): int
 {
     Config::set('app.cron_token', 'pa-token');
     try {
@@ -138,7 +138,7 @@ function paRun(string $owner, array $project, array $ids, string $mode): int
 }
 
 /** Lets the worker take the pages that wait, as if every wait were over. */
-function paWork(int $times = 1): void
+function pvWork(int $times = 1): void
 {
     for ($i = 0; $i < $times; $i++) {
         Db::run('UPDATE batch_items SET retry_at = 0');
@@ -150,7 +150,7 @@ function paWork(int $times = 1): void
     }
 }
 
-function paAnswer(mixed $message, mixed $finish = 'stop'): array
+function pvAnswer(mixed $message, mixed $finish = 'stop'): array
 {
     return ['choices' => [['message' => ['role' => 'assistant', 'content' => $message], 'finish_reason' => $finish]]];
 }
@@ -158,23 +158,23 @@ function paAnswer(mixed $message, mixed $finish = 'stop'): array
 /* ------------------------------------------------------- what is an answer */
 
 test('an answer that was interrupted is no page, in whatever word the gateway says so', static function (): void {
-    $gateway = new PaModel();
+    $gateway = new PvModel();
     foreach (['abort', 'aborted', 'insufficient_system_resource', 'time_limit', 'cancelled', 'error'] as $word) {
-        $failure = $gateway->batchFailure(paAnswer('Half a page', $word));
+        $failure = $gateway->batchFailure(pvAnswer('Half a page', $word));
         ok($failure !== null, $word . ' is a failure');
         ok(($failure['final'] ?? false) !== true, $word . ' is worth asking again');
     }
     foreach (['length', 'max_tokens', 'model_length', 'content_filter', 'sensitive'] as $word) {
-        same(true, $gateway->batchFailure(paAnswer('Half a page', $word))['final'] ?? null, $word . ' would only be bought twice');
+        same(true, $gateway->batchFailure(pvAnswer('Half a page', $word))['final'] ?? null, $word . ' would only be bought twice');
     }
     foreach (['stop', 'eos', 'end_turn', 'STOP', '', null, ['odd' => true]] as $word) {
-        same(null, $gateway->batchFailure(paAnswer('A page', $word)), json_encode($word) . ' is a finished answer');
+        same(null, $gateway->batchFailure(pvAnswer('A page', $word)), json_encode($word) . ' is a finished answer');
     }
 });
 
 test('the thinking an open model leaves in front of its answer does not become part of the page', static function (): void {
-    $gateway = new PaModel();
-    $read = static fn(string $text): string => $gateway->batchText(paAnswer($text));
+    $gateway = new PvModel();
+    $read = static fn(string $text): string => $gateway->batchText(pvAnswer($text));
     same("## A\n\nText.", $read("<think>\nFirst I plan.\n</think>\n\n## A\n\nText."), 'between its tags');
     same('## A', $read("First I plan.\n</think>\n\n## A"), 'or with the opening tag left in the prompt');
     same('', $read("<think>\nI never got any further"), 'and thinking alone is no page');
@@ -231,7 +231,7 @@ test('a stranger\'s answer is described, never quoted', static function (): void
 /* -------------------------------------------------------------- searching */
 
 test('a page is told to look things up only where its model can', static function (): void {
-    ['project' => $project, 'profile' => $profile, 'ids' => $ids] = paCourse('pa-search');
+    ['project' => $project, 'profile' => $profile, 'ids' => $ids] = pvCourse('pa-search');
     Projects::patchDetails('pa-search', (int)$project['id'], ['web_research' => Details::ON], []);
     $project = Projects::require('pa-search', (int)$project['id']);
     $sources = static fn(array $plan): bool => str_contains($plan['system'], '## Sources');
@@ -257,7 +257,7 @@ test('a page is told to look things up only where its model can', static functio
 /* ------------------------------------------------------------- one writer */
 
 test('a page is written by one at a time', static function (): void {
-    ['project' => $project, 'profile' => $profile, 'model' => $model, 'ids' => $ids] = paCourse('pa-one');
+    ['project' => $project, 'profile' => $profile, 'model' => $model, 'ids' => $ids] = pvCourse('pa-one');
     $second = null;
     $model->answer = static function () use (&$second, $profile, $project, $ids): string {
         $second ??= raises(static fn() => PageGenerator::run($profile, $project, $ids[0]), 'the second request for the page');
@@ -270,7 +270,7 @@ test('a page is written by one at a time', static function (): void {
 });
 
 test('text a person writes while the model is at it is the newer text', static function (): void {
-    ['project' => $project, 'profile' => $profile, 'model' => $model, 'ids' => $ids] = paCourse('pa-mine');
+    ['project' => $project, 'profile' => $profile, 'model' => $model, 'ids' => $ids] = pvCourse('pa-mine');
     $model->answer = static function () use ($ids): string {
         Pages::update($ids[0], ['content' => 'WRITTEN BY HAND', 'status' => 'generated']);
         return '## From the model';
@@ -282,10 +282,10 @@ test('text a person writes while the model is at it is the newer text', static f
 });
 
 test('a page that is being written is left out of a run, and not taken into one by name', static function (): void {
-    ['project' => $project, 'ids' => $ids] = paCourse('pa-busy', 3);
+    ['project' => $project, 'ids' => $ids] = pvCourse('pa-busy', 3);
     $id = (int)$project['id'];
     Pages::update($ids[0], ['status' => 'generating']);
-    raises(static fn() => paRun('pa-busy', $project, [$ids[0]], Runs::MODE_LIVE), 'the page by name');
+    raises(static fn() => pvRun('pa-busy', $project, [$ids[0]], Runs::MODE_LIVE), 'the page by name');
 
     $brief = Tools::call(Actor::make('pa-busy', 'pa-busy', Actor::ROLE_USER), 'get_page_brief', ['course_id' => $id])['data'];
     same($ids[1], $brief['page_id'], 'the next one to write is the one after it');
@@ -299,31 +299,31 @@ test('a page that is being written is left out of a run, and not taken into one 
 /* --------------------------------------------------------- the live worker */
 
 test('an answer that would only be bought again is not asked for again', static function (): void {
-    ['project' => $project, 'model' => $model, 'ids' => $ids] = paCourse('pa-final', 1);
+    ['project' => $project, 'model' => $model, 'ids' => $ids] = pvCourse('pa-final', 1);
     $model->answer = static function (): never {
         throw HttpException::badRequest('cut off', ['final' => true]);
     };
-    $run = paRun('pa-final', $project, $ids, Runs::MODE_LIVE);
-    paWork(5);
+    $run = pvRun('pa-final', $project, $ids, Runs::MODE_LIVE);
+    pvWork(5);
     same(1, $model->asked, 'one request');
     same('error', Pages::require((int)$project['id'], $ids[0])['status'], 'and the page says so');
     same(Runs::COMPLETED, Runs::require('pa-final', $run)['status'], 'the run is over');
 });
 
 test('waiting for a busy provider costs a page none of its attempts, a lost answer does', static function (): void {
-    ['project' => $project, 'model' => $model, 'ids' => $ids] = paCourse('pa-wait', 1);
+    ['project' => $project, 'model' => $model, 'ids' => $ids] = pvCourse('pa-wait', 1);
     $model->answer = static function (): never {
         throw HttpException::badRequest('rate limited', ['retry_after' => 0]);
     };
-    paRun('pa-wait', $project, $ids, Runs::MODE_LIVE);
-    paWork(6);
+    pvRun('pa-wait', $project, $ids, Runs::MODE_LIVE);
+    pvWork(6);
     same(6, $model->asked, 'asked again and again');
     same('queued', Pages::require((int)$project['id'], $ids[0])['status'], 'and still waiting');
 
     $model->answer = static function (): never {
         throw HttpException::badRequest('timed out', ['retry_after' => 0, 'uncertain' => true]);
     };
-    paWork(20);
+    pvWork(20);
     same(9, $model->asked, 'three more, which is what a page gets');
     same('error', Pages::require((int)$project['id'], $ids[0])['status'], 'then it is given up');
 });
@@ -343,8 +343,8 @@ test('what cannot be read as results is not read as "no answer"', static functio
 });
 
 test('a batch that is done without a single answer is asked again, not written off', static function (): void {
-    ['project' => $project, 'model' => $model, 'ids' => $ids] = paCourse('pa-empty');
-    $run = paRun('pa-empty', $project, $ids, Runs::MODE_BATCH);
+    ['project' => $project, 'model' => $model, 'ids' => $ids] = pvCourse('pa-empty');
+    $run = pvRun('pa-empty', $project, $ids, Runs::MODE_BATCH);
     same(count($ids), count($model->sent), 'the batch is on its way');
 
     $model->status = BatchStatus::fromCounts(BatchStatus::DONE, 'completed', [], []);
@@ -363,8 +363,8 @@ test('a batch that is done without a single answer is asked again, not written o
 });
 
 test('the account a batch was sent with stays until its answers are home', static function (): void {
-    ['project' => $project, 'ids' => $ids] = paCourse('pa-account');
-    $run = paRun('pa-account', $project, $ids, Runs::MODE_BATCH);
+    ['project' => $project, 'ids' => $ids] = pvCourse('pa-account');
+    $run = pvRun('pa-account', $project, $ids, Runs::MODE_BATCH);
     $profileId = (int)$project['profile_id'];
     $data = Profiles::data('pa-account', $profileId);
 
@@ -389,7 +389,7 @@ test('an account of a kind this release does not know hides no profile', static 
 });
 
 test('a batch whose sender died gives its pages back', static function (): void {
-    ['project' => $project, 'ids' => $ids] = paCourse('pa-died');
+    ['project' => $project, 'ids' => $ids] = pvCourse('pa-died');
     $rows = array_map(static fn(int $id): array => ['page_id' => $id, 'custom_id' => 'cf-page-' . $id, 'title' => 'P'], $ids);
     $run = Runs::reserve('pa-died', (int)$project['id'], (int)$project['profile_id'], 'page',
         ['mode' => Runs::MODE_BATCH, 'provider' => 'oai-compat', 'ai_id' => 'a', 'model' => 'm'], $rows);

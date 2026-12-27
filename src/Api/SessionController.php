@@ -12,12 +12,25 @@ use CourseForge\Support\Audit;
 use CourseForge\Support\Config;
 use CourseForge\Support\Php;
 use CourseForge\Support\HttpException;
+use CourseForge\Support\LateAnswer;
 use CourseForge\Support\Request;
 use CourseForge\Support\Response;
 
 /** Sign in, sign out, who am I, change my own password. */
 final class SessionController
 {
+    /**
+     * The answer to a request whose connection was cut before it arrived. See LateAnswer.
+     *
+     * @return array<string,mixed>
+     */
+    public static function answer(Request $request, ?Actor $actor): array
+    {
+        $me = $actor ?? throw HttpException::unauthorized();
+        return LateAnswer::find($me->username, $request->param('id'))
+            ?? throw HttpException::notFound('No request of yours goes by this name.');
+    }
+
     /** @return array<string,mixed> */
     public static function show(Request $request, ?Actor $actor): array
     {

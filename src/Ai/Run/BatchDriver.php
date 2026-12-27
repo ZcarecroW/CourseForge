@@ -62,6 +62,9 @@ final class BatchDriver
      */
     private const EXPIRY_GRACE_SECONDS = 900;
 
+    /** How long a batch being prepared is held between two renewals; see Runtime::keepAlive(). */
+    private const PREPARE_SECONDS = 180;
+
     /**
      * How long past its deadline a batch with no known download deadline is
      * waited for before it is written off.
@@ -706,12 +709,15 @@ final class BatchDriver
             }
             $runId = (int)$run['id'];
             $lock = 'prepare:' . $runId;
-            $owner = Lock::acquire($lock, max(60, Config::int('app.ai_timeout_seconds', 1800)) + 60);
+            $owner = Lock::acquire($lock, self::PREPARE_SECONDS);
             if ($owner === false) {
                 continue; // another worker is at it
             }
             try {
-                self::prepare($run);
+                Runtime::keepAlive(
+                    static fn(): bool => Lock::renew($lock, self::PREPARE_SECONDS, $owner),
+                    static fn() => self::prepare($run),
+                );
                 return true;
             } catch (Throwable $e) {
                 Runtime::log('batch.prepare', $e);

@@ -159,7 +159,7 @@ final class Settings
                 'key' => 'app.cron_item_timeout_seconds', 'group' => 'scheduler', 'type' => 'int',
                 'label' => 'Worker lease', 'unit' => 'seconds',
                 'description' => 'How long a page stays claimed by a worker that has stopped answering, before another one may take it.',
-                'default' => 1800, 'min' => 60, 'max' => 7200, 'advanced' => true,
+                'default' => 300, 'min' => 120, 'max' => 7200, 'advanced' => true,
             ],
             [
                 'key' => 'app.task_max_attempts', 'group' => 'scheduler', 'type' => 'int',

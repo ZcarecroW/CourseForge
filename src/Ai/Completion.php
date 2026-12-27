@@ -54,7 +54,7 @@ final class Completion
             return $provider->chat($request);
         } finally {
             UsageLog::record($for, $request->model, Usage::end());
-            Runtime::stillWorking();
+            Runtime::pulse(true);
         }
     }
 

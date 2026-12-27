@@ -29,10 +29,12 @@ final class Response
                 header($name . ': ' . $value);
             }
         }
-        echo json_encode(
+        $body = (string)json_encode(
             $payload,
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
         );
+        LateAnswer::store($status, $body);
+        echo $body;
         exit;
     }
 

@@ -14,6 +14,7 @@ use CourseForge\Domain\Tags;
 use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Markdown;
+use CourseForge\Support\Runtime;
 use CourseForge\Support\Typography;
 use Throwable;
 
@@ -90,6 +91,22 @@ final class PageGenerator
                 ? 'This page is waiting in a run, which will write it. Stop the run first if you want it written now.'
                 : 'This page is being written at this moment. Wait for it, and then rewrite it if you still want to.', 409);
         }
+        return Runtime::keepAlive(
+            static fn() => Pages::stillWriting($pageId),
+            static fn(): array => self::write($profile, $project, $page, $feedback),
+        );
+    }
+
+    /**
+     * @param array<string,mixed> $profile
+     * @param array<string,mixed> $project
+     * @param array<string,mixed> $page as it was when it was taken
+     * @return array<string,mixed>
+     */
+    private static function write(array $profile, array $project, array $page, string $feedback): array
+    {
+        $projectId = (int)$project['id'];
+        $pageId = (int)$page['id'];
         $before = (string)$page['content'];
 
         try {

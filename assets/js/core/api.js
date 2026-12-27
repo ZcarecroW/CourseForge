@@ -8,6 +8,7 @@
  *   - turns any non-ok envelope into a real Error with the server's message
  *   - marks a failure the application has already explained in plain words, so
  *     that one event never produces two messages saying the same thing
+ *   - comes back for an answer when the web server hung up before it was ready
  */
 
 const ENDPOINT = 'api/index.php';
@@ -64,6 +65,54 @@ export class ApiError extends Error {
   }
 }
 
+/** Works on plain http too, where crypto.randomUUID() does not. */
+const newName = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+/** One exchange with the server. A payload of null is an answer that was no JSON, or none at all (status 0). */
+async function exchange(path, method = 'GET', headers = { Accept: 'application/json' }, body = null) {
+  let response;
+  try {
+    response = await fetch(`${ENDPOINT}?r=${encodeURI(path)}`, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: body === null ? null : JSON.stringify(body),
+    });
+  } catch {
+    return { status: 0, payload: null };
+  }
+  try {
+    return { status: response.status, payload: await response.json() };
+  } catch {
+    return { status: response.status, payload: null };
+  }
+}
+
+/** What stands in front of PHP answers with one of these when it will not wait any longer. */
+const HUNG_UP = new Set([0, 200, 408, 499, 502, 503, 504, 520, 522, 523, 524, 527]);
+
+/** Nothing hangs up sooner than this. A request that failed faster was refused, or never arrived. */
+const SHORTEST_WAIT = 10_000;
+
+/**
+ * Comes back for the answer to a request whose connection was cut.
+ *
+ * Writing a page takes minutes, and the web server or a proxy in front of it
+ * often hangs up after one. The server carries on and keeps the answer (see
+ * LateAnswer in src/Support), so it is asked for until it is there. Null when
+ * the server knows of no such request, or has been silent for half a minute.
+ */
+async function lateAnswer(name) {
+  for (let silent = 0; silent < 10; silent += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, 3000); });
+    const { payload } = await exchange(`answers/${name}`);
+    if (payload?.answer) return { status: payload.answer.status, payload: payload.answer.body };
+    if (payload?.pending) silent = -1;
+    else if (payload) return null;
+  }
+  return null;
+}
+
 /**
  * @param {string} path   route without a leading slash, e.g. `projects/3/pages/9`
  * @param {object} [options]
@@ -76,45 +125,41 @@ export async function api(path, { method = 'GET', body = null, soft = false, ret
   const headers = { Accept: 'application/json' };
   if (body !== null) headers['Content-Type'] = 'application/json';
   if (csrf) headers['X-CSRF-Token'] = csrf;
+  // The name the server keeps the answer under. Not for an update, which
+  // replaces the server while it runs and is followed by the Updates screen.
+  const name = path.startsWith('admin/update/') ? '' : newName();
+  if (name) headers['X-CourseForge-Answer'] = name;
 
-  let response;
-  try {
-    response = await fetch(`${ENDPOINT}?r=${encodeURI(path)}`, {
-      method,
-      credentials: 'same-origin',
-      headers,
-      body: body === null ? null : JSON.stringify(body),
-    });
-  } catch (cause) {
-    throw new ApiError('The server could not be reached. Check your connection and try again.', 0, null);
+  const started = Date.now();
+  let answer = await exchange(path, method, headers, body);
+  const cutOff = answer.payload === null && HUNG_UP.has(answer.status) && Date.now() - started > SHORTEST_WAIT;
+  if (name && (cutOff || answer.payload?.late === true)) {
+    answer = await lateAnswer(name) ?? answer;
   }
 
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new ApiError(`The server returned an invalid response (HTTP ${response.status}).`, response.status, null);
-  }
+  const { status, payload } = answer;
+  if (status === 0) throw new ApiError('The server could not be reached. Check your connection and try again.', 0, null);
+  if (payload === null) throw new ApiError(`The server returned an invalid response (HTTP ${status}).`, status, null);
 
   setCsrf(payload?.csrf);
 
   // The 419 body already carries the fresh token, so one silent replay is enough.
-  if (response.status === 419 && retry) {
+  if (status === 419 && retry) {
     return api(path, { method, body, soft, retry: false });
   }
   let announced = false;
-  if (response.status === 401 && path !== 'session') {
+  if (status === 401 && path !== 'session') {
     announced = onUnauthorized() === true;
   }
-  if (response.status === 403 && payload?.must_change_password === true) {
+  if (status === 403 && payload?.must_change_password === true) {
     announced = onPasswordDue() === true;
   }
 
   if (soft) return payload;
   if (!payload || payload.ok !== true) {
     throw new ApiError(
-      payload?.error || `Request failed (HTTP ${response.status}).`,
-      response.status,
+      payload?.error || `Request failed (HTTP ${status}).`,
+      status,
       payload,
       announced,
     );

@@ -46,6 +46,8 @@ use CourseForge\Support\Config;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\HttpResult;
+use CourseForge\Support\Lock;
+use CourseForge\Support\Runtime;
 use CourseForge\Tasks\PublishJob;
 use CourseForge\Tasks\Runner;
 
@@ -207,6 +209,9 @@ final class B2Model extends OpenAiCompatibleProvider
 {
     public int $calls = 0;
 
+    /** What happens while the answer is waited for. */
+    public ?Closure $during = null;
+
     public function __construct()
     {
         parent::__construct(['base_url' => 'https://model.test/v1', 'api_key' => 'k']);
@@ -215,6 +220,9 @@ final class B2Model extends OpenAiCompatibleProvider
     public function chat(AiRequest $request): string
     {
         $this->calls++;
+        if ($this->during !== null) {
+            ($this->during)();
+        }
         return "## Generated\n\nMachine text number " . $this->calls . '.';
     }
 }
@@ -332,10 +340,31 @@ test('a page started through RunManager is queued before a worker can reach it, 
 
 /* ------------------------------------------- 6: the worker slot outlasts a page */
 
-test('a worker slot is leased for as long as one page may take, not for one tick', static function (): void {
-    $lease = (new ReflectionMethod(LiveDriver::class, 'slotLease'))->invoke(null);
-    ok($lease >= Config::int('app.ai_timeout_seconds', 1800) + 60, 'the lease covers app.ai_timeout_seconds: ' . $lease);
-    ok($lease >= Config::int('app.cron_seconds', 50) + 60, 'and still a whole tick');
+test('a worker slot is kept for as long as a page takes, and is free soon after a worker that died', static function (): void {
+    Db::run("DELETE FROM batch_jobs WHERE status NOT IN ('completed', 'failed', 'canceled')"); // what other tests left open
+    [$project, $pageId, $profile] = b2LiveCourse('b2-slot');
+    Projects::patchDetails('b2-slot', (int)$project['id'], [], ['quality_level' => 'classic']);
+    $project = Projects::require('b2-slot', (int)$project['id']);
+    $held = [];
+    $model = new B2Model();
+    $model->during = static function () use (&$held): void {
+        // The lease has all but run out while the provider is still thinking.
+        Db::run("UPDATE locks SET until = ? WHERE name = 'cron.worker.1'", [time() + 1]);
+        Runtime::pulse(true);
+        $held[] = Lock::heldFor('cron.worker.1');
+    };
+    Providers::$factory = static fn(array $account): ?B2Model => ($account['id'] ?? '') === 'b2-live' ? $model : null;
+    Config::set('app.cron_token', 'b2-token');
+    try {
+        RunManager::start('b2-slot', Profiles::data('b2-slot', (int)$profile['id']), $project, [$pageId], Runs::MODE_LIVE);
+        same(1, LiveDriver::work(microtime(true) + 30)['written'], 'the page is written');
+    } finally {
+        Providers::$factory = null;
+        Config::reset('app.cron_token');
+    }
+    ok(($held[0] ?? 0) > 60, 'the slot was renewed in the middle of it: ' . json_encode($held));
+    ok(($held[0] ?? 0) < 600, 'and not for half an hour, which is how long a killed worker would keep it');
+    same(0, Lock::heldFor('cron.worker.1'), 'afterwards it is free');
 });
 
 /* --------------------------------- 2: a title that reads like a sentence survives */

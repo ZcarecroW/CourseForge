@@ -199,3 +199,6 @@ test('guesses from a shared address do not shut out who belongs there', static f
         }
     }
 });
+
+// The rules about the last administrator are tested elsewhere, by counting them.
+Db::run("DELETE FROM users WHERE username LIKE 'aa-%'");

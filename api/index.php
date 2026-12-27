@@ -30,6 +30,7 @@ use CourseForge\Api\WritingController;
 use CourseForge\Security\Auth;
 use CourseForge\Security\Session;
 use CourseForge\Support\HttpException;
+use CourseForge\Support\LateAnswer;
 use CourseForge\Support\Request;
 use CourseForge\Support\Response;
 use CourseForge\Support\Router;
@@ -53,6 +54,27 @@ set_error_handler(static function (int $severity, string $message, string $file,
     throw new ErrorException($message, 0, $severity, $file, $line);
 });
 
+/* What PHP does not survive - no memory left, the host's time limit - ends here
+ * and nowhere else. It used to be an empty page with the status 500, which the
+ * browser could only call "an invalid response". */
+register_shutdown_function(static function (): void {
+    $error = error_get_last();
+    if ($error === null || ($error['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR)) === 0) {
+        return;
+    }
+    // Nothing may stop this. PHP has set the status itself by now, for one, and
+    // warns whoever sets it again.
+    set_error_handler(static fn(): bool => true);
+    $limit = (string)ini_set('memory_limit', '-1'); // enough of it to say what happened
+    Response::fail(match (true) {
+        str_contains($error['message'], 'Allowed memory size') => 'PHP ran out of memory while it was working on this. Its limit on this '
+            . 'server is ' . $limit . '; ask the host to raise memory_limit, or do it in smaller parts.',
+        str_contains($error['message'], 'Maximum execution time') => 'The time limit of this server ended this before it was finished. '
+            . 'Let it run in the background, or ask the host to raise max_execution_time.',
+        default => 'Something in CourseForge broke while it was working on this. The server log says what.',
+    }, 500);
+});
+
 /* The boot phase itself must answer with JSON, never with a blank 500. */
 try {
     Session::boot();
@@ -73,6 +95,7 @@ $router->add('POST', 'redeem', [SetupController::class, 'redeem'], auth: false);
 
 $router->add('GET', 'session', [SessionController::class, 'show'], auth: false);
 $router->add('POST', 'session', [SessionController::class, 'login'], auth: false);
+$router->add('GET', 'answers/{id}', [SessionController::class, 'answer']);
 $router->add('DELETE', 'session', [SessionController::class, 'logout'], auth: false);
 
 // Any signed-in account.
@@ -266,6 +289,10 @@ try {
             403,
             ['must_change_password' => true]
         );
+    }
+
+    if ($actor !== null) {
+        LateAnswer::expect($actor->username, $request->header(LateAnswer::HEADER));
     }
 
     Response::ok($route['handler']($route['request'], $actor));

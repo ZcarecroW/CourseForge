@@ -76,7 +76,7 @@ abstract class HttpProvider implements Provider
             // resumed search and the second half of a long answer as much as
             // the first request. See Usage.
             Usage::note($res->data);
-            Runtime::stillWorking();
+            Runtime::pulse(true);
             return $res;
         } catch (Throwable $e) {
             throw HttpException::badRequest(
