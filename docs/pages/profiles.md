@@ -29,7 +29,7 @@ Several courses can share a profile. Change the profile, and it changes for all 
 3. The key. How to get one: [Your AI account](ai-account.md).
 4. Asks the company whether the key works, which models it may use, and whether it can use the [[batch queue]].
 
-A stored key shows as `•••••••• stored`. It never travels back to the browser, not even to yours. Leave the field empty, and the stored one stays.
+A stored key shows as `•••••••• stored`. It never travels back to the browser, not even to yours. Leave the field empty, and the stored one stays. Only if you choose another company does the field ask for a new key, because the old one belongs to the company it came from.
 
 <details>
 <summary>The kinds of account in detail</summary>
@@ -70,7 +70,7 @@ A course chooses which of these wikis it goes to, and it can choose several - fo
 2. **Course pages**: writes every page. Nearly all the money goes here. A good middle-class model is usually the right choice.
 3. Loads the names of the models your key may use. You can also type a name.
 4. Has the pages written in the provider's queue: within a day, at about half the price.
-5. Nothing is stored until you press **Save**.
+5. Nothing is stored until you press **Save**. If somebody changed the profile elsewhere since you opened it, CourseForge asks which version counts.
 
 ### The batch switch
 

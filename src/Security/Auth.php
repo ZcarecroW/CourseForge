@@ -5,6 +5,7 @@ namespace CourseForge\Security;
 
 use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
+use CourseForge\Support\Text;
 
 /** Sign in, sign out and "who is asking?". */
 final class Auth
@@ -91,7 +92,7 @@ final class Auth
         // nothing to write down: this is a door anybody can knock at, and what
         // is stored about a knock used to be as long as the caller liked.
         if (mb_strlen($username) > Users::MAX_USERNAME) {
-            return ['ok' => false, 'error' => 'Invalid credentials.', 'locked_for' => 0, 'throttled' => true];
+            return ['ok' => false, 'error' => 'The user name or the password is wrong.', 'locked_for' => 0, 'throttled' => true];
         }
 
         // Claimed BEFORE the password is checked, and judged by what came
@@ -112,7 +113,7 @@ final class Auth
         if ($claim['locked_for'] > 0) {
             return [
                 'ok' => false,
-                'error' => 'Too many failed attempts. Try again in ' . (int)ceil($claim['locked_for'] / 60) . ' minute(s).',
+                'error' => 'Too many failed attempts. Try again in ' . Text::count((int)ceil($claim['locked_for'] / 60), 'minute') . '.',
                 'locked_for' => $claim['locked_for'],
                 'throttled' => true,
             ];
@@ -136,7 +137,7 @@ final class Auth
             $left = max(0, Config::int('security.max_login_attempts', 5) - LoginThrottle::failuresInWindow($ip, $username));
             return [
                 'ok' => false,
-                'error' => 'Invalid credentials.' . ($left > 0 ? ' ' . $left . ' attempt(s) left.' : ''),
+                'error' => 'The user name or the password is wrong.' . ($left > 0 ? ' ' . Text::count($left, 'attempt') . ' left.' : ''),
                 'locked_for' => LoginThrottle::lockoutRemaining($ip, $username),
             ];
         }

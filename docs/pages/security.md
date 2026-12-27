@@ -172,4 +172,4 @@ The updater reads the floor of a release before it installs it and refuses one t
 
 ## Backups
 
-`data/` is the installation: `app.sqlite`, `config.json` and the backups of the program that updates make. Back it up like the secret it is. The program backups are single zip files on purpose; as folders they would be a second copy of CourseForge that somebody could run.
+`data/` is the installation: `app.sqlite`, `config.json` and the backups of the program that updates make. Back it up like the secret it is. On a machine shared with others, look at the permissions of `app.sqlite` as well: installations that began with 5.6 create it for the server's account and its group alone (`660`), older ones left that to the machine. `chmod 660 data/app.sqlite` puts it right. The program backups are single zip files on purpose; as folders they would be a second copy of CourseForge that somebody could run.

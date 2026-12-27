@@ -27,6 +27,8 @@ Open the course and go to the tab **Structure**.
 
 **Request changes** keeps the outline and changes only what you say: *"merge chapters 4 and 5"*, *"a chapter on hygiene before the first recipe"*, *"fewer and longer pages"*.
 
+**Have you changed the outline yourself and not applied it yet?** The AI does not see that, and its answer would replace your changes. So CourseForge asks first. Click **Cancel** and then **Apply**, and your changes count.
+
 If somebody - or a connected AI app - has changed the outline while the AI was still working, the answer is not simply written over it. You find it in the editor and decide.
 
 ## Changing it yourself
@@ -76,6 +78,8 @@ CourseForge recognises chapters and pages **by their titles**.
 | Delete a page **with** text | CourseForge names it and asks before it is deleted |
 
 If something had already been published, CourseForge shows you the pages that are still in your wiki, with their links. It never deletes anything there.
+
+If the outline was changed somewhere else since you began - in a second window, or by an AI app - **Apply** says so and changes nothing yet. You then choose: apply yours, load the other one, or go on editing.
 
 An answer of the AI that is not an outline changes nothing at all.
 

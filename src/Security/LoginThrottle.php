@@ -129,7 +129,7 @@ final class LoginThrottle
 
     /**
      * Failures inside the window - for one account when a name is given, for
-     * the address when it is not. This is what "3 attempt(s) left" counts.
+     * the address when it is not. This is what "3 attempts left" counts.
      */
     public static function failuresInWindow(?string $ip = null, string $username = ''): int
     {

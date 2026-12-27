@@ -245,7 +245,7 @@ export const TagsView = {
     <app-modal v-if="confirmDelete" title="Delete this tag?" icon="alert" @close="confirmDelete = null">
       <p class="t-sm">
         <strong>{{ confirmDelete.name }}</strong>
-        <span v-if="confirmDelete.usage_count"> is attached {{ confirmDelete.usage_count }} time(s) and will be detached everywhere.</span>
+        <span v-if="confirmDelete.usage_count"> is attached {{ confirmDelete.usage_count === 1 ? 'once' : confirmDelete.usage_count + ' times' }} and will be detached everywhere.</span>
         <span v-else> is not attached to anything.</span>
       </p>
       <template #footer>

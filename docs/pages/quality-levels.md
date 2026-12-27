@@ -64,7 +64,7 @@ You never have to go there; plans are made by themselves. But a plan is the chea
 
 ::shot plan | The plan of one chapter. Change it like any text, or say what should be different and have it rewritten.
 
-If you change the outline after a plan was made, the plan stays in use, and the list says that the pages have changed. **Again** makes a new one.
+If you change the outline after a plan was made, the plan stays in use, and the list says that the pages have changed. **Again** makes a new one. It asks first, because the new plan replaces the old one, including what you changed in it.
 
 ## Finding repetitions
 

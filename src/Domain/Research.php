@@ -113,7 +113,7 @@ final class Research
             $days <= 0 => 'stored today',
             $days === 1 => 'stored yesterday',
             $days < 31 => 'stored ' . $days . ' days ago',
-            default => 'stored ' . (int)floor($days / 30) . ' month(s) ago - worth refreshing',
+            default => 'stored ' . Text::count((int)floor($days / 30), 'month') . ' ago - worth refreshing',
         };
     }
 

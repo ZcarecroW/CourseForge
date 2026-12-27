@@ -15,6 +15,7 @@ use CourseForge\Support\HttpException;
 use CourseForge\Support\LateAnswer;
 use CourseForge\Support\Request;
 use CourseForge\Support\Response;
+use CourseForge\Support\Text;
 
 /** Sign in, sign out, who am I, change my own password. */
 final class SessionController
@@ -103,7 +104,7 @@ final class SessionController
         $claim = LoginThrottle::claim($ip, $me->username);
         if ($claim['locked_for'] > 0) {
             throw HttpException::forbidden(
-                'Too many wrong passwords. Try again in ' . (int)ceil($claim['locked_for'] / 60) . ' minute(s).'
+                'Too many wrong passwords. Try again in ' . Text::count((int)ceil($claim['locked_for'] / 60), 'minute') . '.'
             );
         }
         if (!Users::changePassword($me->username, $old, $new)) {

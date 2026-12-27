@@ -780,7 +780,7 @@ export const UsersView = {
               <div class="row gap-2">
                 <input id="invite-uses" v-model.number="inviteDraft.uses" type="number"
                        min="1" :max="MAX_INVITE_USES" step="1" class="grow">
-                <span class="t-xs dim none">account(s)</span>
+                <span class="t-xs dim none">{{ inviteDraft.uses === 1 ? 'account' : 'accounts' }}</span>
               </div>
             </div>
             <button class="btn none push" :disabled="busy || fresh.invite"

@@ -47,6 +47,14 @@ These are calculated figures, not a quote. Your course will differ, above all in
 
 Prices change. The current ones: [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), [OpenAI](https://openai.com/api/pricing/), [Google](https://ai.google.dev/gemini-api/docs/pricing), [OpenRouter](https://openrouter.ai/models).
 
+## Before you start: how much will it be?
+
+On the tab **Content**, choose what to write and click **How much will this use?** under the button. You see how many tokens these pages would take, before anything is sent or billed:
+
+::shot estimate | Asked for the pages that are still missing in a course. Nothing has been written yet.
+
+The table above gives you a feeling for what that is in money.
+
 ## What a course has really used
 
 Open the course, then **Settings**, then **Tokens used**:
@@ -69,8 +77,8 @@ Sorted by how much it helps:
 
 ## No surprises
 
-- Nothing is written, and nothing is billed, until you press a button.
+- Nothing is written, and nothing is billed, until you press a button. **How much will this use?** tells you the size of it first.
 - Pay in only what you are willing to spend, and leave automatic top-up switched off. See [Set a limit](ai-account.md#set-a-limit).
-- A page that failed is tried again only a few times, never endlessly.
+- A page that failed is tried again only a few times, never endlessly. And if one page after another fails for the same reason, such as a wrong key, the writing stops.
 - **Stop** works at any time. Pages that are finished stay.
 - Publishing, editing, tags, searching for repetitions and correcting the punctuation cost nothing. No AI is involved.

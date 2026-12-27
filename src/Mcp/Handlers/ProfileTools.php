@@ -21,6 +21,7 @@ use CourseForge\Support\Audit;
 use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Runtime;
+use CourseForge\Support\Text;
 
 /**
  * Profiles: the bundle a course generates and publishes with.
@@ -1689,7 +1690,7 @@ final class ProfileTools
             'kind' => $provider->kind(),
             'provider' => $provider->label(),
             'ok' => true,
-            'detail' => count($models) . ' model(s) reachable.',
+            'detail' => Text::count(count($models), 'model') . ' reachable.',
             'supports_batch' => $provider->supportsBatch(),
             'next' => 'The base URL and the key are both good. Call list_models to choose a model, then update_profile.',
         ];

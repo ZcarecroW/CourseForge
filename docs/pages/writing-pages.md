@@ -14,7 +14,7 @@ for: everyone
 2. **The writing** is started down here.
 3. **The text.** Type into it as in any editor.
 4. **The page as your readers see it**, with tables, diagrams and formulas. **edit**, **split** and **preview** above it choose what is shown.
-5. **Save**, or `Ctrl` `S`. If you leave without saving, CourseForge asks.
+5. **Save**, or `Ctrl` `S`. If you leave without saving, CourseForge asks. The AI works from what is saved, so save before you have a page rewritten or checked.
 6. **The panel for this page**: its elements, its tags, and everything about having it rewritten.
 
 If you click a chapter instead of a page, you can change its title and goal, publish it alone, or correct its punctuation.
@@ -42,6 +42,7 @@ The list can be reduced to one kind, for example to everything **Not written yet
 3. **What to write**: all missing pages, only the next few, the failed ones, or everything once more.
 4. **In the background**: the server writes, and you can close the browser.
 5. **In this window**: you watch, and the window stays open.
+6. **How much will this use?** says what it would take, before anything is written. Asking costs nothing.
 
 In the background, or at half the price in a provider's queue, is what [Runs and batches](runs.md) explains. For two or three pages, this window is the simplest way.
 
@@ -67,7 +68,7 @@ Under **details** you can give this page other elements or another length than t
 
 You can write any page yourself; the AI does not mind. Useful to know:
 
-- **If a page changed elsewhere while you had it open** - a run wrote it, or a connected AI app - CourseForge asks before it saves over it: keep yours, or load the other version. And if you change a page while the AI is rewriting it, your text wins.
+- **Two versions of a page.** Sometimes a page is written elsewhere while you are changing it: by a run, a connected AI app, or in a second window. Then CourseForge says **There are two versions of this page now**, and nothing is lost: your text is still in the editor, the other one is stored. Choose **Save mine over it**, **Load the other version**, or **Go on editing** and decide later.
 - `#`, `**`, `-` and `|` are [formatting marks](glossary.md#markdown). The right-hand side shows what they do.
 - `(🔗 Mixing and kneading)` becomes a link to the page with that title when you publish. See [Links between pages](auto-links.md).
 - `Ctrl` `F` finds text, `Ctrl` `Z` takes a change back.

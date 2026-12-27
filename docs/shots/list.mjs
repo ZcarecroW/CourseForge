@@ -168,7 +168,18 @@ export function define({ shot, nav, open, tab, page, button, card, answer, wiki,
       [p.getByLabel('What to write'), 'corner'],
       [p.locator('.pane--left .pane__foot .btn--primary'), 'corner'],
       [p.getByRole('button', { name: /or write them now/ }), 'corner'],
+      [p.getByRole('button', { name: 'How much will this use?' }), 'corner'],
     ],
+  });
+
+  shot('estimate', 'What the selected pages would use, measured before anything is written', {
+    width: 1440, height: 860,
+    go: async (p) => {
+      await open(p, 'First aid at work'); await tab(p, 'Content');
+      await p.getByRole('button', { name: 'How much will this use?' }).click();
+      await p.locator('[role=dialog]').waitFor();
+    },
+    clip: (p) => [p.getByRole('dialog'), 0],
   });
 
   shot('running', 'A run at work: the bar shows how many pages are written', {

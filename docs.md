@@ -467,7 +467,7 @@ get_chapter_brief     →  the chapter is planned from them and researched in
 ```
 
 **Nothing ever expires by itself.** Every answer says how old the findings are —
-`stored today`, `stored 12 days ago`, `stored 3 month(s) ago - worth
+`stored today`, `stored 12 days ago`, `stored 3 months ago - worth
 refreshing` — because a six-month-old note about WordPress still beats the
 model's recollection, and deciding it has gone too stale is a judgement about
 how fast the subject moves. `get_research` is what a client reads to make that
@@ -2635,6 +2635,24 @@ it), fetches the answer of a long request whose connection was cut
 ([section 8](#the-settings)), reports a lost session through one callback, and turns
 any non-ok envelope into an `ApiError` carrying the server's message.
 
+A session that ends does not clear the screen if something on it is unsaved. Every view
+says through `declareUnsaved()` what it is holding; as long as one of them does, a dialog
+over the screen asks for the password, and signing in again changes nothing below it.
+
+**Two screens and one row.** Whoever saves says what they started from, and the server
+refuses with a `409` and `conflict: true` if that is no longer what is stored:
+
+| What is saved | What is sent along | Without it |
+|---|---|---|
+| a page | `content_hash`, the fingerprint of the text that was read | overwritten |
+| an outline | `base`, the outline the edits began with | applied |
+| a profile | `revision`, a fingerprint without what the queue probe found out | overwritten |
+| the destinations of a course | `known`, the wikis the screen has seen | replaced |
+
+Leaving it out is how "save mine over it" is said, and what an older client does. The
+screens keep the text that was typed, whatever the answer. A page the AI has finished
+while somebody typed into it is the same case, found out in the browser.
+
 The rule for people who prefer less motion is `transition: none`, not the very short
 duration one often sees. `transition-property` is `all` where nothing else is said, so
 any duration makes every change of every element a transition, and code that sets a size
@@ -2712,7 +2730,10 @@ either.** The prose is sanitised with `<style>`, `<form>` and the form controls
 forbidden, and with the inline `style` attribute dropped: the preview is
 `v-html`-ed into the workspace rather than into an iframe, so any of those is a
 full-viewport overlay or a submittable form in the application's own origin, and
-the author of the text is a language model. Shiki's output goes through
+the author of the text is a language model. The same holds for `class`, `<dialog>` and
+`popover`: with the application's own class names a page could draw its dialogs, "sign in
+again" and a button included. A hook keeps the classes the Markdown renderer gives and
+drops every other. Shiki's output goes through
 DOMPurify as well. Mermaid's SVG does too, with `foreignObject` allowed by name
 — it is how Mermaid draws node labels, and DOMPurify treats HTML inside SVG as a
 namespace escape unless told otherwise; what is inside is still sanitised as
@@ -2969,7 +2990,7 @@ the same publisher with an unlimited budget.
 ### Data
 
 Everything lives in `data/app.sqlite` (WAL mode, foreign keys on, 15 s busy
-timeout): users, invites, profiles, projects, chapters, pages, tags, tag links,
+timeout, created with mode `0660` - an older one keeps the mode it has): users, invites, profiles, projects, chapters, pages, tags, tag links,
 the publishing destinations and what each of them holds, login attempts, the run
 tables, the leases, the connected MCP clients, the audit log, the update history,
 and a `meta` table holding the schema version and the

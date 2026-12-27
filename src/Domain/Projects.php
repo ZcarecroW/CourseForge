@@ -460,8 +460,8 @@ final class Projects
         $named = array_slice($atRisk, 0, 10);
         $rest = count($atRisk) - count($named);
 
-        return 'Nothing was changed. This outline no longer names ' . count($atRisk) . ' page(s) that have text on '
-            . 'them or are being written, and applying it would delete that text with no way back: "' . implode('", "', $named) . '"'
+        return 'Nothing was changed. This outline no longer names ' . Text::count(count($atRisk), 'page that has text on it or is', 'pages that have text on them or are')
+            . ' being written, and applying it would delete that text with no way back: "' . implode('", "', $named) . '"'
             . ($rest > 0 ? ' and ' . $rest . ' more' : '') . '. Put those titles back into the outline exactly as '
             . 'they are, or confirm the removal to apply it anyway.';
     }

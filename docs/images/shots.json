@@ -42,7 +42,7 @@
   "alt": "The Content tab: the list of pages, the editor with its preview, and the panel for details",
   "marks": [
    [23.4, 41.6],
-   [1.5, 90.9],
+   [1.5, 87],
    [24.2, 19.2],
    [73, 16.8],
    [67.2, 12.1],
@@ -61,6 +61,9 @@
  },
  "elements": {
   "alt": "The switches for what every page is made of"
+ },
+ "estimate": {
+  "alt": "What the selected pages would use, measured before anything is written"
  },
  "invite": {
   "alt": "The form that invites somebody, and the invites that are open"
@@ -95,7 +98,7 @@
   "alt": "The Structure tab with the outline of a course as text, as a preview and with the AI panel",
   "marks": [
    [1.7, 20.2],
-   [37.7, 41.7],
+   [37.7, 40.1],
    [64.5, 12.8],
    [97.7, 24.2],
    [97.7, 64.3]
@@ -187,8 +190,9 @@
   "marks": [
    [11.6, 9],
    [98.5, 50.8],
-   [4.5, 83.2],
-   [4.5, 88.7],
+   [4.5, 78.5],
+   [4.5, 84],
+   [4.5, 89.8],
    [4.5, 94.5]
   ]
  }

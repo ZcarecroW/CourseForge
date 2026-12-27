@@ -67,7 +67,7 @@ test('a name longer than any name writes nothing down', static function (): void
     $rows = static fn(): array => array_map(static fn(string $t): int => (int)Db::row('SELECT COUNT(*) AS n FROM ' . $t)['n'], ['login_attempts', 'audit_log']);
     $before = $rows();
     $result = Auth::login(str_repeat('x', 300000), 'whatever');
-    same([false, true, 'Invalid credentials.'], [$result['ok'], $result['throttled'], $result['error']], 'refused, and kept out of the audit');
+    same([false, true, 'The user name or the password is wrong.'], [$result['ok'], $result['throttled'], $result['error']], 'refused, and kept out of the audit');
     same($before, $rows(), 'and no row holds it');
 
     Audit::record(str_repeat('a', 5000), 'x.test', str_repeat('b', 5000));

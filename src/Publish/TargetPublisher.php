@@ -14,6 +14,7 @@ use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Markdown;
 use CourseForge\Support\Runtime;
+use CourseForge\Support\Text;
 
 /**
  * Publishes a course into one BookStack instance.
@@ -509,7 +510,7 @@ final class TargetPublisher
         } elseif ($force || $hashWas !== $hash) {
             $result = $this->client->updateBook($bookId, $title, $this->describe($description, 'the book'), $payloadTags);
             $said = ['Updated book "' . $title . '"'
-                . ($payloadTags !== [] ? ' (' . count($payloadTags) . ' tag(s)).' : '.')];
+                . ($payloadTags !== [] ? ' (' . Text::count(count($payloadTags), 'tag') . ').' : '.')];
         } else {
             $result = $existing ?? [];
             $said = ['Book "' . $title . '" is already up to date.'];
@@ -976,18 +977,18 @@ final class TargetPublisher
         }
 
         $this->say(sprintf(
-            'Auto links: %d link(s) resolved across %d page(s), %d page(s) re-published.',
-            $state['links']['resolved'],
-            $state['links_pages'],
-            $state['links']['updated']
+            'Auto links: %s resolved across %s, %s re-published.',
+            Text::count($state['links']['resolved'], 'link'),
+            Text::count($state['links_pages'], 'page'),
+            Text::count($state['links']['updated'], 'page')
         ), 'links');
         if ($state['links']['pending'] > 0) {
-            $this->say('Auto links: ' . $state['links']['pending']
-                . ' reference(s) still point at content that has not been published yet.', 'warn');
+            $this->say('Auto links: ' . Text::count($state['links']['pending'], 'reference still points', 'references still point')
+                . ' at content that has not been published yet.', 'warn');
         }
         if ($state['links_unpublished'] > 0) {
-            $this->say('Auto links: ' . $state['links_unpublished']
-                . ' page(s) with references are not published yet and were left alone.', 'warn');
+            $this->say('Auto links: ' . Text::count($state['links_unpublished'], 'page with references is', 'pages with references are')
+                . ' not published yet and left alone.', 'warn');
         }
         if ($state['links_gone'] !== []) {
             $this->say('Auto links: ' . implode(', ', array_map(

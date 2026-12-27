@@ -579,7 +579,7 @@ export const ContentTab = {
 
       const written = gen.done - gen.errors;
       if (gen.reason) toast.error(`Stopped: page after page failed for the same reason. ${gen.reason}${written ? ` ${plural(written, 'page')} had been written by then.` : ''}`, 20000);
-      else if (gen.stop) toast.info(`Generation stopped after ${gen.done} of ${gen.total} page(s).`);
+      else if (gen.stop) toast.info(`Generation stopped after ${gen.done} of ${plural(gen.total, 'page')}.`);
       else if (gen.errors) toast.error(`Finished with ${plural(gen.errors, 'error')}. ${plural(written, 'page')} written.`);
       else toast.success(`${plural(written, 'page')} written.`);
     }
@@ -877,7 +877,7 @@ export const ContentTab = {
                   <span class="tree__page-idx">{{ page.idx + 1 }}</span>
                   <span class="truncate grow">{{ page.title }}</span>
                   <app-icon v-if="page.link_markers" name="link" :size="11" class="faint none"
-                            :title="page.link_markers + ' cross reference(s)'"/>
+                            :title="plural(page.link_markers, 'cross reference')"/>
                   <app-icon v-if="page.details.effective.features.anki" name="layers" :size="11" class="faint none"
                             title="Anki cards on"/>
                 </button>
@@ -1054,7 +1054,7 @@ export const ContentTab = {
           <div class="pane__foot row wrap gap-3 t-2xs dim">
             <span class="nums">{{ compactNumber(wordCount) }} words</span>
             <span v-if="selectedPage.link_markers" class="nums">
-              <app-icon name="link" :size="11"/> {{ selectedPage.link_markers }} cross reference(s)
+              <app-icon name="link" :size="11"/> {{ plural(selectedPage.link_markers, 'cross reference') }}
             </span>
             <span v-if="selectedPage.pushed" class="push">
               <a v-if="selectedPage.bs_url" :href="selectedPage.bs_url" target="_blank" rel="noopener">

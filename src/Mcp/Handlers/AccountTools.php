@@ -16,6 +16,7 @@ use CourseForge\Security\Users;
 use CourseForge\Support\Audit;
 use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
+use CourseForge\Support\Text;
 
 /**
  * The account on the other end of the connection.
@@ -459,7 +460,7 @@ final class AccountTools
         if ($locked > 0) {
             throw HttpException::forbidden(
                 'Too many wrong passwords for this account. Nothing was changed; try again in '
-                . (int)ceil($locked / 60) . ' minute(s).'
+                . Text::count((int)ceil($locked / 60), 'minute') . '.'
             );
         }
 

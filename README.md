@@ -131,7 +131,8 @@ else for them. Updating from 5.5 is one click.
 *Lean*, *Balanced*, *Thorough* - and *As in 5.5* - decide in one choice how much is
 spent on research, planning and checking. Each says what it brings and roughly what
 it costs, and every single setting behind it can still be decided by hand. New
-courses start on *Balanced*.
+courses start on *Balanced*. *How much will this use?*, below the button that
+writes the pages, measures the real instructions before anything is sent.
 
 ### Current knowledge, in enough detail to teach it
 
@@ -193,8 +194,12 @@ OpenRouter.
 - A batch that came back without its pages, one of which only a part was accepted,
   one whose submission may or may not have arrived: none of these loses pages any
   more, and none is sent and paid for twice.
-- What you write while the AI is at the same page is kept. If a page was changed
-  elsewhere while you had it open, saving asks first.
+- What you have typed is not lost any more: not when your session ends, not when
+  the AI writes the same page at that moment, and not when somebody changed the
+  page, the outline or the profile elsewhere. Both versions are kept, and
+  CourseForge asks which one counts.
+- A wrong key or an empty account stops the writing after three pages, with one
+  message instead of one for every page.
 - The thoughts some models put in front of their answer no longer end up on the
   page, and models that cannot search the web are no longer told to name sources.
 
@@ -227,13 +232,16 @@ OpenRouter.
   courses of any size.
 - A new password ends every other session, and removing or demoting somebody also
   ends the invites they had sent.
+- An AI account changed to another company no longer hands the old company's key to
+  the new one, and the text of a page can no longer imitate CourseForge's own
+  dialogs.
 - Updates install under `open_basedir`, put back exactly what they changed if
   something goes wrong, and a version you went back from is not installed again
   overnight.
 - AI apps connected to CourseForge get an error for an argument that does not exist,
   instead of a run over the whole course because of a typing mistake.
 - Every field can be read by a screen reader and every screen be used with the
-  keyboard.
+  keyboard. Text in Arabic and Hebrew runs the right way.
 
 ### Libraries and providers
 

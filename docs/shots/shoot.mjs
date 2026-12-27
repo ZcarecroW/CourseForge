@@ -94,7 +94,10 @@ for (const theme of ['light', 'dark']) {
     }
     await p.locator('main').waitFor();
     // Messages come and go; none of them belongs into a picture.
-    await p.addStyleTag({ content: '.toasts, .toast-stack, [class*="toast"] { display: none !important } * { caret-color: transparent !important }' });
+    await p.addStyleTag({ content: '.toasts, .toast-stack, [class*="toast"] { display: none !important } * { caret-color: transparent !important }'
+      // A dialog is the whole picture, and the page rounds its pictures itself:
+      // round corners of its own would show the darkened screen behind them.
+      + ' .modal { border-radius: 0 !important; border-color: transparent !important }' });
     await p.waitForTimeout(300);
   };
 

@@ -19,6 +19,7 @@ use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Meta;
 use CourseForge\Support\Runtime;
+use CourseForge\Support\Text;
 use Throwable;
 
 /**
@@ -279,7 +280,7 @@ final class RunManager
                 $stopped = false;
             }
             if (!$stopped && (string)$run['remote_id'] !== '') {
-                $notes[] = 'A batch of ' . count(Runs::items((int)$run['id'])) . ' page(s) could not be stopped at the provider ('
+                $notes[] = 'A batch of ' . Text::count(count(Runs::items((int)$run['id'])), 'page') . ' could not be stopped at the provider ('
                     . (string)$run['model'] . '). It is written to the end there and paid for, and nobody collects it.';
             }
         }

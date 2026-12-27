@@ -11,6 +11,7 @@ use CourseForge\Domain\Details;
 use CourseForge\Domain\Pages;
 use CourseForge\Domain\Projects;
 use CourseForge\Domain\Research;
+use CourseForge\Support\Text;
 
 /**
  * What a run does besides writing its pages, for the estimate before it.
@@ -91,27 +92,29 @@ final class RunExtras
         $earlier = (int)round($earlier);
         $lines = [];
         if ($unplanned !== []) {
-            $lines[] = count($unplanned) . ' chapter(s) have no plan yet and are planned first: one more request each, on the '
-                . 'outline model, before their pages are written.';
+            $lines[] = (count($unplanned) === 1
+                    ? '1 chapter has no plan yet and is planned first: one more request, on the outline model, before its pages are written.'
+                    : Text::count(count($unplanned), 'chapter') . ' have no plan yet and are planned first: one more request each, on the '
+                        . 'outline model, before their pages are written.');
         }
         if ($searches > 0 || $openEnded) {
             $lines[] = ($searches > 0 ? 'Up to ' . number_format($searches) . ' web searches' : 'An open number of web searches')
-                . ($searchingPages > 0 ? ', most of them because ' . $searchingPages . ' page(s) search by themselves' : ' for the chapter plans')
+                . ($searchingPages > 0 ? ', most of them because ' . Text::count($searchingPages, 'page searches by itself', 'pages search by themselves') : ' for the chapter plans')
                 . '. Providers bill a search apart from tokens, and what it finds is read as input.';
         }
         if ($unresearched > 0) {
-            $lines[] = $unresearched . ' page(s) are set to search the web, and ' . ($live
-                    ? 'the model that writes them has no web search'
+            $lines[] = Text::count($unresearched, 'page is', 'pages are') . ' set to search the web, and ' . ($live
+                    ? 'the model that writes the pages has no web search'
                     : 'this batch queue has no web search')
-                . ', so they are written from the course facts, the chapter plans and what the model knows.';
+                . ', so the course facts, the chapter plans and what the model knows have to do.';
         }
         if ($earlier > 0) {
             $lines[] = 'Pages read the ones before them in their chapter: about ' . number_format($earlier)
                 . ' more input tokens in all, most of them from the provider\'s cache at a fraction of the price.';
         }
         if ($checks > 0) {
-            $lines[] = $checks . ' page(s) are checked against the facts after they are written: one more request each, which '
-                . 'reads the page and answers with the corrections only.';
+            $lines[] = Text::count($checks, 'page is', 'pages are') . ' checked against the facts after writing: one more request'
+                . ($checks === 1 ? '' : ' each') . ', which reads the page and answers with the corrections only.';
         }
 
         return [

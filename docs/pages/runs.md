@@ -27,7 +27,7 @@ On the tab **Content**, choose what to write and press the blue button. Which wa
 - normally **Run in the background**,
 - **Queue as a batch · half price**, if [the batch switch](profiles.md#the-batch-switch) in the profile is on.
 
-*Or write them now, in this tab* stands below it.
+*Or write them now, in this tab* stands below it, and under that **How much will this use?**, which [measures it first](#knowing-beforehand-what-it-will-use).
 
 > [!NOTE]
 > **There is only one button, "Generate"?** Then no scheduler is calling CourseForge, so nobody could work on a run. The pages are written in this window instead. An administrator can [set up the scheduler](scheduler.md) in five minutes.
@@ -91,7 +91,9 @@ A course can be deleted while a batch is on its way; CourseForge then stops the 
 
 ## Knowing beforehand what it will use
 
-CourseForge cannot name a price, because it does not know what your account pays. But the number of pages and their length say most of it: [What it costs](costs.md) has examples. Afterwards, **Settings › Tokens used** shows the real figures. From an AI app, `estimate_run` measures the real instructions and reports how many tokens a run would take.
+Choose what to write, and click **How much will this use?** under the button. CourseForge puts the real instructions together, measures them and tells you how many [[token|tokens]] the AI would read and write, how many chapters are planned first, and how many web searches that takes. Nothing is sent to the AI, so asking is free.
+
+It cannot name a price, because it does not know what your account pays. [What it costs](costs.md) has examples in dollars. Afterwards, **Settings › Tokens used** shows the real figures. AI apps ask with `estimate_run`.
 
 ## Old runs
 

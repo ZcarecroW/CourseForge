@@ -2,7 +2,7 @@ import { reactive, computed, watch, ref } from 'vue';
 import { state, openCourse, courseProfiles, loadProjects, declareUnsaved } from '@/core/store.js';
 import { del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
-import { formatDateTime } from '@/core/format.js';
+import { formatDateTime, plural } from '@/core/format.js';
 import { busy, saveSettings, tagAdd, tagRemove, tagInherit, tagToggle, fixTypography, typographyCount } from '@/views/project/actions.js';
 
 import AppIcon from '@/components/AppIcon.js';
@@ -106,7 +106,7 @@ export const SettingsTab = {
 
     return {
       state, project, courseProfiles, form, changed, save, busy, confirmDelete, remove, removing, destinations,
-      tagAdd, tagRemove, tagInherit, tagToggle, tagMarker, formatDateTime,
+      tagAdd, tagRemove, tagInherit, tagToggle, tagMarker, formatDateTime, plural,
       typography, previewTypography, applyTypography, typographyCount,
     };
   },
@@ -308,7 +308,7 @@ export const SettingsTab = {
       <p class="t-sm" v-if="typography.total">
         Set as <strong>{{ typography.language }}</strong>, which uses
         <code>{{ typography.marks[0] }}…{{ typography.marks[1] }}</code>.
-        Of {{ typography.scanned.pages }} page(s) and {{ typography.scanned.chapters }} chapter(s),
+        Of {{ plural(typography.scanned.pages, 'page') }} and {{ plural(typography.scanned.chapters, 'chapter') }},
         this would change <strong>{{ typographyCount(typography) }}</strong>.
       </p>
       <p class="t-sm" v-else>
@@ -336,7 +336,7 @@ export const SettingsTab = {
     </app-modal>
 
     <app-modal v-if="confirmDelete" title="Delete this course?" icon="alert" @close="confirmDelete = false">
-      <p class="t-sm"><strong>{{ project.name }}</strong> and its {{ project.stats.pages }} page(s) will be removed.</p>
+      <p class="t-sm"><strong>{{ project.name }}</strong> {{ project.stats.pages ? 'and its ' + plural(project.stats.pages, 'page') + ' ' : '' }}will be removed.</p>
       <template #footer>
         <button class="btn" @click="confirmDelete = false">Cancel</button>
         <button class="btn btn--danger" :disabled="removing" @click="remove"><app-icon name="trash" :size="14"/> Delete</button>

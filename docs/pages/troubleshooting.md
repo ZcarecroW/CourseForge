@@ -48,6 +48,14 @@ In the [batch queue](runs.md#batch-runs-half-price-within-a-day), several hours 
 
 A run, another window or a connected AI app is working on it. Wait until it is finished. If something broke off, the page becomes free again after three minutes.
 
+### "There are two versions of this page now"
+
+The page was written again while you were changing it - by a run, an AI app or in a second window. Nothing is lost: your text is in the editor, the other one is stored. If you need parts of both, choose **Go on editing**, copy your text into a document of your own, and then load the other version.
+
+### "Stopped: page after page failed for the same reason"
+
+Whatever stopped these pages would have stopped all the others as well, so CourseForge did not even try them. The reason stands behind it; it is usually the key, the credit or the model. Put it right, and choose **Write all missing pages** again.
+
 ### Pages repeat each other
 
 **Details › Repeated passages** finds the places and shortens them. For the future: choose a [quality level](quality-levels.md) that plans the chapters, set a lower maximum length, and check that every page in the outline has a line saying what it teaches (**Plan missing scopes**).
@@ -105,6 +113,10 @@ BookStack needs a [look](bookstackdev.md) for that. If you have one: is the wiki
 The page it leads to is not published yet, or has another title. Publish everything; the log names what it could not find. See [Links between pages](auto-links.md).
 
 ## Signing in, keys and security
+
+### "Your session has ended"
+
+For safety, you are signed out after eight hours without doing anything; an administrator can change that time. Enter your password, and you go on where you were. What you had not saved yet is still there.
 
 ### I have forgotten my password
 

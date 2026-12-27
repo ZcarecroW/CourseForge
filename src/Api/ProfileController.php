@@ -14,6 +14,7 @@ use CourseForge\Support\HttpException;
 use CourseForge\Support\Json;
 use CourseForge\Support\Request;
 use CourseForge\Support\Runtime;
+use CourseForge\Support\Text;
 
 /**
  * Profiles: the AI accounts and BookStack instances a course is written with.
@@ -175,7 +176,7 @@ final class ProfileController
             'kind' => $provider->kind(),
             'label' => $provider->label(),
             'ok' => true,
-            'detail' => count($models) . ' model(s) reachable.',
+            'detail' => Text::count(count($models), 'model') . ' reachable.',
             // The provider was built before the probe ran, so its own copy of
             // the account still has whatever was stored an instant ago. A fresh
             // verdict outranks it.

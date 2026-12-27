@@ -7,6 +7,7 @@ use CourseForge\Publish\Targets;
 use CourseForge\Security\Users;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
+use CourseForge\Support\Text;
 
 /**
  * Handing a course to another account.
@@ -150,7 +151,7 @@ final class Transfers
             )) . ' - now stands in the course itself, so that it goes on as it was.';
         }
         if ($moved['tags'] > 0) {
-            $notes[] = $moved['tags'] . ' tag(s) were re-pointed at ' . $to . "'s library, "
+            $notes[] = Text::count($moved['tags'], 'tag was', 'tags were') . ' re-pointed at ' . $to . "'s library, "
                 . $moved['tags_created'] . ' of which had to be created there.';
         }
         if ($moved['value_changes'] !== []) {

@@ -14,6 +14,7 @@ use CourseForge\Support\Config;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Request;
+use CourseForge\Support\Text;
 
 /**
  * Creating an account while signed out, which an invite code is what makes
@@ -149,7 +150,7 @@ final class SetupController
             $locked = LoginThrottle::lockoutRemaining($ip);
             if ($locked > 0) {
                 throw HttpException::forbidden(
-                    'Too many failed attempts from this address. Try again in ' . (int)ceil($locked / 60) . ' minute(s).'
+                    'Too many failed attempts from this address. Try again in ' . Text::count((int)ceil($locked / 60), 'minute') . '.'
                 );
             }
             // Against the address and against no account: a user name typed

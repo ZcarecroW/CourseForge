@@ -154,6 +154,10 @@ In BookStack: open the book, then **Permissions**, or **Delete**. CourseForge ne
 
 **Profiles** › your profile › **Models & output** › **Queue the pages of a course instead of writing them one by one**. The pages then arrive within a day. More: [Runs and batches](runs.md)
 
+### See beforehand what the writing will use
+
+**Content** › choose what to write › **How much will this use?** Asking costs nothing. More: [What it costs](costs.md#before-you-start-how-much-will-it-be)
+
 ### See what a course has used
 
 Open the course › **Settings** › **Tokens used**. More: [What it costs](costs.md#what-a-course-has-really-used)

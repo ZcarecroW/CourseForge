@@ -18,7 +18,7 @@ for: everyone
 4. Finds a course by its name; beside it you can sort the list.
 5. A course. The bar shows how many of its pages are written.
 6. **Guided tour** explains every screen again, as on your first day.
-7. **You.** Click your name to change it, or your password.
+7. **You.** Click your name to change it, or your password. At the very bottom, **Documentation** brings you here.
 
 The other entries of the menu:
 
@@ -47,6 +47,8 @@ The other entries of the menu:
 At the top right, small numbers show how the course is doing: pages written, pages published, pages that have changed since, and links between pages that work.
 
 If you leave a screen with something unsaved, CourseForge asks first - also when you close the browser window.
+
+If you were away so long that your session has ended, and something is not saved yet, CourseForge asks for your password in the middle of the screen. Enter it, and you go on where you were. Nothing you have typed is lost.
 
 ## The guided tour
 

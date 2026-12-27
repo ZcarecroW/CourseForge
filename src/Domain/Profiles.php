@@ -308,9 +308,9 @@ final class Profiles
         $open = Runs::openCountForProfile($username, $id);
         if ($open > 0) {
             throw HttpException::unprocessable(
-                'The profile "' . (string)$profile['name'] . '" is still used by ' . $open . ' running or queued '
-                . 'generation run(s). Stop them, or wait for them to finish, before deleting it - a batch already '
-                . 'submitted under it cannot be collected once its credentials are gone.'
+                'The profile "' . (string)$profile['name'] . '" is still used by ' . Text::count($open, 'running or queued generation run') . '. Stop '
+                . ($open === 1 ? 'it, or wait for it' : 'them, or wait for them') . ' to finish, before deleting the profile - '
+                . 'a batch already submitted under it cannot be collected once its credentials are gone.'
             );
         }
 

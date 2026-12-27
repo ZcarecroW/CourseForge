@@ -637,7 +637,7 @@ export const ProfilesView = {
         batch: new Set(data.batch ?? []),
         supportsBatch: data.supports_batch === true,
       };
-      toast.success(`${models[accountId].length} model(s) loaded.`);
+      toast.success(`${plural(models[accountId].length, 'model')} loaded.`);
     }, 'Load models');
 
     /**

@@ -112,6 +112,12 @@ final class Text
         return $percent / 100;
     }
 
+    /** "1 page", "2 pages" - a number and what it counts, the way people write it. */
+    public static function count(int $number, string $one, ?string $many = null): string
+    {
+        return number_format($number) . ' ' . ($number === 1 ? $one : $many ?? $one . 's');
+    }
+
     /**
      * Word count that behaves on non-ASCII text (str_word_count does not).
      *
