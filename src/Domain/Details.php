@@ -420,6 +420,42 @@ final class Details
             }
         }
 
+        return self::uncross($resolved, $chain);
+    }
+
+    /**
+     * Keeps a level's page length from contradicting the one somebody chose.
+     *
+     * A course told by hand to write at least 3,000 words and put on a level
+     * that asks for at most 2,000 would ask the model for a page that cannot
+     * exist. The decision stands and the other bound moves out of its way. Two
+     * decisions that contradict each other are left alone: which of them was
+     * meant is not for this method to say, and both screens warn about it.
+     *
+     * @param array{features:array<string,bool>,params:array<string,int|string>} $resolved
+     * @param array<int|string,array<string,mixed>> $chain
+     * @return array{features:array<string,bool>,params:array<string,int|string>}
+     */
+    private static function uncross(array $resolved, array $chain): array
+    {
+        $min = (int)($resolved['params']['min_length'] ?? 0);
+        $max = (int)($resolved['params']['max_length'] ?? 0);
+        if (!self::lengthsCross($min, $max)) {
+            return $resolved;
+        }
+        $decided = static function (string $key) use ($chain): bool {
+            foreach ($chain as $level) {
+                if (($level['params'][$key] ?? '') !== '') {
+                    return true;
+                }
+            }
+            return Config::isOverridden('details.params.' . $key . '.default');
+        };
+        if ($decided('min_length') && !$decided('max_length')) {
+            $resolved['params']['max_length'] = $min * 2;
+        } elseif ($decided('max_length') && !$decided('min_length')) {
+            $resolved['params']['min_length'] = intdiv($max, 2);
+        }
         return $resolved;
     }
 

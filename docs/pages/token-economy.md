@@ -22,7 +22,9 @@ The model writing 2.1 can see that the update rule belongs to 2.2 and leave it t
 
 **Its own chapter.** The chapter's goal goes with every page of that chapter, and only that chapter's.
 
-**What its neighbours actually say.** When pages of the same chapter are already written, the brief lists them with their section headings, read from the stored text. Plans drift; headings show where. They cost one line per heading, no extra request, and only the same chapter is shown - which is where overlap happens. A batch submits every page at once, so it has no written neighbours and relies on the map alone.
+**The plan of its chapter.** On every [quality level](quality-levels.md) but *As in 5.5*, a chapter is planned before it is written, and every page of it is sent the plan: which sections, examples and facts are whose.
+
+**What its neighbours actually say.** When pages of the same chapter are already written, the brief lists them with their section headings, read from the stored text. Plans drift; headings show where. They cost one line per heading, no extra request, and only the same chapter is shown - which is where overlap happens. With **Write on from the earlier pages** on, a page gets the full text of the pages before it instead. That sounds expensive and is not: each page only adds to the end of what the previous request already had cached, and a cached token costs a tenth or a twentieth of a fresh one. A batch submits every page at once, so it has no written neighbours and relies on the map and the plan.
 
 ## Ordered for the cache
 
@@ -32,7 +34,7 @@ Providers cache the **beginning** of a prompt: if a request starts with exactly 
 
 | Provider | What CourseForge sends |
 |---|---|
-| **Anthropic** | A cache breakpoint behind the course map, the chapter and the system text. A request sent once - an outline, a scope plan - gets none, because a cache write costs a quarter more and would never be read. Batches use the one-hour cache. |
+| **Anthropic** | A cache breakpoint behind the course map, the chapter with its plan, the system text, and the last of the earlier pages. A request sent once - an outline, a scope plan - gets none, because a cache write costs a quarter more and would never be read. Batches use the one-hour cache. |
 | **OpenAI** (gpt-5.6 and later) | An explicit cache point behind each shared part and `prompt_cache_options.mode: explicit`, so only the shared part is written - these models bill cache writes. Plus `prompt_cache_key`, which keeps a course's pages where its cache is warm. Earlier models: the key, and the shared part first. |
 | **Google Gemini** | The shared parts open the system instruction, which is what implicit caching keys on (4,096 tokens minimum on current models). |
 | **OpenRouter** | `cache_control` markers for Claude, Gemini and Qwen upstreams, and `prompt_cache_key` for every model. |
@@ -55,14 +57,30 @@ That is **two thirds less input before any cache**, and with Anthropic's cache r
 
 5.2's single cache breakpoint sat on a part of the prompt that differed for every page as soon as pages had tags, so it paid the cache-write premium on every page and was never read back. That is the kind of mistake the byte-identical-prefix rule exists to prevent.
 
-## Over MCP: sending the map once
+## Where the money goes
 
-A client writing a whole course in one conversation would otherwise receive the course map with every page brief. `get_page_brief` hands the shared parts out separately, each with an id; a client that passes the ids back as `known_context` is not sent the same text again. For a hundred-page course that is the difference between the map entering the client's context once and entering it a hundred times. See [Connect an AI client](mcp.md#two-ways-to-write-a-course).
+On a cached live run, input is the small part. What costs is output, and most of that is the page itself - so these are the levers, strongest first:
+
+1. **The length of a page.** Half the words is close to half the price.
+2. **The model.** A course on Sonnet costs about half of one on Opus.
+3. **Searching.** A provider bills a search apart from tokens, and what it finds is read as input. Researching twenty chapter plans finds more than having two hundred pages search, for a fraction.
+4. **Thinking effort.** It changes the thinking, hardly the length of the page.
+
+**Settings › Tokens used** on a course shows what its requests really used, as the provider counted them: briefing, outline, chapter plans, pages and checks apart, how much came from the cache, and what a finished page took on average.
+
+## Over MCP: a chapter at a time
+
+A client writing a whole course in one conversation has a problem no cache solves: a hundred pages do not fit its context. It summarises what is behind it and carries on - and the researched facts and the course map are among what is summarised away.
+
+So `get_chapter_brief` hands out a chapter: everything its pages need, once. The next chapter brings everything again and needs nothing from the last one, so it can be given to a fresh context or a subagent. That is also less to send than a brief per page: for 140 pages, a little over half. See [Connect an AI client](mcp.md#two-ways-to-write-a-course).
+
+`get_page_brief` is for a single page. Its shared parts come with ids, and a client that passes them back as `known_context` is not sent the same text again - except for the researched facts, which always come along.
 
 ## Practical advice
 
 - **Plan scopes.** A course with scopes writes better pages *and* the scopes are what make the map useful. **Plan missing scopes** on the Structure tab fills them in for an older outline in one request.
 - **Write in chapter order** when writing live, so later pages see their neighbours' headings.
+- **Choose the quality level per course**, not per habit: Lean for a first draft, Thorough where being wrong is expensive.
 - **Use the batch queue** for whole courses you can wait a day for: about half price on top of caching where the provider caches batch requests.
 - **Keep the research briefing short.** It rides in the shared part of every page (cached, but not free).
 - **Research live on Claude when a page searches a lot.** Live pages use the search tool that filters results before the model reads them; queued pages use the basic one, at half the price per token.

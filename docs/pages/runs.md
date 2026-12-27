@@ -29,6 +29,8 @@ A background run is worked by `cron.php`, one tick a minute. Each tick claims a 
 
 How many pages are written at once is the scheduler's **worker count** (`app.cron_workers`): with two workers, a tick that arrives while the previous one is still busy takes the second slot, and roughly twice as many pages get written. Raise it only as far as your provider's rate limits allow - the failure mode of too many workers is a run full of 429 errors, not a faster course. See [The scheduler](scheduler.md).
 
+On a course that plans its chapters, a chapter gets its plan before its first page and its pages are written in order, one at a time. A second worker takes another chapter meanwhile.
+
 A page that fails is retried on a later tick, up to the configured number of attempts, and then marked failed with the provider's reason.
 
 ## Batch runs: `:batch`
@@ -49,10 +51,11 @@ Regenerating one page from the editor always runs live, whatever the slot says -
 
 <div class="steps">
 
-1. **Submitted.** CourseForge builds every page's prompt, packs them into the provider's queue format - in as many chunks as the provider's limits require - and submits them. The run records the provider's batch id.
-2. **Polled.** The scheduler asks the provider how far the batch has got, no more often than the polling interval in **Settings › Batch and runs**. **Check the run** on the card (or `poll_run` over MCP) asks immediately.
-3. **Collected.** Finished answers are written into the database as they arrive. A page that came back refused or cut off is marked failed with the reason, exactly as a live page would be.
-4. **Closed.** When the provider reports the batch done, the run closes. Failed pages can be retried with **Retry the failed pages**.
+1. **Prepared**, if chapters are planned first and some have no plan: the scheduler makes the missing plans, one after another, and the card counts them.
+2. **Submitted.** CourseForge builds every page's prompt, packs them into the provider's queue format - in as many chunks as the provider's limits require - and submits them. The run records the provider's batch id.
+3. **Polled.** The scheduler asks the provider how far the batch has got, no more often than the polling interval in **Settings › Batch and runs**. **Check the run** on the card (or `poll_run` over MCP) asks immediately.
+4. **Collected.** Finished answers are written into the database as they arrive. A page that came back refused or cut off is marked failed with the reason, exactly as a live page would be.
+5. **Closed.** When the provider reports the batch done, the run closes. Failed pages can be retried with **Retry the failed pages**. On a Thorough course a second run then checks the finished pages.
 
 </div>
 

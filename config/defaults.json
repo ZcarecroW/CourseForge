@@ -345,7 +345,7 @@
       "lean": {
         "order": 20,
         "label": "Lean",
-        "cost": "about three quarters",
+        "cost": "about a quarter less",
         "description": "Short pages for little money. The subject is researched once for the whole course, and every chapter is planned before it is written, without searches of its own.",
         "features": {
           "course_research": true,

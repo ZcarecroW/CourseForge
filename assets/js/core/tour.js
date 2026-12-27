@@ -132,6 +132,15 @@ const WORKSPACE = [
     ],
   },
   {
+    id: 'course-quality', view: 'project', tab: 'details', target: '[data-tour="quality-level"]',
+    when: () => state.projects.length > 0,
+    title: 'Quality level',
+    body: [
+      'One choice for how much this course spends on research, planning and checking. Balanced suits most courses; Lean is cheaper, Thorough for subjects that have to be right.',
+      'It sets the switches further down. Anything you decide there yourself stays as you decided it.',
+    ],
+  },
+  {
     id: 'course-publish', view: 'project', tab: 'publish', target: '[data-tour="publish-all"]',
     when: () => state.projects.length > 0,
     title: 'Publish - the whole course',

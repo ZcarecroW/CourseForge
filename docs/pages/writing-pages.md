@@ -40,7 +40,7 @@ The panel at the bottom of the outline chooses **what** to write:
 
 …and **how**:
 
-- **In this tab** - the browser runs as many requests in parallel as the profile allows and you watch each page land. Pages already written are kept; **Stop** stops. It is a loop in the browser, so it stops when the tab closes.
+- **In this tab** - the browser runs as many requests in parallel as the profile allows and you watch each page land. On a course that plans its chapters, the pages of one chapter are written one after another and several chapters side by side; the first page of a chapter takes longer, because the plan is made with it. Pages already written are kept; **Stop** stops. It is a loop in the browser, so it stops when the tab closes.
 - **As a run** - the server takes over, in the background from the scheduler, or through the provider's batch queue at about half price. The button offers whichever the course is set up for, with *or write them now, in this tab* underneath. A run shows as a card with its own progress and is still there tomorrow.
 
 Which to use, what each costs and how to stop one is on [Runs](runs.md).
@@ -54,12 +54,17 @@ Every page is written from a brief that carries:
 - the **course map** - every chapter, and every page with its title and [scope](outline.md#page-scopes), numbered `chapter.page`;
 - its **own chapter** and the chapter's goal;
 - its own **place, scope and tags**, and the pages either side of it;
-- the **section headings of the pages already written in its chapter**, which is where plans drift;
+- the [**plan of its chapter**](quality-levels.md#what-the-parts-do), if there is one: its sections, its examples and the facts it has to teach;
+- the **pages before it in its chapter**, in full or - on a course as in 5.5 - as their section headings, which is where plans drift;
 - the resolved **content details** - which elements to include, how long, for whom;
 - the course's **research briefing**, if it has one;
 - the page's **extra context**, and on a rewrite your **feedback**.
 
 That is how a page knows what the others teach without reading them. The shared part is the same for every page and is cached by the provider. The full assembly order is on [The prompt library](prompt-library.md#how-a-page-prompt-is-assembled); the reasoning and the measurements are on [Tokens and caching](token-economy.md).
+
+## Checking a page
+
+**Check this page** in the inspector's **context** tab has the page model compare the page with the researched facts and with what earlier pages already explain. It replaces single passages and leaves everything else word for word; each change is listed with its reason. A Thorough course does this by itself after every page.
 
 ## Steering one page
 

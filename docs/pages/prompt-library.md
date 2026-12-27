@@ -46,9 +46,11 @@ If a profile's BookStack instance wears a [BookStackDev look](bookstackdev.md) w
 In the order it is sent:
 
 ```text
-shared  = page_context_block      the brief, the description, the course map with every page's scope
-          + research_block        (only when research is stored)      <- the same for every page of the course
-        + page_chapter_block      the chapter and its goal            <- the same for every page of the chapter
+shared  = research_block          (only when research is stored)
+          + page_context_block    the brief, the description, the course map with every page's scope
+                                                                      <- the same for every page of the course
+        + page_chapter_block      the chapter and its goal
+          + page_plan_block       (only when the chapter has a plan)  <- the same for every page of the chapter
 
 system  = global_system
         + audience_block          (only when an audience is set)
@@ -59,8 +61,9 @@ system  = global_system
         + the two hard rules enforced in code
         + language_instruction
 
-user    = page_user               this page: its place, its scope, its tags, its neighbours
-        + page_written_block      (only when pages of its chapter are written: their headings)
+user    = page_earlier_block      (only with "Write on from the earlier pages": those pages, in full)
+        + page_user               this page: its place, its scope, its tags, its neighbours
+        + page_written_block      (only when other pages of its chapter are written: their headings)
         + extra_context_block     (only when the page has extra context)
         + page_regenerate_user    (only on a rewrite with feedback)
 ```

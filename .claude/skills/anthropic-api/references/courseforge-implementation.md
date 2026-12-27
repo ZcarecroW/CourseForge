@@ -122,7 +122,7 @@ Line numbers drift; search by name.
 | Invariant | Guarded by |
 |---|---|
 | Version `2026-10-21` on every call; no sampling parameter on any model | `course-context.test.php` ("Claude is asked on API version 2026-10-21..."), `provider-wire.test.php` (first Claude test), `anthropic-current.test.php` (wire guard) |
-| No `thinking`, `output_config`, `tool_choice`, `speed`, `stream`, prefill | `anthropic-current.test.php` ("carries no thinking, effort or sampling field") |
+| No `output_config` unless a course sets an effort the model has; no `thinking`, `tool_choice`, `speed`, `stream`, prefill | `anthropic-current.test.php` ("carries no thinking, effort or sampling field") |
 | Fallback live only, beta only with it, dropped on a 400 that blames it, remembered per account+model | `provider-wire.test.php`, `anthropic-current.test.php` |
 | Queued payload: no `fallbacks`, basic search only | `provider-wire.test.php` ("a queued page is asked for without the fallback...") |
 | Filtering search only where `code_execution` is true; basic otherwise; none where `web_search` is false; downgrade on a 400; not on a resume | `provider-wire.test.php`, `anthropic-current.test.php` |
@@ -172,10 +172,14 @@ Changed in `AnthropicProvider.php`:
   cron runs; the Content tab's single-page path just shows the error.
   Honouring `retry-after` would need `Support/Http.php` to capture response
   headers (e.g. a `CURLOPT_HEADERFUNCTION` into `HttpResult`).
-- **Effort is not configurable.** Every model runs at its default (medium on
-  Opus 5.5 and Haiku 5.5). A per-profile effort, sent as
-  `output_config.effort` (constant within a run, checked against
-  `capabilities.effort.<level>`), would be the main quality/cost lever.
+- (Done in 5.6) **Effort** is sent as `output_config.effort` when a course sets
+  *Thinking effort*, and only a level the listing's `capabilities.effort` names
+  for the model. It is not the main cost lever: Anthropic's effort guide says it
+  hardly changes the length of the visible text, and on a course page that text
+  is most of the bill. The page length is the lever.
+- (5.6) **Earlier pages** of a chapter are sent as one text block each at the
+  front of the user turn, with the fourth cache breakpoint on the last of them:
+  system parts use at most three. More would be a 400.
 - **Model lifecycle unused.** `distil()` could keep `lifecycle` and
   `retires_at` so the picker can flag deprecated models before they 404.
 - **Org-disabled web search** fails every researching page with the API's 400

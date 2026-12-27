@@ -58,9 +58,9 @@ final class Scopes
                 'key' => self::RESEARCH,
                 'label' => 'Research',
                 'description' => 'Take the research assignment for a course, and store what searching the web '
-                    . 'found. The client does the searching, so nothing here spends anything.',
+                    . 'found - or have CourseForge\'s own model do the searching, which is the one thing here that spends.',
                 'admin' => false,
-                'spends' => false,
+                'spends' => true,
             ],
             [
                 'key' => self::STRUCTURE,

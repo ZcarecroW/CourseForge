@@ -35,7 +35,7 @@ const vendor = (path) => import(pathToFileURL(join(ROOT, 'assets/vendor', path))
 
 const NAV = [
   { title: 'Get started', icon: 'rocket', pages: ['introduction', 'installation', 'quick-start', 'interface'] },
-  { title: 'Build a course', icon: 'book', pages: ['profiles', 'outline', 'writing-pages', 'runs', 'content-details', 'research', 'tags', 'typography'] },
+  { title: 'Build a course', icon: 'book', pages: ['profiles', 'outline', 'writing-pages', 'runs', 'content-details', 'quality-levels', 'research', 'tags', 'typography'] },
   { title: 'Publish', icon: 'upload', pages: ['publishing', 'auto-links', 'bookstackdev'] },
   { title: 'AI and prompts', icon: 'sparkles', pages: ['providers', 'token-economy', 'prompt-library'] },
   { title: 'Automate with MCP', icon: 'plug', pages: ['mcp', 'mcp-tools'] },
@@ -314,7 +314,7 @@ const DIRECTIVES = {
 
   values() {
     const rows = Object.values(data.details.params).sort((a, b) => a.order - b.order)
-      .map((p) => `| **${md(p.label)}** | ${p.default === null || p.default === '' ? '-' : md(String(p.default) + (p.unit ? ' ' + p.unit : ''))} | \`{{${p.key}}}\` | ${md(p.description)} |`);
+      .map((p) => `| **${md(p.label)}** | ${p.default === null || p.default === '' ? '-' : md(String(p.options?.find((o) => o.value === p.default)?.label ?? p.default) + (p.unit ? ' ' + p.unit : ''))} | \`{{${p.key}}}\` | ${md(p.description)} |`);
     return ['| Value | Default | Placeholder | What it sizes |', '|---|---|---|---|', ...rows].join('\n');
   },
 

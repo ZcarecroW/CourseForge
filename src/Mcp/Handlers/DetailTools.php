@@ -216,7 +216,7 @@ final class DetailTools
                 'value' => $level['key'],
                 'label' => $level['label'],
                 'description' => $level['description'],
-                'cost' => $level['cost'] !== '' ? $level['cost'] . ', against the same course at 3,000 words a page without research' : '',
+                'cost' => $level['cost'] !== '' ? $level['cost'] . ' than the same course at 3,000 words a page without research' : '',
                 'brings' => ['features' => array_keys(array_filter($level['features'])), 'values' => $level['params']],
             ], Details::levels())),
             'feature_count' => count($features),

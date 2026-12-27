@@ -49,7 +49,7 @@ export const QualityLevel = {
     return { active, levels, choose };
   },
   template: `
-    <div class="col gap-3">
+    <div class="col gap-3 level-picker">
       <div class="level-grid" role="radiogroup" aria-label="Quality level">
         <button v-for="level in levels" :key="level.key" type="button" role="radio" class="level-card"
                 :class="{ 'is-active': active === level.key }" :aria-checked="String(active === level.key)"
@@ -63,7 +63,7 @@ export const QualityLevel = {
           <span v-if="level.brings.length" class="level-card__list">
             <span v-for="item in level.brings" :key="item"><app-icon name="check" :size="11"/> {{ item }}</span>
           </span>
-          <span v-if="level.cost" class="level-card__cost">Tokens: {{ level.cost }}</span>
+          <span v-if="level.cost" class="level-card__cost">Cost: {{ level.cost }}</span>
         </button>
       </div>
       <p class="hint row wrap gap-2">
@@ -74,8 +74,8 @@ export const QualityLevel = {
           </button>
         </template>
         <span>
-          Token figures compare with the same course at 3,000 words a page and no research. They are
-          calculated, not measured: Settings shows what this course has really used.
+          Costs compare with the same course at 3,000 words a page and no research. They are calculated,
+          not measured; the Settings tab of a course shows the tokens it has really used.
         </span>
       </p>
     </div>`,

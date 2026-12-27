@@ -245,6 +245,15 @@ export const ContentTab = {
       if (first && selection.id === null) selectPage(first);
     }, { immediate: true });
 
+    // The tab is kept alive between visits, so arriving for a particular page
+    // is not always an opening of the tab.
+    watch(() => state.pageFocus, (id) => {
+      const page = id === null ? null : allPages.value.find((p) => p.id === id);
+      if (!page) return;
+      state.pageFocus = null;
+      selectPage(page);
+    });
+
     /* -- saving --------------------------------------------------------- */
     const savePage = () => attempt(async () => {
       if (!selectedPage.value || !dirty.value) return;

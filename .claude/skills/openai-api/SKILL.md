@@ -444,8 +444,11 @@ fields), `tests/course-context.test.php` (explicit cache body),
 
 ### Known gaps / ideas not implemented (as of 2026-11-30)
 
-- CourseForge never sends `reasoning_effort` / `reasoning.effort`, so each
-  model runs at its default (`none` on gpt-5.2/5.4, `medium` on 5.5/5.6/6).
+- (Done in 5.6) `reasoning_effort` / `reasoning.effort` is sent when a course
+  sets **Thinking effort** (`page_effort`), only to reasoning models, and
+  dropped on a 400 that names it. Left at "As the model decides" nothing is
+  sent (`none` on gpt-5.2/5.4, `medium` on 5.5/5.6/6). The earlier pages of a
+  chapter go into the user turn as parts, with a cache point behind the last.
 - Batch lines could use `/v1/responses` (needed to queue `gpt-5-pro`,
   `gpt-5.5-pro`, `o3-pro`), but the driver and `batchText()` /
   `batchFailure()` read only the Chat Completions shape.

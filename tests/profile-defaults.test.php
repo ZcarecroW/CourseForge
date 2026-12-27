@@ -176,8 +176,8 @@ test('set_profile_details decides, reads back, refuses nonsense and resets', sta
     ok(str_contains($error->getMessage(), 'no content detail'), 'an unknown feature is refused, not dropped');
 
     $error = raises(
-        // 15,000 is the shipped maximum since 5.1; anything above it crosses.
-        static fn() => houseCall('set_profile_details', ['profile_id' => $profileId, 'values' => ['min_length' => 20000]]),
+        // Both decided here. One alone moves the bound nobody decided: see Details::uncross().
+        static fn() => houseCall('set_profile_details', ['profile_id' => $profileId, 'values' => ['min_length' => 20000, 'max_length' => 15000]]),
         'a minimum above the maximum'
     );
     ok(str_contains($error->getMessage(), 'above Maximum length'), 'a crossed length pair is refused with the numbers');

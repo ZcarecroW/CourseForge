@@ -89,13 +89,17 @@ The rule: authorisation reads the actor, data access reads the row's owner, and 
 
 The `Provider` interface promises that `chat()` throws on any failure, including the ones that arrive as HTTP 200. `AiRequest` carries the system text, the shared context segments and the messages; each adapter maps the segments onto its provider's cache mechanism. Capability decisions come from the provider's model metadata where it exists (Anthropic) and from model-id rules where it does not (OpenAI), with a one-time retry on a 400 that blames a parameter.
 
+### From a brief to a page
+
+`Researcher` makes the course briefing, `StructureGenerator` the outline, `ChapterPlanner` a chapter plan, `PageGenerator` a page and `PageReviewer` the check after it. Each builds a prompt without sending it, so the live path, the batch queue and an MCP brief are the same words. `Overlaps` finds repeated passages by comparing weighted vocabulary, without a model. Which of these a course uses is decided by its quality level in `Details::resolve()`.
+
 ### Publishing and tasks
 
 `TargetPublisher` is idempotent by construction: every item is created once and updated afterwards, an item whose fingerprint matches what was last pushed to that wiki is skipped, and only a genuine 404 counts as "gone". `Publisher` fans out over destinations and folds their logs and counts into one answer. Since 5.2 a push is a row in `Domain\Tasks`, claimed under a lease and worked one tick's budget at a time; the publisher hands back its position (phase, last chapter and page, the link pass's cursor) so the next slice continues exactly there.
 
 ## Data
 
-Everything lives in `data/app.sqlite` (WAL mode, foreign keys on): users, invites, profiles, projects, chapters, pages, tags and tag links, publish targets and items, runs (`batch_jobs`, `batch_items`), tasks and their log, leases, MCP clients, the audit log, update history, and a `meta` table for the schema version and installation facts. Content details are a JSON column per level, which is why the catalogue grows without migrations. The schema migrates itself on first open (schema version 12 in 5.5).
+Everything lives in `data/app.sqlite` (WAL mode, foreign keys on): users, invites, profiles, projects, chapters, pages, tags and tag links, publish targets and items, runs (`batch_jobs`, `batch_items`), tasks and their log, leases, MCP clients, the audit log, update history, and a `meta` table for the schema version and installation facts. Content details are a JSON column per level, which is why the catalogue grows without migrations. What every request to a model used is one row in `ai_usage`, read out of four different response shapes by `Ai\Usage`. The schema migrates itself on first open (schema version 13 in 5.6).
 
 Secrets: passwords as `password_hash()` digests, invite codes and connection tokens as SHA-256 (connection tokens are 32 random bytes and must be looked up by value, which a salted hash cannot do). Provider keys are stored so they can be sent, which is why profiles are redacted on the way out.
 
@@ -113,7 +117,7 @@ Secrets: passwords as `password_hash()` digests, invite codes and connection tok
 No framework, no dependencies - CourseForge installs without Composer, so its tests must run without it too.
 
 ```bash
-php tests/run.php              # every test (458 in 5.4)
+php tests/run.php              # every test (621 in 5.6)
 php tests/run.php openrouter   # only the files whose name contains that word
 node tools/check-js.mjs        # every name the front end reads exists where it reads it
 node tools/outline-test.mjs    # the JavaScript outline parser against the PHP one's fixtures
@@ -124,7 +128,7 @@ php tools/assets.php --check   # every asset URL carries the current version
 
 `tools/check-js.mjs` stands in for the compiler a buildless front end does not have. It reads every module with the JavaScript parser the editor already ships and fails on a name that is not declared where it is used, on a name a component's template reads that its `setup()` does not return, and on an import the import map cannot resolve or a module does not export - none of which is a syntax error, so all of them would otherwise load and pass every test. GitHub runs it, the PHP suite on 8.1, 8.5 and 8.6, and the two other Node checks on every push (`.github/workflows/checks.yml`).
 
-The runner uses a scratch database in the system temp directory, never `data/`. The files worth reading first are the ones whose failure mode is silent: `adapters.test.php` (failures at HTTP 200), `access.test.php` (actor versus owner), `tasks.test.php` (resumable publishing), `jsonl-chunker.test.php`, `typography.test.php` and `course-context.test.php` (page scopes and cache-ordered prompts).
+The runner uses a scratch database in the system temp directory, never `data/`. The files worth reading first are the ones whose failure mode is silent: `adapters.test.php` (failures at HTTP 200), `access.test.php` (actor versus owner), `tasks.test.php` (resumable publishing), `jsonl-chunker.test.php`, `typography.test.php` `course-context.test.php` (page scopes and cache-ordered prompts) and `quality.test.php` (levels, plans, checks and usage).
 
 ## Releasing
 

@@ -28,6 +28,7 @@ use CourseForge\Ai\Provider\OpenAiProvider;
 use CourseForge\Ai\Provider\Providers;
 use CourseForge\Ai\Provider\SearchCapable;
 use CourseForge\Ai\Run\BatchDriver;
+use CourseForge\Ai\Run\LiveDriver;
 use CourseForge\Ai\Run\RunManager;
 use CourseForge\Ai\StructureGenerator;
 use CourseForge\Ai\Usage;
@@ -189,6 +190,17 @@ test('the closest level wins, a default the administrator changed beats it, and 
     }
 });
 
+test('a length chosen by hand is not contradicted by the level', static function (): void {
+    $length = static function (array $own, string $level): array {
+        $params = Details::resolve(['features' => [], 'params' => ['quality_level' => $level] + $own])['params'];
+        return [$params['min_length'], $params['max_length']];
+    };
+    same([3000, 6000], $length(['min_length' => 3000], 'lean'), 'the level stops at 2,000, so its bound moves');
+    same([400, 800], $length(['max_length' => 800], 'thorough'), 'and the other way round');
+    same([1200, 2000], $length(['min_length' => 1200], 'lean'), 'a length that fits is left alone');
+    same([900, 700], $length(['min_length' => 900, 'max_length' => 700], 'lean'), 'two decisions that clash stay as decided');
+});
+
 test('a level nobody offers is refused, and one that no longer exists is no decision', static function (): void {
     $error = raises(static fn() => Details::patch(['features' => [], 'params' => []], [], ['quality_level' => 'luxury']), 'refused');
     ok(str_contains($error->getMessage(), 'classic, lean, balanced, thorough'), 'and the ones there are are named');
@@ -247,6 +259,11 @@ test('a model that cannot search designs the outline without a briefing', static
     $model->searches = false;
     StructureGenerator::run($profile, $project);
     same(['outline'], $model->kinds(), 'nothing is asked of it that it cannot do');
+
+    ChapterPlanner::run($profile, $project, (int)Pages::outline((int)$project['id'])[0]['chapter_id']);
+    $plan = $model->asked[1];
+    ok(!$plan->research && str_contains($plan->system, 'planning without a web search') && !str_contains($plan->system, 'Research before you plan'),
+        'and a plan is asked for without the searching, not with sources it would have to invent');
 });
 
 /* --------------------------------------------------------- chapter plans */
@@ -570,6 +587,41 @@ test('a batch whose chapters have no plan is prepared by the worker before it is
     same(Runs::FAILED, Runs::summary(Runs::require('q-batch', $run))['status'], 'a batch that cannot be sent ends');
     same(['pending'], array_values(array_unique(array_column(Pages::outline($id), 'status'))), 'and gives its pages back');
     ok(!BatchDriver::prepareNext(), 'nothing is left to prepare');
+});
+
+test('the pages of a batch are checked afterwards, and a check never touches a page\'s status', static function (): void {
+    ['project' => $project, 'model' => $model, 'pages' => $pages] = qCourse('q-after', 'thorough');
+    $id = (int)$project['id'];
+    $ids = [];
+    foreach (array_slice($pages, 0, 2) as $page) {
+        ChapterPlans::store($id, (int)$page['chapter_id'], '## Facts', 'client');
+        Pages::update((int)$page['id'], ['content' => "## A\n\nVersion 8 is current.", 'status' => 'generated']);
+        $ids[] = (int)$page['id'];
+    }
+    same(null, RunManager::startReview('q-after', $project, $ids), 'without a scheduler nobody would do it');
+
+    Config::set('app.cron_token', 'q-token');
+    try {
+        $model->answers['review'] = "<<<<<<< FIND\nVersion 8 is current.\n=======\nVersion 9 is current.\n>>>>>>> REPLACE\nWHY: 9";
+        $run = RunManager::startReview('q-after', $project, $ids);
+        $work = new ReflectionMethod(LiveDriver::class, 'writeOne');
+        same(true, $work->invoke(null, Runs::claimNextItem()), 'one page');
+        same(['generated', true], [Pages::require($id, $ids[0])['status'], str_contains(Pages::require($id, $ids[0])['content'], 'Version 9')], 'corrected and still written');
+
+        Providers::$factory = static fn() => throw new RuntimeException('down');
+        same(false, $work->invoke(null, Runs::claimNextItem()), 'a check that fails');
+        same(['generated', ''], [Pages::require($id, $ids[1])['status'], Pages::require($id, $ids[1])['error']], 'is not a page that failed');
+        same(1, count(Runs::pendingItems((int)$run)), 'and is tried again');
+        RunManager::cancel('q-after', (int)$run);
+        same('generated', Pages::require($id, $ids[1])['status'], 'stopping it changes nothing either');
+    } finally {
+        Config::reset('app.cron_token');
+    }
+
+    ['project' => $lean, 'pages' => $pages] = qCourse('q-after-lean', 'lean');
+    Config::set('app.cron_token', 'q-token');
+    same(null, RunManager::startReview('q-after-lean', $lean, [(int)$pages[0]['id']]), 'a course that asks for no check gets none');
+    Config::reset('app.cron_token');
 });
 
 test('the tidying up after the quality tests', static function (): void {

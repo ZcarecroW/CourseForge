@@ -722,7 +722,8 @@ with it — including the new defaults an update brings with it.
 | Emojis | on | A handful, in headings and do/don't markers |
 | Anki cloze cards | off | An importable `## Anki Cards` section |
 | Auto links | off | Cross references to other pages — [section 5](#5-auto-links) |
-| Web research | off | Asks for the page to be written against what the web says today, with a `## Sources` list — and, at course level, turns on the research flow in [section 3.1](#31-research-establishing-what-is-true-today) |
+| Course briefing, chapter plans and their research, earlier pages, checks | by [quality level](https://zcarecrow.github.io/CourseForge/quality-levels/) | How a page comes to be written rather than what is on it. One choice per course sets them all; [section 3.1](#31-research-establishing-what-is-true-today) has the research |
+| Search on every page | off | Asks for the page to be written against what the web says today, with a `## Sources` list. No quality level turns it on |
 
 Switching an element **off** is not the same as leaving it out: CourseForge sends
 an explicit instruction not to produce it, because models default to their own
@@ -739,7 +740,7 @@ habits when a topic is simply unmentioned.
 | Anki cards per page | 5 | `{{anki_cards}}` | Anki cloze cards |
 | Auto links per page | 5 | `{{link_count}}` | Auto links |
 | Audience | — | `{{audience}}` | the audience instruction |
-| Searches per page | 0 — the model decides | `{{research_max_searches}}` | Web research |
+| Searches per page | 0 — the model decides | `{{research_max_searches}}` | the course briefing, and Search on every page |
 
 A value box shows your own number, or nothing plus the inherited number as a
 greyed placeholder; the ✕ next to it goes back to inheriting. A value whose
@@ -760,11 +761,12 @@ which is the same arrangement every other setting has.
 
 ### 3.1 Research: establishing what is true today
 
-**Web research** is the one element that means something different at course
-level than it does at page level, and the difference is worth spelling out.
+Research happens at three heights: once for the course, once per chapter in the
+[chapter plan](https://zcarecrow.github.io/CourseForge/quality-levels/), and -
+only if **Search on every page** is on - for every page.
 
-At page level it means what it always meant: whoever writes this page should
-look the subject up first and cite what they read. That is right for "is this
+On a page it means that whoever writes it should look the subject up first and
+cite what they read. That is right for "is this
 example still the recommended one", and it is the wrong unit for "which version
 of WordPress is this course about". The second is one fact, every page needs the
 same answer, and asking two hundred pages to find it separately gets two hundred
@@ -772,14 +774,14 @@ answers and pays for the search two hundred times.
 
 So a course carries a **research briefing**: findings established once, stored
 with the date they were established, and read from then on by the outline and by
-every page. Four things can write it, and nothing downstream can tell them
+every page. Three things can write it, and nothing downstream can tell them
 apart:
 
 | Who | How |
 |---|---|
 | An MCP client — Claude Code most usefully | `get_research_brief` → it searches with its own tools → `store_research` |
-| A provider with a server-side search tool | Anthropic, Gemini, OpenRouter, and the OpenAI models that have one |
-| A person | Course → **Details** → **Research** |
+| The course's own outline model, if it can search | Anthropic, Gemini, OpenRouter, and the OpenAI models that have one: by itself before the outline is generated, or with **Research now** |
+| A person | Course → **Details** → **Course briefing** |
 
 The panel a person writes it in is the same split the Content tab gives a page:
 the Markdown on the left, highlighted as it is typed, and the rendered briefing
@@ -795,7 +797,7 @@ The client path is the one worth reaching for: the searching happens inside a
 subscription you are already paying for, and the server never spends anything.
 
 ```
-create_course(web_research: true)
+create_course         →  on a level that asks for research, as Balanced does
         ↓
 get_next_step         →  state "needs_research", because the outline is
                          designed from the findings and a chapter list built
@@ -813,7 +815,8 @@ store_research        →  stored, stamped with today's date
 get_structure_brief   →  the findings are in `stored_research` *and* in the
                          system instructions, so the client and CourseForge's
                          own model are asked for the same thing
-get_page_brief        →  every page carries them, as `{{research_block}}`
+get_chapter_brief     →  the chapter is planned from them and researched in
+                         detail, and its pages carry both
 ```
 
 **Nothing ever expires by itself.** Every answer says how old the findings are —
@@ -1023,11 +1026,14 @@ the cache reading the shared part at a tenth, a little over nine tenths less
 billed input on a live run. Building the prompt also stopped reading the text of
 every page of the course to write one of them, which a batch did once per page.
 
-Over MCP, `get_page_brief` hands the shared parts to the client separately, each
-with an id. A client that passes the ids back as `known_context` is not sent the
-same text again - which, for a client writing a whole course in one
-conversation, is the difference between the map entering its context window once
-and entering it a hundred times.
+Over MCP, `get_chapter_brief` hands a client everything the pages of one chapter
+need, once, and the next chapter needs nothing from the last. It replaced a loop
+over single pages in one long conversation: that conversation outgrew its context
+window, the client summarised what was behind it, and the researched facts were
+gone from the rest of the course while CourseForge believed the client still had
+them. `get_page_brief` remains for a single page. A client that passes the ids of
+its shared parts back as `known_context` is not sent them again, except for the
+researched facts, which always come along.
 
 
 ## 4. The prompt library
@@ -1084,9 +1090,11 @@ text rather than sending nothing, whichever layer emptied them.
 How a page prompt is assembled, in the order it is sent:
 
 ```
-shared  = page_context_block      (brief, description, the course map with every page's scope)
-          + research_block        (only when research is stored)    <- the same for every page of the course
-        + page_chapter_block      (the chapter and its goal)        <- the same for every page of the chapter
+shared  = research_block          (only when research is stored)
+          + page_context_block    (brief, description, the course map with every page's scope)
+                                                                    <- the same for every page of the course
+        + page_chapter_block      (the chapter and its goal)
+          + page_plan_block       (only when the chapter has a plan) <- the same for every page of the chapter
 
 system  = global_system
         + audience_block          (only when an audience is set)
@@ -1097,7 +1105,8 @@ system  = global_system
         + the two hard rules enforced in code
         + language_instruction
 
-user    = page_user               (this page: its place, its scope, its keywords, its neighbours)
+user    = page_earlier_block      (the pages before it in its chapter, in full, where the course asks for them)
+        + page_user               (this page: its place, its scope, its keywords, its neighbours)
         + page_written_block      (only when pages of its chapter are written: their headings)
         + extra_context_block     (only when the page has extra context)
         + page_regenerate_user    (only on a rewrite with feedback)
@@ -1694,11 +1703,11 @@ to be told it twice.
 | Group | Tools | What it is for | Spends |
 |---|---|---|---|
 | **account** | 9 | Who you are connected as, your own display name and password, your own connections. Never anybody else's. | no |
-| **courses** | 6 | List, read, create, rename and delete courses, and `get_next_step`, which says what to do next | no |
-| **research** | 3 | The briefing for the subject: what to look up, and where to store what was found | no |
+| **courses** | 7 | List, read, create, rename and delete courses, what a course has used, and `get_next_step`, which says what to do next | no |
+| **research** | 4 | The briefing for the subject: what to look up, where to store what was found, or have CourseForge research it | yes |
 | **structure** | 6 | The outline: read the brief, write one, preview it, have CourseForge design it, or plan what each page alone teaches | yes |
-| **pages** | 8 | Read a writing brief, store a finished page, edit a page or a chapter, or have CourseForge write one | yes |
-| **details** | 5 | The thirteen switchable elements and seven values, at course, chapter or page level | no |
+| **pages** | 14 | Read the brief of a chapter or a page, store plans and pages, edit them, find repeated passages, or have CourseForge plan, write and check | yes |
+| **details** | 5 | The switchable elements and values and the quality level, at course, chapter or page level | no |
 | **tags** | 8 | The tag library and what is tagged with what | no |
 | **runs** | 8 | Start, estimate, watch and cancel background and batch runs. **This is the group that spends money at scale.** | yes |
 | **profiles** | 17 | AI accounts, models and BookStack instances, and which look each instance wears. Keys are never readable, but they can be replaced. | no |
@@ -1715,7 +1724,9 @@ The ten or so that matter:
 | `list_courses` | Every course this account can see, with its progress. An administrator sees every account's, each marked with its owner. |
 | `create_course` | An empty course from a one-line brief. It has no outline yet. |
 | `generate_structure` | CourseForge calls the course's own model and designs the outline. Matching is by title, so a new outline over a written course would delete every page it does not name — when that would happen the outline is handed back to look at instead of being applied, and applying it afterwards costs nothing, so the model is never called twice over the same decision. |
-| `get_page_brief` | The complete writing brief for one page, or for the next unwritten one, with the course map that says what every page alone teaches. Pass the context ids it gives you back as `known_context` and the map is not sent again. Costs nothing: no model is called. |
+| `get_chapter_brief` | Everything the pages of the next chapter need, in one answer - or the assignment for its plan, if the course plans its chapters and this one has none. Every chapter stands on its own, so each can go to a fresh context or a subagent. Costs nothing: no model is called. |
+| `get_page_brief` | The same for a single page, or to rewrite one. |
+| `find_overlaps` | The passages two pages of a course share, across chapters. Costs nothing: it compares words, not meanings. |
 | `plan_page_scopes` | CourseForge plans, in one request, the scope of every page that has none - what that page and no other page teaches - and writes it into the outline. `all` plans every page afresh. |
 | `write_page` | Stores the Markdown of one page, and says how many are still unwritten, so a loop knows when it is finished. |
 | `estimate_run` | What `start_run` would do with the same arguments, without doing it. Free, because the prompts it measures are built and thrown away. |

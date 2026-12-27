@@ -3,7 +3,9 @@ title: Content details
 description: The elements a page is made of and the values that size them, decided once and inherited from the installation down to a single page.
 ---
 
-Every page is assembled from **elements** that can be switched on or off - a summary, exercises, diagrams, formulas, Anki cards - and **values** that size them: minimum and maximum length, how many exercises, for which audience. Both are decided at five levels and inherited downwards.
+Every page is assembled from **elements** that can be switched on or off - a summary, exercises, diagrams, formulas, Anki cards - and **values** that size them: minimum and maximum length, how many exercises, for which audience. A second group, **Research and planning**, decides how a page comes to be written. All of it is decided at five levels and inherited downwards.
+
+Between the installation's defaults and everything decided by hand sits the course's [quality level](quality-levels.md): one choice that sets the whole second group and the page length. Anything you decide yourself beats it.
 
 ::diagram inheritance | Each level either decides or inherits. Only the levels that decide store anything.
 
@@ -45,6 +47,8 @@ Switching an element **off** is not the same as leaving it out: CourseForge send
 
 The length contract asks for a page between the minimum and maximum. A value can be left empty at every level, in which case its instruction is not sent.
 
+The length is the setting that decides most about the cost of a course, because output is what costs most. It also decides about repetition: a page with one narrow topic and three thousand words to fill borrows from its neighbours.
+
 ## Changing the baseline
 
 **Administration › Settings › Course defaults** shows every element and value, drawn the way the Details tab draws them but with a two-way switch, because there is nothing above the installation to inherit from. Changing one writes an override into `data/config.json` and leaves the shipped `config/defaults.json` alone. **Reset** drops the override and hands the decision back to the release.
@@ -54,7 +58,7 @@ The length contract asks for a page between the minimum and maximum. A value can
 
 ## Adding an element
 
-The catalogue lives in `config/defaults.json` under `details`, as `features` and `params`. A new element is one entry there plus its two prompt slots - no code change, no migration. Its settings row, its Details row and its MCP support appear by themselves.
+The catalogue lives in `config/defaults.json` under `details`, as `features` and `params`. A new element is one entry there plus its two prompt slots - no code change, no migration. A value can be a number, a text or a `choice` with `options`. The quality levels are in the same place, under `details.levels`. Its settings row, its Details row and its MCP support appear by themselves.
 
 ## Over MCP
 

@@ -132,6 +132,74 @@ one card per group. The scheduler card is the one that matters most: your host
 calls `cron.php` once a minute, and from then on runs and publishing carry on
 with the browser closed.
 
+## What is new in 5.6
+
+**A course says how much it may cost, and gets something for it.** Four quality
+levels - *As in 5.5*, *Lean*, *Balanced*, *Thorough* - decide in one choice how
+much is spent on research, planning and checking. Each says what it brings and
+roughly what it costs, and every single setting behind it can still be decided
+by hand. New courses start on *Balanced*. **Courses you already have stay
+exactly as they were** until you choose something else.
+
+### Current knowledge, in enough detail to teach it
+
+- **Chapters are planned before they are written.** One request per chapter
+  divides sections, examples and facts between its pages. Researched plans bring
+  exact names, signatures and short code excerpts from the current documentation.
+  A list of what is new was never enough: told only that something changed, a
+  model writes the old version with a new number on it.
+- **The researched facts are no longer played down.** They stood in a block of
+  the prompt that opened with "for orientation only, never repeat it". They now
+  come first, with the instruction to teach from them, and the outline has to
+  give every important finding a page. This applies to every course.
+- **CourseForge's own model researches the course** and keeps what it found.
+  Until now only a connected client or a person could store a briefing; the
+  documentation said otherwise.
+
+### Pages that build on each other
+
+- **Pages continue the ones before them.** They get the full text of the earlier
+  pages of their chapter, which a provider's cache makes cheap, and are written
+  in order.
+- **Repeated passages are found without a model** and without tokens, across the
+  whole course: *Details › Repeated passages*.
+- **Shorter pages by default.** 3,000 words for a topic of one line made pages
+  borrow from their neighbours. *Balanced* asks for 1,500 to 3,500.
+- **A finished page can be checked** against its facts and the earlier pages. The
+  answer replaces single passages and names a reason for each; *Thorough* does it
+  after every page.
+
+### Writing with Claude over MCP
+
+- **`get_chapter_brief` hands out a chapter at a time**, planning included. A
+  client writing a whole course in one conversation ran out of context, and lost
+  the researched facts with it, while CourseForge believed it still had them.
+  Every chapter now stands on its own and can go to a fresh context or a
+  subagent.
+- `get_page_brief` sends the facts again even to a client that has the rest.
+- New: `store_chapter_plan`, `get_chapter_plans`, `generate_chapter_plan`,
+  `generate_research`, `find_overlaps`, `check_page`, `get_usage`.
+  `create_course` takes a `quality_level`.
+
+### What it really used
+
+*Settings › Tokens used* shows what the provider counted for a course: briefing,
+outline, plans, pages and checks apart, how much came from the cache, and what a
+page took on average. *Thinking effort* can be set for Claude, OpenAI, Gemini and
+OpenRouter.
+
+### Libraries and providers
+
+Vue 3.5.48, marked 18.4.4, DOMPurify 3.5.2, CodeMirror view 6.44.5, and Shiki
+4.8.2 with eighteen more languages, among them jq, D2, Go templates and ReScript.
+Mermaid 12.4.1 no longer hangs on a diagram whose container is nested in itself.
+Mermaid 13 was looked at and left for later: it redraws every published diagram.
+Gemini Helium can be queued; Claude 5.6, GPT-6.3 Astra and Gemini Helium work as
+they are.
+
+Upgrading from 5.5 is a normal update. The database gains a table and a few
+columns, and nothing already written changes.
+
 ## What is new in 5.5.2
 
 **A table whose alignment row was drawn with dashes is a table again.** The row

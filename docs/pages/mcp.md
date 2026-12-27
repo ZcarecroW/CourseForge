@@ -145,9 +145,11 @@ Each tells the client to call `get_next_step` and do what it says, rather than r
 
 This is the one decision a model cannot work out from a tool description, which is why the server states it in its own instructions.
 
-**You write it.** `get_page_brief` hands the client the *same* prompt CourseForge would send a model: the persona, the formatting rules, the content details resolved for that page, the course map with what every page owns, the page's place and scope, and its neighbours. The client writes the page and stores it with `write_page`. **This spends nothing on the server**: the work happens in the client, on your own plan, and CourseForge never holds a credential. A page written this way follows exactly the same rules as one written by the API, so a course can be half written each way and stay coherent.
+**You write it, a chapter at a time.** `get_chapter_brief` hands the client the *same* prompts CourseForge would send a model for the pages of one chapter: the researched facts, the course map with what every page owns, the chapter and its plan, the persona and the formatting rules, and a brief per page. If the course plans its chapters and this one has no plan, the client is handed the planning first and stores it with `store_chapter_plan`. It then writes the pages in order and stores each with `write_page`. **This spends nothing on the server**: the work happens in the client, on your own plan, and CourseForge never holds a credential. A page written this way follows exactly the same rules as one written by the API, so a course can be half written each way and stay coherent.
 
-The brief's shared parts - the course map and the chapter - come with ids. Pass them back as `known_context` on the next call and they are not sent again, so the map enters the client's context once instead of once per page.
+Every chapter stands on its own. That is on purpose: a course does not fit one conversation, and a client that compacts its context half way loses the facts it was given at the start. Give each chapter to a fresh context or a subagent - in Claude Code, *"write this course, one subagent per chapter"* is enough. For a single page, or to rewrite one, there is `get_page_brief`.
+
+When everything is written, `find_overlaps` lists the passages two pages share. It costs nothing on either side but reading them.
 
 **CourseForge writes it.** `start_run` queues every unwritten page against the course's own AI account and keeps going after the client disconnects - in the background, or through the provider's batch queue at about half price. This spends real money on somebody's provider account, at scale: five hundred pages is five hundred requests. Call `estimate_run` first.
 
@@ -155,11 +157,12 @@ The brief's shared parts - the course map and the chapter - come with ids. Pass 
 
 ## Building a course with no AI provider at all
 
-CourseForge needs an AI account only if you want *CourseForge* to do the writing (`generate_structure`, `generate_page`, `start_run`), and a profile only for publishing (which needs BookStack credentials). Everything else - the outline, every page, the content details, the tags - can be done by the client with four tools that need no model, no credential and no profile:
+CourseForge needs an AI account only if you want *CourseForge* to do the writing (`generate_structure`, `generate_page`, `start_run`), and a profile only for publishing (which needs BookStack credentials). Everything else - the outline, every page, the content details, the tags - can be done by the client with a handful of tools that need no model, no credential and no profile:
 
 ```text
 get_structure_brief  →  the client designs the outline  →  apply_structure
-get_page_brief       →  the client writes the page      →  write_page
+get_chapter_brief    →  the client plans the chapter    →  store_chapter_plan
+get_chapter_brief    →  the client writes the pages     →  write_page
 ```
 
 On an installation that will never have an AI account, leave **Profiles** empty.

@@ -36,10 +36,18 @@ final class ChapterPlanner
      * @param array<string,mixed> $profile
      * @param array<string,mixed> $project
      * @param array<string,mixed> $chapter
+     * @param bool $canSearch whether whoever makes the plan has a web search. Told to
+     *        research without one, a model writes down what it remembers and
+     *        invents where it read it.
      * @return array{context:string[],system:string,user:string,research:bool,max_searches:int}
      */
-    public static function prompt(array $profile, array $project, array $chapter, string $feedback = ''): array
-    {
+    public static function prompt(
+        array $profile,
+        array $project,
+        array $chapter,
+        string $feedback = '',
+        bool $canSearch = true,
+    ): array {
         $library = Prompt::library($profile);
         $rows = Pages::outline((int)$project['id']);
         $chapters = Chapters::ordered((int)$project['id']);
@@ -52,6 +60,7 @@ final class ChapterPlanner
         }
 
         $settings = ChapterPlans::settings($project, $chapter);
+        $settings['research'] = $settings['research'] && $canSearch;
         $details = Details::resolve(...Projects::chain($project, Chapters::settings($chapter)));
         $vars = $details['params'] + [
             'language' => Completion::language($profile),
@@ -115,7 +124,7 @@ final class ChapterPlanner
     {
         $projectId = (int)$project['id'];
         $chapter = Chapters::require($projectId, $chapterId);
-        $prompt = self::prompt($profile, $project, $chapter, $feedback);
+        $prompt = self::prompt($profile, $project, $chapter, $feedback, Researcher::canSearch($profile));
 
         $plan = Completion::run(
             $profile,
