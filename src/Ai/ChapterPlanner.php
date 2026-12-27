@@ -12,6 +12,7 @@ use CourseForge\Domain\Research;
 use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Lock;
+use CourseForge\Support\Runtime;
 
 /**
  * Plans a chapter before its pages are written. What a plan is and why there
@@ -151,9 +152,8 @@ final class ChapterPlanner
      *
      * @param array<string,mixed> $profile
      * @param array<string,mixed> $project
-     * @param (callable():void)|null $alive called while waiting - see PageGenerator::run()
      */
-    public static function ensure(array $profile, array $project, int $chapterId, ?callable $alive = null): void
+    public static function ensure(array $profile, array $project, int $chapterId): void
     {
         $projectId = (int)$project['id'];
         $chapter = Chapters::require($projectId, $chapterId);
@@ -169,15 +169,22 @@ final class ChapterPlanner
                 throw new HttpException('Another request has been planning this chapter for a long time. Try again shortly.', 409);
             }
             sleep(2);
-            if ($alive !== null) {
-                $alive();
-            }
+            Runtime::stillWorking();
         }
 
         try {
             if (!ChapterPlans::has(Chapters::require($projectId, $chapterId))) {
                 self::run($profile, $project, $chapterId);
             }
+        } catch (HttpException $e) {
+            // Said as what it is, and marked: no other page of the chapter can
+            // be written either, and each of them would ask for the plan again.
+            throw new HttpException(
+                'The plan of the chapter "' . (string)$chapter['title'] . '" could not be made, and its pages are written from it. '
+                    . $e->getMessage(),
+                $e->status(),
+                ['plan' => true] + $e->extra(),
+            );
         } finally {
             Lock::release($name, $owner);
         }

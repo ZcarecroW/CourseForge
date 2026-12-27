@@ -313,18 +313,29 @@ final class Providers
         // kind at all. It must not also swallow a kind that WAS stated and is
         // simply not one this release knows - a typo, or a newer client - by
         // quietly landing on "openai" and then failing with a message about a
-        // missing OpenAI key.
+        // missing OpenAI key. It stays as it is: refused where it is saved
+        // (assertKnown) and where it is used (make), and in between one such
+        // account does not keep every profile from being listed.
         if ($stated !== '') {
-            throw HttpException::unprocessable(
-                'This account names the provider kind "' . $stated . '", which this release does not know. '
-                . 'It must be one of: ' . implode(', ', self::kinds()) . '.'
-            );
+            return $stated;
         }
 
         if (self::namesPreset($account)) {
             return self::OAI_COMPAT;
         }
         return self::inferKind((string)($account['base_url'] ?? ''));
+    }
+
+    /** @param array<string,mixed> $account */
+    public static function assertKnown(array $account): void
+    {
+        $kind = self::kindOf($account);
+        if (!isset(self::CLASSES[$kind]) && !isset(self::RETIRED[$kind])) {
+            throw HttpException::unprocessable(
+                'This account names the provider kind "' . mb_substr($kind, 0, 60) . '", which this release does not know. '
+                . 'It must be one of: ' . implode(', ', self::kinds()) . '.'
+            );
+        }
     }
 
     /** The retired kind a stored spelling names, or '' when it names none. */

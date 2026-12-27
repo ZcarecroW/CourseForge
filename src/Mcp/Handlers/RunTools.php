@@ -9,6 +9,7 @@ use CourseForge\Ai\PageGenerator;
 use CourseForge\Ai\Provider\BatchCapable;
 use CourseForge\Ai\Provider\Provider;
 use CourseForge\Ai\Provider\Providers;
+use CourseForge\Ai\Run\LiveDriver;
 use CourseForge\Ai\Run\RunExtras;
 use CourseForge\Ai\Run\RunManager;
 use CourseForge\Domain\Details;
@@ -399,6 +400,7 @@ final class RunTools
         }
 
         $extras = RunExtras::of(
+            $profile,
             $project,
             array_map(static fn(array $page): int => (int)$page['id'], $selection['pages']),
             $mode === Runs::MODE_LIVE,
@@ -704,6 +706,7 @@ final class RunTools
     private static function selection(Args $args, array $project): array
     {
         $projectId = (int)$project['id'];
+        Pages::releaseLost($projectId);
         $pages = Pages::ordered($projectId);
 
         if ($pages === []) {
@@ -747,9 +750,9 @@ final class RunTools
             if (!$matches) {
                 continue;
             }
-            // A page already in an open run is never claimed twice; the unique
-            // index would refuse it anyway, and leaving it out says so better.
-            if ((string)$page['status'] === 'queued') {
+            // A page already in an open run is never claimed twice, nor one that
+            // is being written this moment: its text is on the way.
+            if (in_array((string)$page['status'], Pages::BUSY, true)) {
                 $claimed++;
                 continue;
             }
@@ -820,8 +823,8 @@ final class RunTools
         $where = $chapterId === null ? 'course "' . $project['name'] . '"' : 'that chapter';
 
         if ($claimed > 0) {
-            return 'Every page in ' . $where . ' that matched is already part of an open run ('
-                . $claimed . ' of them). Call list_runs with only "open" to see it, or cancel_run to stop it first.';
+            return 'Every page in ' . $where . ' that matched is already part of an open run, or being written now ('
+                . $claimed . ' of them). Call list_runs with only "open" to see the run, or cancel_run to stop it first.';
         }
 
         return match ($which) {

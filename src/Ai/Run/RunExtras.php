@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace CourseForge\Ai\Run;
 
+use CourseForge\Ai\Completion;
+use CourseForge\Ai\Researcher;
 use CourseForge\Domain\ChapterPlans;
 use CourseForge\Domain\Chapters;
 use CourseForge\Domain\Details;
@@ -24,20 +26,23 @@ final class RunExtras
     private const TOKENS_PER_WORD = 1.5;
 
     /**
+     * @param array<string,mixed> $profile
      * @param array<string,mixed> $project
      * @param int[] $pageIds
      * @return array{plans:int,searches:int,earlier_tokens:int,checks:int,lines:string[]}
      */
-    public static function of(array $project, array $pageIds, bool $live): array
+    public static function of(array $profile, array $project, array $pageIds, bool $live): array
     {
         $projectId = (int)$project['id'];
         $unplanned = RunManager::unplannedChapters($project, $pageIds);
+        $plansSearch = Researcher::canSearch($profile);
+        $pagesSearch = Completion::searches($profile, 'page', !$live);
 
         $searches = 0;
         $openEnded = false;
         foreach ($unplanned as $chapterId) {
             $settings = ChapterPlans::settings($project, Chapters::require($projectId, $chapterId));
-            if ($settings['research']) {
+            if ($settings['research'] && $plansSearch) {
                 $searches += $settings['searches'];
                 $openEnded = $openEnded || $settings['searches'] === 0;
             }
@@ -49,6 +54,7 @@ final class RunExtras
         $earlier = 0.0;
         $checks = 0;
         $searchingPages = 0;
+        $unresearched = 0;
         foreach (Pages::outline($projectId) as $row) {
             $chapterId = (int)$row['chapter_id'];
             $details = Details::resolve(...$chain, ...[
@@ -63,7 +69,9 @@ final class RunExtras
                 if ($live && ($details['features']['previous_pages'] ?? false)) {
                     $earlier += ($before[$chapterId] ?? 0) * self::TOKENS_PER_WORD;
                 }
-                if ($details['features']['web_research'] ?? false) {
+                $wantsSearch = (bool)($details['features']['web_research'] ?? false);
+                $unresearched += $wantsSearch && !$pagesSearch ? 1 : 0;
+                if ($wantsSearch && $pagesSearch) {
                     $searchingPages++;
                     $perPage = (int)($details['params']['research_max_searches'] ?? 0);
                     $searches += $perPage;
@@ -90,6 +98,12 @@ final class RunExtras
             $lines[] = ($searches > 0 ? 'Up to ' . number_format($searches) . ' web searches' : 'An open number of web searches')
                 . ($searchingPages > 0 ? ', most of them because ' . $searchingPages . ' page(s) search by themselves' : ' for the chapter plans')
                 . '. Providers bill a search apart from tokens, and what it finds is read as input.';
+        }
+        if ($unresearched > 0) {
+            $lines[] = $unresearched . ' page(s) are set to search the web, and ' . ($live
+                    ? 'the model that writes them has no web search'
+                    : 'this batch queue has no web search')
+                . ', so they are written from the course facts, the chapter plans and what the model knows.';
         }
         if ($earlier > 0) {
             $lines[] = 'Pages read the ones before them in their chapter: about ' . number_format($earlier)

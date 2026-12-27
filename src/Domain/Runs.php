@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace CourseForge\Domain;
 
+use CourseForge\Support\Config;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use PDOException;
@@ -257,6 +258,28 @@ final class Runs
     }
 
     /**
+     * Whether the scheduler should ask about a batch on this tick.
+     *
+     * No more often than the setting says, and less and less often about one
+     * that does not answer: a minute later, then two, four, up to a quarter of
+     * an hour. A provider that cannot be reached takes as long to say so as a
+     * tick has, and asked first every time, it was the only thing the
+     * scheduler ever got round to - for everybody on the installation.
+     *
+     * @param array<string,mixed> $run a row, or its summary
+     */
+    public static function pollDue(array $run): bool
+    {
+        $wait = max(15, Config::int('app.batch_poll_seconds', 60));
+        $failures = (int)($run['poll_failures'] ?? 0);
+        if ($failures > 0) {
+            $wait = max($wait, min(900, 60 * 2 ** min(4, $failures - 1)));
+        }
+        // A tick comes once a minute and not to the second.
+        return (int)($run['polled_at'] ?? 0) <= time() - $wait + 5;
+    }
+
+    /**
      * How many of one user's runs are still open under a profile.
      *
      * Counted on the run's own snapshot of the profile rather than on the
@@ -272,6 +295,20 @@ final class Runs
         );
 
         return (int)($row['n'] ?? 0);
+    }
+
+    /**
+     * The AI accounts of a profile that batches are still out with.
+     *
+     * @return array<string,int> account id => how many batches
+     */
+    public static function batchAccounts(string $username, int $profileId): array
+    {
+        return array_map('intval', array_column(Db::rows(
+            'SELECT ai_id, COUNT(*) AS n FROM batch_jobs
+              WHERE username = ? AND profile_id = ? AND mode = ? AND status NOT IN (?,?,?) GROUP BY ai_id',
+            array_merge([$username, $profileId, self::MODE_BATCH], self::TERMINAL)
+        ), 'n', 'ai_id'));
     }
 
     /** @return array<int,array<string,mixed>> */
@@ -294,7 +331,7 @@ final class Runs
     /** @param array<string,mixed> $fields */
     public static function update(int $runId, array $fields): void
     {
-        $writable = ['remote_state', 'remote_ref', 'status', 'error', 'counts', 'options', 'polled_at', 'finished_at', 'expires_at'];
+        $writable = ['remote_state', 'remote_ref', 'status', 'error', 'counts', 'options', 'polled_at', 'poll_failures', 'finished_at', 'expires_at'];
         $set = [];
         $args = [];
         foreach ($fields as $key => $value) {
@@ -372,11 +409,20 @@ final class Runs
      * beforehand and hoped to still be true when the write lands.
      *
      * @param int $wait seconds before a worker may take the page again
+     * @param bool $busy the provider had no time for it: that was not an attempt
+     *        of the page's, and is counted apart
      */
-    public static function requeueItem(int $runId, string $customId, string $error = '', string $owner = '', int $wait = 0): bool
-    {
-        $sql = "UPDATE batch_items SET status = ?, error = ?, owner = '', retry_at = ?
-                 WHERE job_id = ? AND custom_id = ? AND status = ?";
+    public static function requeueItem(
+        int $runId,
+        string $customId,
+        string $error = '',
+        string $owner = '',
+        int $wait = 0,
+        bool $busy = false,
+    ): bool {
+        $sql = "UPDATE batch_items SET status = ?, error = ?, owner = '', retry_at = ?"
+            . ($busy ? ', attempts = MAX(0, attempts - 1), waits = waits + 1' : '')
+            . ' WHERE job_id = ? AND custom_id = ? AND status = ?';
         $args = [
             self::ITEM_PENDING, mb_substr($error, 0, 500), $wait > 0 ? time() + $wait : 0,
             $runId, $customId, self::ITEM_WORKING,
@@ -638,6 +684,7 @@ final class Runs
             'created_at' => (int)$row['created_at'],
             'updated_at' => (int)$row['updated_at'],
             'polled_at' => (int)$row['polled_at'],
+            'poll_failures' => (int)($row['poll_failures'] ?? 0),
             'finished_at' => (int)$row['finished_at'],
             // Two deadlines, never one. The first is when the provider stops
             // running what is still queued, the second when it stops letting

@@ -231,7 +231,7 @@ final class RunController
             $ceilingPerPage = min($ceilingPerPage, $config['max_tokens']);
         }
 
-        $extras = RunExtras::of($project, $pageIds, $mode === Runs::MODE_LIVE);
+        $extras = RunExtras::of($profile, $project, $pageIds, $mode === Runs::MODE_LIVE);
 
         return ['estimate' => [
             'pages' => $pages,
@@ -604,6 +604,7 @@ final class RunController
         }
 
         $mode = $request->enum('select', ['missing', 'all', 'errors'], 'missing');
+        Pages::releaseLost($projectId);
         $ids = [];
         foreach (Pages::ordered($projectId) as $page) {
             $written = trim((string)$page['content']) !== '';
@@ -612,9 +613,9 @@ final class RunController
                 'errors' => (string)$page['status'] === 'error',
                 default => !$written,
             };
-            // A page already claimed by a run is never included twice; the
-            // unique index would refuse it anyway, but the message is nicer.
-            if ($matches && (string)$page['status'] !== 'queued') {
+            // A page already claimed by a run is never included twice, nor one
+            // that is being written this moment: its text is on the way.
+            if ($matches && !in_array((string)$page['status'], Pages::BUSY, true)) {
                 $ids[] = (int)$page['id'];
             }
         }

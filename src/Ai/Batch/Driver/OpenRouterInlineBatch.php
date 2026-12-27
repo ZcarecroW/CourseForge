@@ -12,7 +12,6 @@ use CourseForge\Ai\Provider\OpenRouterProvider;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\HttpResult;
 use CourseForge\Support\Runtime;
-use CourseForge\Support\Text;
 use Generator;
 
 /**
@@ -133,12 +132,10 @@ final class OpenRouterInlineBatch
             throw HttpException::unprocessable('An OpenRouter batch needs a model, and none was given.');
         }
 
-        [$rows, $sizes] = $this->encode($items);
-
-        // Measured rather than estimated: the rows exist already, so the
-        // chunker is given their real encoded length instead of JsonlChunker's
-        // default guess. Bytes are the bound that matters here - the request
+        // Measured rather than estimated, so the chunker is given the real
+        // encoded length instead of JsonlChunker's default guess. Bytes are the bound that matters here - the request
         // count is a defensive number rather than a published one.
+        $sizes = $this->measure($items);
         $chunks = (new JsonlChunker($this->provider->batchLimits()))->chunk(
             $items,
             static fn (BatchItemRequest $item): int => $sizes[$item->customId] ?? 1,
@@ -147,12 +144,20 @@ final class OpenRouterInlineBatch
         $accepted = [];
         try {
             foreach ($chunks as $chunk) {
-                $this->create($chunk, $rows, $model, $accepted);
+                $this->create($chunk, $model, $accepted);
             }
         } catch (HttpException $e) {
-            // Anything already accepted is running and billing, and cannot be
-            // stopped. The operator has to be told which ones they are.
-            throw $this->orphaned($e, self::idsOf($accepted));
+            $ids = self::idsOf($accepted);
+            if ($ids === []) {
+                throw $e;
+            }
+            // The parts that were accepted are running and are paid for. They
+            // are what this run is from here on: their pages are collected, and
+            // those of the part that was refused come back unanswered, to be
+            // sent again. Raised instead, the accepted ones were nobody's.
+            $note = 'Part of this run was refused (' . $e->getMessage() . '). The rest was accepted and is being written; '
+                . 'start the pages that come back unanswered again afterwards.';
+            Runtime::log('openrouter.batch.partly', $e);
         }
 
         $ids = self::idsOf($accepted);
@@ -163,7 +168,7 @@ final class OpenRouterInlineBatch
         $createdAt ??= time();
 
         $reported = self::latestExpiry($accepted);
-        $ref = [self::REF_IDS => $ids];
+        $ref = [self::REF_IDS => $ids] + (isset($note) ? ['note' => $note] : []);
         if (is_int($reported)) {
             $ref[self::REF_EXPIRES] = $reported;
         }
@@ -288,6 +293,27 @@ final class OpenRouterInlineBatch
     }
 
     /**
+     * Asks for every batch behind a run to stop.
+     *
+     * The route is new - 2 December 2026 - and works for some of the vendors
+     * behind OpenRouter and for accounts it has been switched on for. Anywhere
+     * else it is refused, and the batch runs on: false says so.
+     */
+    public function cancel(BatchHandle $handle): bool
+    {
+        $stopped = true;
+        foreach ($this->batchIds($handle) as $id) {
+            $url = $this->provider->queueUrl('/batches/' . rawurlencode($id) . '/cancel');
+            $res = $this->provider->queueRequest('POST', $url);
+            if ($res->unreachable() || $res->truncated() || $res->status >= 500) {
+                $this->assertQueue($res, 'the batch cancellation', $url);
+            }
+            $stopped = $res->ok() && $stopped;
+        }
+        return $stopped;
+    }
+
+    /**
      * Deletes every finished batch behind a run, with its stored requests and results.
      *
      * Only ever called once the answers are home. A 404 is the outcome wanted -
@@ -305,7 +331,7 @@ final class OpenRouterInlineBatch
                 continue;
             }
             $problems[] = $id . ' (HTTP ' . $res->status . ': '
-                . (is_array($res->data) ? self::describe($res->data) : ($res->error !== '' ? $res->error : Text::snippet($res->raw)))
+                . (is_array($res->data) ? self::describe($res->data) : $res->errorMessage())
                 . ')';
         }
 
@@ -346,16 +372,17 @@ final class OpenRouterInlineBatch
     }
 
     /**
-     * Every request encoded once, with the byte cost the chunker will split on.
+     * What every request costs in bytes, which is what the chunker splits on.
+     *
+     * Each is encoded for real, measured and let go: the rows of a whole course
+     * held at once took several times the memory of the part being sent.
      *
      * @param array<int,BatchItemRequest> $items
-     * @return array{0:array<string,array<string,mixed>>,1:array<string,int>}
+     * @return array<string,int>
      */
-    private function encode(array $items): array
+    private function measure(array $items): array
     {
-        $rows = [];
         $sizes = [];
-
         foreach ($items as $item) {
             $customId = $item->customId;
             if (trim($customId) === '') {
@@ -363,23 +390,14 @@ final class OpenRouterInlineBatch
                     'A page was queued without a custom id, so its answer could never be matched back.'
                 );
             }
-            if (isset($rows[$customId])) {
+            if (isset($sizes[$customId])) {
                 throw HttpException::unprocessable(
                     'Two requests were queued under the custom id "' . $customId . '". OpenRouter requires them '
                     . 'to be unique inside one batch, and there is nothing else an answer is matched back by.'
                 );
             }
 
-            $body = $this->provider->batchBody($item->request);
-
-            // A request body may leave `model` out and inherit the batch-level
-            // one; a body that sets its own must match it exactly or the entire
-            // submission is rejected. Having none is the only shape that cannot
-            // disagree with the batch.
-            unset($body['model']);
-
-            $row = ['custom_id' => $customId, 'body' => $body];
-            $encoded = json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+            $encoded = json_encode($this->row($item), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
             if ($encoded === false) {
                 // Better here than as a validation failure hours later, where
                 // the only clue would be a row number.
@@ -388,12 +406,23 @@ final class OpenRouterInlineBatch
                     . json_last_error_msg() . '). Check it for invalid characters and try again.'
                 );
             }
-
-            $rows[$customId] = $row;
             $sizes[$customId] = strlen($encoded) + 1; // plus the comma that joins it to the next
         }
+        return $sizes;
+    }
 
-        return [$rows, $sizes];
+    /** @return array{custom_id:string,body:array<string,mixed>} */
+    private function row(BatchItemRequest $item): array
+    {
+        $body = $this->provider->batchBody($item->request);
+
+        // A request body may leave `model` out and inherit the batch-level
+        // one; a body that sets its own must match it exactly or the entire
+        // submission is rejected. Having none is the only shape that cannot
+        // disagree with the batch.
+        unset($body['model']);
+
+        return ['custom_id' => $item->customId, 'body' => $body];
     }
 
     /**
@@ -407,12 +436,11 @@ final class OpenRouterInlineBatch
      * accepted batches pile up behind it.
      *
      * @param array<int,BatchItemRequest> $chunk
-     * @param array<string,array<string,mixed>> $rows
      * @param array<int,array<string,mixed>> $accepted collects every batch created, by reference
      */
-    private function create(array $chunk, array $rows, string $model, array &$accepted): void
+    private function create(array $chunk, string $model, array &$accepted): void
     {
-        $res = $this->post($chunk, $rows, $model);
+        $res = $this->post($chunk, $model);
         if (!self::tooLarge($res)) {
             $accepted[] = $this->accept($res);
             return;
@@ -427,7 +455,7 @@ final class OpenRouterInlineBatch
 
         $half = intdiv(count($chunk), 2);
         foreach ([array_slice($chunk, 0, $half), array_slice($chunk, $half)] as $piece) {
-            $retry = $this->post($piece, $rows, $model);
+            $retry = $this->post($piece, $model);
             if (self::tooLarge($retry)) {
                 throw HttpException::unprocessable(
                     'OpenRouter refused this submission as too large even at half the size (' . count($piece)
@@ -438,16 +466,10 @@ final class OpenRouterInlineBatch
         }
     }
 
-    /**
-     * @param array<int,BatchItemRequest> $chunk
-     * @param array<string,array<string,mixed>> $rows
-     */
-    private function post(array $chunk, array $rows, string $model): HttpResult
+    /** @param array<int,BatchItemRequest> $chunk */
+    private function post(array $chunk, string $model): HttpResult
     {
-        $requests = [];
-        foreach ($chunk as $item) {
-            $requests[] = $rows[$item->customId];
-        }
+        $requests = array_map($this->row(...), $chunk);
 
         return $this->provider->queueRequest(
             'POST',
@@ -472,8 +494,7 @@ final class OpenRouterInlineBatch
             // validation, and its id is the whole of what CourseForge gets to
             // keep. Without one the submission is unrecoverable.
             throw HttpException::badRequest(
-                $this->provider->label() . ' accepted the batch but returned no id, so it could never be polled: '
-                . Text::snippet($res->raw),
+                $this->provider->label() . ' accepted the batch but returned no id, so it could never be polled.',
                 ['uncertain' => true],
             );
         }
@@ -594,10 +615,13 @@ final class OpenRouterInlineBatch
         $response = is_array($row['response'] ?? null) ? $row['response'] : [];
         $status = (int)($response['status_code'] ?? 0);
         $body = is_array($response['body'] ?? null) ? $response['body'] : [];
+        // usage carries `cost` as well as the token counts, and a queued run is
+        // the only place the accounting for a whole course is reported.
+        $usage = is_array($body['usage'] ?? null) ? $body['usage'] : null;
 
         if ($status !== 0 && ($status < 200 || $status >= 300)) {
             $envelope = is_array($body['error'] ?? null) ? $body['error'] : ['message' => 'HTTP ' . $status . '.'];
-            return BatchItemResult::failed($customId, BatchItemResult::ERRORED, $envelope, $status);
+            return BatchItemResult::failed($customId, BatchItemResult::ERRORED, $envelope, $status, $usage);
         }
 
         // The status is deliberately not carried past this point. It is a 200 -
@@ -606,7 +630,7 @@ final class OpenRouterInlineBatch
         // while telling them nothing they can act on.
         $failure = OpenRouterProvider::completionFailure($body);
         if ($failure !== null) {
-            return BatchItemResult::failed($customId, BatchItemResult::ERRORED, $failure);
+            return BatchItemResult::failed($customId, BatchItemResult::ERRORED, $failure, null, $usage);
         }
 
         // The same extraction chat() uses, so a queued page and a live one are
@@ -617,12 +641,10 @@ final class OpenRouterInlineBatch
                 $customId,
                 BatchItemResult::ERRORED,
                 ['message' => 'The model answered this page with no text at all.'],
+                null,
+                $usage,
             );
         }
-
-        // usage carries `cost` as well as the token counts, and a queued run is
-        // the only place the accounting for a whole course is reported.
-        $usage = is_array($body['usage'] ?? null) ? $body['usage'] : null;
 
         return BatchItemResult::ok($customId, $text, $usage);
     }
@@ -828,11 +850,15 @@ final class OpenRouterInlineBatch
         if (!is_array($res->data)) {
             throw HttpException::badRequest(
                 $label . ': ' . $what . ' at ' . $url . ' did not answer with JSON (HTTP ' . $res->status . '). '
-                . 'Check the base URL on the account. Response started with: ' . Text::snippet($res->raw)
+                . $res->errorMessage(),
+                // A 200 to a submission is a batch until somebody has looked.
+                $res->ok() ? ['uncertain' => true] : $res->trouble(),
             );
         }
 
-        $detail = self::describe($res->data);
+        // Only for a failure. A finished batch is the whole course, and putting
+        // all of it into words to throw them away took as much memory again.
+        $detail = $res->ok() ? '' : self::describe($res->data);
 
         if ($res->status === 401 || $res->status === 403) {
             // Without a key the gate answers "No cookie auth credentials
@@ -884,35 +910,7 @@ final class OpenRouterInlineBatch
     {
         $text = OpenRouterProvider::failureText($body['error'] ?? null);
 
-        return $text !== '' ? $text : Text::snippet((string)(json_encode($body, JSON_UNESCAPED_SLASHES) ?: ''));
-    }
-
-    /**
-     * The same failure, with a note about what is still running behind it.
-     *
-     * A submission that spans several batches can be refused half way through,
-     * and the batches already accepted keep going and keep billing. There is no
-     * way to stop them, so the only honest thing to do is name them.
-     *
-     * @param array<int,string> $ids
-     */
-    private function orphaned(HttpException $error, array $ids): HttpException
-    {
-        if ($ids === []) {
-            return $error;
-        }
-
-        $out = new HttpException(
-            $error->getMessage() . ' ' . count($ids) . ' earlier part(s) of the same submission had already been '
-            . 'accepted and are still running (' . implode(', ', $ids) . '). OpenRouter has no way to stop a '
-            . 'batch, so they will finish or expire on their own and this run cannot collect them.',
-            $error->status(),
-            // Sending the whole submission again would pay for those parts twice.
-            ['uncertain' => true],
-        );
-        Runtime::log('openrouter.batch.orphaned', $out);
-
-        return $out;
+        return $text !== '' ? $text : (HttpResult::envelope($body) ?: 'No reason was given.');
     }
 
     /** A unix second out of whatever the field turned out to hold. */

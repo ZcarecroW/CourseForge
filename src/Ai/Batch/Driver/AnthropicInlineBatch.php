@@ -8,6 +8,7 @@ use CourseForge\Ai\Batch\BatchHandle;
 use CourseForge\Ai\Batch\BatchItemResult;
 use CourseForge\Ai\Batch\BatchLimits;
 use CourseForge\Ai\Batch\BatchStatus;
+use CourseForge\Ai\Batch\ResultLines;
 use CourseForge\Ai\Provider\AnthropicProvider;
 use CourseForge\Support\Config;
 use CourseForge\Support\Http;
@@ -107,7 +108,7 @@ final class AnthropicInlineBatch
      */
     public static function limits(): BatchLimits
     {
-        return new BatchLimits(self::MAX_REQUESTS, self::MAX_BYTES, null, '24h', self::RETENTION_DAYS);
+        return new BatchLimits(self::MAX_REQUESTS, BatchLimits::affordable(self::MAX_BYTES), null, '24h', self::RETENTION_DAYS);
     }
 
     /**
@@ -174,14 +175,17 @@ final class AnthropicInlineBatch
             );
         }
 
-        $res = $this->call('POST', self::PATH, $body, $this->metaTimeout);
+        // As long as a page may take, not as long as a list of models: the whole
+        // course goes up in this request. Cut off after a few seconds, a batch
+        // the provider had accepted was one nobody here knew about.
+        $res = $this->call('POST', self::PATH, $body, max($this->metaTimeout, $this->downloadTimeout));
         ($this->assertOk)($res, 'the batch submission', $this->url(self::PATH));
         $batch = is_array($res->data) ? $res->data : [];
 
         $id = (string)($batch['id'] ?? '');
         if ($id === '') {
             throw HttpException::badRequest(
-                self::LABEL . ': the batch was accepted but no id came back - ' . Text::snippet($res->raw),
+                self::LABEL . ': the batch was accepted but no id came back.',
                 ['uncertain' => true],
             );
         }
@@ -268,16 +272,8 @@ final class AnthropicInlineBatch
         $spool = $this->download($url);
 
         try {
-            while (($line = fgets($spool)) !== false) {
-                $line = trim($line);
-                if ($line === '') {
-                    continue;
-                }
-                $decoded = json_decode($line, true);
-                if (!is_array($decoded)) {
-                    continue;
-                }
-                $customId = (string)($decoded['custom_id'] ?? '');
+            foreach (ResultLines::read($spool, self::LABEL) as $decoded) {
+                $customId = is_scalar($decoded['custom_id'] ?? null) ? (string)$decoded['custom_id'] : '';
                 if ($customId === '') {
                     continue;
                 }
@@ -334,21 +330,20 @@ final class AnthropicInlineBatch
 
         if ($type === 'succeeded') {
             $message = is_array($result['message'] ?? null) ? $result['message'] : [];
+            $usage = is_array($message['usage'] ?? null) ? $message['usage'] : null;
             $read = AnthropicProvider::readMessage($message);
 
             if ($read['problem'] !== '') {
                 return BatchItemResult::failed(
                     $customId,
                     BatchItemResult::ERRORED,
-                    ['type' => 'incomplete_result', 'message' => $read['problem']]
+                    ['type' => 'incomplete_result', 'message' => $read['problem']],
+                    null,
+                    $usage,
                 );
             }
 
-            return BatchItemResult::ok(
-                $customId,
-                $read['text'],
-                is_array($message['usage'] ?? null) ? $message['usage'] : null
-            );
+            return BatchItemResult::ok($customId, $read['text'], $usage);
         }
 
         if ($type === 'errored') {
@@ -556,7 +551,7 @@ final class AnthropicInlineBatch
     {
         $lines = [];
         foreach ($this->headers as $name => $value) {
-            $lines[] = $name . ': ' . $value;
+            $lines[] = Http::headerLine($name, (string)$value);
         }
         if (defined('CF_VERSION')) {
             $lines[] = 'User-Agent: CourseForge/' . CF_VERSION . ' (+PHP ' . PHP_VERSION . ')';

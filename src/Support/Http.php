@@ -32,7 +32,7 @@ final class Http
         $headers['User-Agent'] ??= 'CourseForge/' . CF_VERSION . ' (+PHP ' . PHP_VERSION . ')';
         $headerLines = [];
         foreach ($headers as $name => $value) {
-            $headerLines[] = $name . ': ' . $value;
+            $headerLines[] = self::headerLine($name, (string)$value);
         }
 
         $ch = curl_init();
@@ -85,13 +85,14 @@ final class Http
         $refusal = SafeUrl::protect($ch, $url, $refused);
         if ($refusal !== '') {
             unset($ch);
-            return new HttpResult(0, '', null, $refusal, CURLE_COULDNT_CONNECT);
+            return new HttpResult(0, '', null, $refusal, CURLE_COULDNT_CONNECT, sent: false);
         }
 
         $response = curl_exec($ch);
         $error = curl_error($ch);
         $errno = curl_errno($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $sent = $status > 0 || (int)curl_getinfo($ch, CURLINFO_REQUEST_SIZE) > 0;
         if ($refused || SafeUrl::refusedAfter($ch)) {
             // Before anything was sent where PHP has the connection hook;
             // afterwards, with the answer thrown away unread, where it has not.
@@ -113,7 +114,18 @@ final class Http
             $error !== '' ? $error . ' (errno ' . $errno . ')' : '',
             $errno,
             $responseHeaders,
+            $sent,
         );
+    }
+
+    /**
+     * A header as cURL wants it, and one line however it was typed. A key that
+     * was pasted together with a line break would otherwise go on as a header
+     * of its own, with a name of the paster's choosing.
+     */
+    public static function headerLine(string $name, string $value): string
+    {
+        return $name . ': ' . trim((string)preg_replace('/[\r\n\0]+/', '', $value));
     }
 
     /**

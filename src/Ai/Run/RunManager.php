@@ -88,7 +88,13 @@ final class RunManager
 
         $rows = [];
         $chains = $mode === Runs::MODE_LIVE ? self::chains($project) : [];
+        Pages::releaseLost($projectId);
         foreach (self::inCourseOrder($projectId, $pageIds) as $page) {
+            if ((string)$page['status'] === 'generating') {
+                throw HttpException::unprocessable(
+                    '"' . (string)$page['title'] . '" is being written at this moment. Wait for it, or leave it out of this run.'
+                );
+            }
             $rows[] = [
                 'page_id' => (int)$page['id'],
                 'custom_id' => self::customId((int)$page['id']),
@@ -129,16 +135,16 @@ final class RunManager
         // another process may already be asking for it. Marking afterwards let
         // a fast worker find its page still 'pending' and set it aside as
         // written elsewhere, or finish it and then have this loop stamp
-        // 'queued' back over the finished page. A batch has no such race - its
-        // answers arrive hours later - so it keeps the order below, where a
-        // submission that failed has nothing to undo.
+        // 'queued' back over the finished page.
+        //
+        // A batch is marked first for a reason of its own. Sending it takes a
+        // while, and marked afterwards, a page somebody edited in that time was
+        // put back to 'queued' and its new text overwritten the next day.
         $before = [];
-        if ($mode !== Runs::MODE_BATCH || $unplanned !== []) {
-            foreach ($pageIds as $pageId) {
-                $page = Pages::require($projectId, $pageId);
-                $before[$pageId] = ['status' => (string)$page['status'], 'error' => (string)$page['error']];
-                Pages::update($pageId, ['status' => 'queued', 'error' => '']);
-            }
+        foreach ($pageIds as $pageId) {
+            $page = Pages::require($projectId, $pageId);
+            $before[$pageId] = ['status' => (string)$page['status'], 'error' => (string)$page['error']];
+            Pages::update($pageId, ['status' => 'queued', 'error' => '']);
         }
 
         try {
@@ -158,15 +164,9 @@ final class RunManager
         } catch (Throwable $e) {
             Runs::discard($runId);
             foreach ($before as $pageId => $fields) {
-                Pages::update($pageId, $fields);
+                Pages::updateWhile($pageId, ['queued'], $fields);
             }
             throw $e;
-        }
-
-        if ($mode === Runs::MODE_BATCH) {
-            foreach ($pageIds as $pageId) {
-                Pages::update($pageId, ['status' => 'queued', 'error' => '']);
-            }
         }
         Projects::touch($projectId);
 
@@ -243,10 +243,7 @@ final class RunManager
             if (!Runs::settleItem($runId, (string)$item['custom_id'], 'canceled', 'Stopped before this page was written.', Runs::ITEM_PENDING)) {
                 continue;
             }
-            $page = Pages::find((int)$run['project_id'], (int)$item['page_id']);
-            if ($page !== null && (string)$page['status'] === 'queued') {
-                Pages::update((int)$item['page_id'], ['status' => 'pending', 'error' => '']);
-            }
+            Pages::release((int)$item['page_id']);
         }
 
         Projects::touch((int)$run['project_id']);

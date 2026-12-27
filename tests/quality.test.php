@@ -53,6 +53,7 @@ use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\HttpResult;
 use CourseForge\Support\Lock;
+use CourseForge\Support\Runtime;
 
 /** A model that writes down what it was asked and answers by what it was asked for. */
 final class QModel extends OpenAiCompatibleProvider implements SearchCapable
@@ -132,6 +133,11 @@ final class QModel extends OpenAiCompatibleProvider implements SearchCapable
     }
 
     public function supportsSearch(): bool
+    {
+        return $this->searches;
+    }
+
+    public function searchesInQueue(): bool
     {
         return $this->searches;
     }
@@ -772,10 +778,12 @@ test('a page whose check was cut off is not written again', static function (): 
 test('the worker is told between the requests of a page', static function (): void {
     ['project' => $project, 'profile' => $profile, 'pages' => $pages] = qCourse('q-alive', 'thorough');
     $beats = 0;
-    PageGenerator::run($profile, $project, (int)$pages[0]['id'], alive: static function () use (&$beats): void {
+    Runtime::whileWorking(static function () use (&$beats): void {
         $beats++;
     });
-    same(2, $beats, 'after the plan and after the page');
+    PageGenerator::run($profile, $project, (int)$pages[0]['id']);
+    Runtime::whileWorking(null);
+    ok($beats >= 2, 'after the plan and after the page');
 });
 
 test('a batch that is on its way cannot be dropped, and one that lost its run is taken back', static function (): void {
@@ -812,6 +820,7 @@ test('a batch that may have arrived is never sent a second time by itself', stat
     $run = Runs::reserve('q-once', (int)$project['id'], (int)$project['profile_id'], 'page',
         ['mode' => Runs::MODE_BATCH, 'provider' => 'oai-compat', 'ai_id' => 'q', 'model' => 'm', 'options' => ['prepare' => true]],
         [['page_id' => (int)$pages[0]['id'], 'custom_id' => 'cf-page-' . $pages[0]['id'], 'title' => 'P']]);
+    Pages::update((int)$pages[0]['id'], ['status' => 'queued']);
     $model->onSubmit = static function (): never {
         throw HttpException::badRequest('timed out', ['retry_after' => 0, 'uncertain' => true]);
     };

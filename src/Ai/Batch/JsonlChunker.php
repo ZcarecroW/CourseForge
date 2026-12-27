@@ -91,6 +91,24 @@ final class JsonlChunker
     }
 
     /**
+     * Refuses a run that does not fit into one submission, for the providers
+     * whose run is one batch - and before the body is put together, which is
+     * where a process that cannot hold it would simply have died.
+     *
+     * @param array<int,BatchItemRequest> $items
+     */
+    public static function assertOne(BatchLimits $limits, array $items, string $label): void
+    {
+        $parts = count((new self($limits))->chunk($items));
+        if ($parts > 1) {
+            throw HttpException::unprocessable(
+                'This run is too large for one batch on ' . $label . ': it would take ' . $parts . ', and the most this '
+                . 'installation can send in one is ' . $limits->describe() . '. Generate it in smaller selections.'
+            );
+        }
+    }
+
+    /**
      * What one item costs on the wire when the adapter has not said.
      *
      * The prompt is JSON-encoded rather than measured with strlen, because that
@@ -108,7 +126,7 @@ final class JsonlChunker
         return strlen($item->customId)
             + strlen($request->model)
             + self::encodedBytes($request->systemText())
-            + self::encodedBytes($request->user)
+            + self::encodedBytes($request->userText())
             + self::ENVELOPE_BYTES;
     }
 

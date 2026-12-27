@@ -10,6 +10,9 @@ final class HttpResult
      * @param array<string,string> $headers the headers of the final response,
      *        names lower-cased - see Http::collectHeader(). Last and optional,
      *        so every result built before there were headers still builds.
+     * @param bool $sent whether a single byte of the request left this machine. A
+     *        name that does not resolve and a server that never picks up are
+     *        failures nobody was charged for.
      */
     public function __construct(
         public readonly int $status,
@@ -18,6 +21,7 @@ final class HttpResult
         public readonly string $error,
         public readonly int $errno,
         public readonly array $headers = [],
+        public readonly bool $sent = true,
     ) {
     }
 
@@ -143,13 +147,19 @@ final class HttpResult
         if (!$lost && $code !== 408 && $code !== 429 && ($code < 500 || $code === 501)) {
             return [];
         }
-        // An account without credit is a 429 at OpenAI, and no wait pays a bill.
-        if ($code === 429 && str_contains($this->raw, 'insufficient_quota')) {
+        // An account without credit, or one that has reached the limit its owner
+        // set for it, is a 429 at OpenAI and at Anthropic. No wait pays a bill.
+        if ($code === 429 && preg_match('/insufficient_quota|spend_limit|credit_balance|usage_limit_exceeded|billing_hard_limit/', $this->raw) === 1) {
             return [];
         }
 
-        $neverSent = [CURLE_COULDNT_RESOLVE_PROXY, CURLE_COULDNT_RESOLVE_HOST, CURLE_COULDNT_CONNECT, CURLE_SSL_CONNECT_ERROR];
-        $uncertain = $lost ? !in_array($this->errno, $neverSent, true) : in_array($code, [502, 504, 524], true);
+        $neverSent = [
+            CURLE_COULDNT_RESOLVE_PROXY, CURLE_COULDNT_RESOLVE_HOST, CURLE_COULDNT_CONNECT, CURLE_SSL_CONNECT_ERROR,
+            CURLE_SSL_CACERT, CURLE_SSL_PEER_CERTIFICATE, 60,
+        ];
+        $uncertain = $lost
+            ? $this->sent && !in_array($this->errno, $neverSent, true)
+            : in_array($code, [502, 504, 524], true);
 
         return ['retry_after' => $this->retryAfter() ?? 0] + ($uncertain ? ['uncertain' => true] : []);
     }
@@ -168,16 +178,8 @@ final class HttpResult
     public function errorMessage(int $length = 300): string
     {
         if (is_array($this->data)) {
-            foreach ([['error', 'message'], ['error'], ['message'], ['detail']] as $path) {
-                $node = $this->data;
-                foreach ($path as $key) {
-                    $node = is_array($node) && array_key_exists($key, $node) ? $node[$key] : null;
-                }
-                if (is_string($node) && trim($node) !== '') {
-                    return mb_substr(trim($node), 0, $length);
-                }
-            }
-            return 'The answer was JSON without an error message.';
+            $said = self::envelope($this->data);
+            return $said !== '' ? mb_substr($said, 0, $length) : 'The answer was JSON without an error message.';
         }
         if ($this->raw === '') {
             return $this->error !== '' ? $this->error : 'The answer was empty.';
@@ -190,17 +192,39 @@ final class HttpResult
     /** Best-effort error text from the usual JSON error envelopes. */
     public function message(int $length = 400): string
     {
-        if (is_array($this->data)) {
-            foreach ([['error', 'message'], ['error'], ['message'], ['detail']] as $path) {
-                $node = $this->data;
-                foreach ($path as $key) {
-                    $node = is_array($node) && array_key_exists($key, $node) ? $node[$key] : null;
-                }
-                if (is_string($node) && trim($node) !== '') {
-                    return mb_substr($node, 0, $length);
+        $said = is_array($this->data) ? self::envelope($this->data) : '';
+        return $said !== '' ? mb_substr($said, 0, $length) : Text::snippet($this->raw !== '' ? $this->raw : $this->error, $length);
+    }
+
+    /**
+     * The sentence in a JSON error envelope, whichever of the usual shapes it
+     * has: a string, {"message"}, or the list of {"loc", "msg"} a server built
+     * on FastAPI answers a malformed request with.
+     *
+     * @param array<mixed> $data
+     */
+    public static function envelope(array $data): string
+    {
+        $error = $data['error'] ?? null;
+        foreach ([is_array($error) ? $error['message'] ?? null : null, $error, $data['message'] ?? null, $data['detail'] ?? null] as $node) {
+            if (is_string($node) && trim($node) !== '') {
+                return trim($node);
+            }
+            if (!is_array($node)) {
+                continue;
+            }
+            $lines = [];
+            foreach (array_is_list($node) ? $node : [$node] as $entry) {
+                $text = is_array($entry) ? $entry['msg'] ?? $entry['message'] ?? null : $entry;
+                if (is_string($text) && trim($text) !== '') {
+                    $where = is_array($entry) && is_array($entry['loc'] ?? null) ? implode('.', array_filter($entry['loc'], 'is_scalar')) . ': ' : '';
+                    $lines[] = $where . trim($text);
                 }
             }
+            if ($lines !== []) {
+                return implode('; ', array_slice($lines, 0, 5));
+            }
         }
-        return Text::snippet($this->raw !== '' ? $this->raw : $this->error, $length);
+        return '';
     }
 }

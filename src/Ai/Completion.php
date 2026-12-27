@@ -5,9 +5,11 @@ namespace CourseForge\Ai;
 
 use CourseForge\Ai\Provider\Provider;
 use CourseForge\Ai\Provider\Providers;
+use CourseForge\Ai\Provider\SearchCapable;
 use CourseForge\Domain\UsageLog;
 use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
+use CourseForge\Support\Runtime;
 
 /**
  * One chat completion for one profile slot ("overview" or "page").
@@ -52,6 +54,7 @@ final class Completion
             return $provider->chat($request);
         } finally {
             UsageLog::record($for, $request->model, Usage::end());
+            Runtime::stillWorking();
         }
     }
 
@@ -92,6 +95,25 @@ final class Completion
     public static function provider(array $profile, string $slot): Provider
     {
         return Providers::fromProfile($profile, self::modelConfig($profile, $slot)['ai_id']);
+    }
+
+    /**
+     * Whether the model of a slot has a web search to do its research with.
+     *
+     * Asked before a prompt says "look it up": a model without the tool does not
+     * say so, it invents what it would have found.
+     *
+     * @param array<string,mixed> $profile
+     */
+    public static function searches(array $profile, string $slot, bool $queued = false): bool
+    {
+        try {
+            $provider = self::provider($profile, $slot);
+        } catch (HttpException) {
+            return false;
+        }
+        return $provider instanceof SearchCapable && $provider->supportsSearch()
+            && (!$queued || $provider->searchesInQueue());
     }
 
     /** True when this slot is configured to go through the provider's batch queue. */

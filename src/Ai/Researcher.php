@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace CourseForge\Ai;
 
-use CourseForge\Ai\Provider\SearchCapable;
 use CourseForge\Domain\Details;
 use CourseForge\Domain\Projects;
 use CourseForge\Domain\Research;
@@ -26,12 +25,7 @@ final class Researcher
      */
     public static function canSearch(array $profile): bool
     {
-        try {
-            $provider = Completion::provider($profile, 'overview');
-        } catch (HttpException) {
-            return false;
-        }
-        return $provider instanceof SearchCapable && $provider->supportsSearch();
+        return Completion::searches($profile, 'overview');
     }
 
     /**

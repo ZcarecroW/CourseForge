@@ -262,7 +262,7 @@ final class PageTools
             return [
                 'done' => true,
                 'course_id' => (int)$project['id'],
-                'message' => 'Every page of this course has been written. Nothing is pending.',
+                'message' => 'Every page of this course is written, or in a run that will write it (list_runs shows one).',
             ];
         }
 
@@ -603,7 +603,7 @@ final class PageTools
         if ($page === null) {
             return [
                 'done' => true,
-                'message' => 'Every page of this course has been written. Nothing is pending.',
+                'message' => 'Every page of this course is written, or in a run that will write it (list_runs shows one).',
             ];
         }
 

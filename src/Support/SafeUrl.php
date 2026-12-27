@@ -44,6 +44,14 @@ final class SafeUrl
                 ucfirst($what) . ' must not carry a user name or password. Credentials go in their own field.'
             );
         }
+        // CourseForge puts the path of each call behind what is typed here. With
+        // a question mark at the end that path becomes a parameter nobody
+        // reads, and the address reaches any page of the host it names.
+        if (preg_match('/[?#]/', $url) === 1) {
+            throw HttpException::unprocessable(
+                ucfirst($what) . ' must end with its path. Leave out the question mark or the # and everything after it.'
+            );
+        }
         if (self::isMetadataAddress($host)) {
             throw HttpException::unprocessable(
                 ucfirst($what) . ' points at the cloud metadata service, which is not a provider.'
@@ -215,7 +223,8 @@ final class SafeUrl
         if ($packed === false || strlen($packed) !== 16) {
             return false;
         }
-        if ($packed === inet_pton('fd00:ec2::254')) {
+        // Amazon's, Google's and Oracle's.
+        if (in_array($packed, [inet_pton('fd00:ec2::254'), inet_pton('fd20:ce::254'), inet_pton('fd00:c1::a9fe:a9fe')], true)) {
             return true;
         }
         // fe80::/10: the first ten bits are 1111111010.

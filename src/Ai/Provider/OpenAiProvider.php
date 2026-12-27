@@ -367,9 +367,15 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
 
     /* ------------------------------------------------------- SearchCapable */
 
+    /** OpenAI's own endpoint only: a gateway reached through this kind has no such tool. */
     public function supportsSearch(): bool
     {
-        return true;
+        return self::isOpenAiHost($this->baseUrl);
+    }
+
+    public function searchesInQueue(): bool
+    {
+        return false;
     }
 
     /**
@@ -430,7 +436,7 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
 
         $read = self::readResponse(is_array($res->data) ? $res->data : []);
         if ($read['problem'] !== '') {
-            throw HttpException::badRequest($this->label() . ': ' . $read['problem']);
+            throw HttpException::badRequest($this->label() . ': ' . $read['problem'], $read['final'] ? ['final' => true] : []);
         }
 
         return $read['text'];
@@ -533,7 +539,7 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
             return $res;
         }
 
-        $reason = strtolower($res->errorMessage(500));
+        $reason = strtolower($res->errorMessage(500)) . ' ' . self::blamed($res->data);
         $changed = false;
 
         foreach (['temperature', 'max_tool_calls', 'reasoning'] as $param) {
@@ -567,11 +573,13 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
      * narration is not the page.
      *
      * @param array<string,mixed> $response
-     * @return array{text:string,problem:string}
+     * `final` where the same request would only buy the same answer again.
+     *
+     * @return array{text:string,problem:string,final:bool}
      */
     public static function readResponse(array $response): array
     {
-        $fail = static fn(string $why): array => ['text' => '', 'problem' => $why];
+        $fail = static fn(string $why, bool $final = false): array => ['text' => '', 'problem' => $why, 'final' => $final];
 
         $error = $response['error'] ?? null;
         if (is_array($error) && $error !== []) {
@@ -589,7 +597,7 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
                     . 'Whatever text came with it is the part written before the block, not a page.',
                 default => 'The model stopped before finishing the answer (status=incomplete'
                     . ($reason !== '' ? ', reason ' . $reason : '') . ').',
-            });
+            }, in_array($reason, ['max_output_tokens', 'content_filter'], true));
         }
         if ($status !== '' && $status !== 'completed') {
             return $fail('The response ended with status ' . $status . ' and no page.');
@@ -610,7 +618,7 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
             }
             if (($part['type'] ?? '') === 'refusal') {
                 return $fail('The model declined to answer this request: '
-                    . mb_substr(trim((string)($part['refusal'] ?? '')), 0, 200));
+                    . mb_substr(trim((string)($part['refusal'] ?? '')), 0, 200), true);
             }
             if (($part['type'] ?? '') === 'output_text' && is_string($part['text'] ?? null)) {
                 $parts[] = $part['text'];
@@ -618,7 +626,7 @@ class OpenAiProvider extends OpenAiCompatibleProvider implements SearchCapable
         }
 
         $text = trim(implode('', $parts));
-        return $text !== '' ? ['text' => $text, 'problem' => ''] : $fail('The response contained no text.');
+        return $text !== '' ? ['text' => $text, 'problem' => '', 'final' => false] : $fail('The response contained no text.');
     }
 
     /** The shared body, plus the one field that is OpenAI's alone. */

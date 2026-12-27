@@ -38,7 +38,6 @@ use CourseForge\Mcp\Args;
 use CourseForge\Publish\Publisher;
 use CourseForge\Publish\Targets;
 use CourseForge\Support\Db;
-use CourseForge\Support\HttpException;
 
 /** A profile holding three BookStack instances, all of them usable. */
 function targetProfile(string $name = 'three wikis'): array

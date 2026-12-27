@@ -142,10 +142,10 @@ final class PageReviewer
 
         $applied = self::apply($content, self::parse($answer));
 
-        // Read again: a person may have edited the page while the check ran,
-        // and a correction of the text as it was must not undo that.
-        if ($applied['changes'] !== [] && (string)Pages::require($projectId, $pageId)['content'] === $content) {
-            Pages::update($pageId, ['content' => PageGenerator::setPunctuation($project, $applied['content'])]);
+        // A person may have edited the page while the check ran, and a
+        // correction of the text as it was must not undo that.
+        if ($applied['changes'] !== []
+            && Pages::updateFrom($pageId, $content, ['content' => PageGenerator::setPunctuation($project, $applied['content'])])) {
             Projects::touch($projectId);
         } else {
             $applied['changes'] = [];

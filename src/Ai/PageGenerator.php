@@ -66,8 +66,14 @@ final class PageGenerator
      *
      * @param array<string,mixed> $profile
      * @param array<string,mixed> $project
-     * @param (callable():void)|null $alive called between the requests a page takes, for a
-     *        worker that has to say it is still there
+     * The page has to be free. Somebody pressing "Rewrite" on a page that is
+     * waiting in a run, or that another tab is writing this moment, is told so;
+     * writing it as well paid for it twice, and kept whichever answer came last.
+     *
+     * And it has to be the page it was at the start. Text a person saves while
+     * the model is still writing is newer than the answer, and stays.
+     *
+     * @param bool $taken the caller has marked the page as being written itself
      * @return array<string,mixed>
      */
     public static function run(
@@ -75,17 +81,21 @@ final class PageGenerator
         array $project,
         int $pageId,
         string $feedback = '',
-        ?callable $alive = null,
+        bool $taken = false,
     ): array {
-        Pages::update($pageId, ['status' => 'generating', 'error' => '']);
-        $alive ??= static function (): void {
-        };
+        $projectId = (int)$project['id'];
+        $page = Pages::require($projectId, $pageId);
+        if (!$taken && !Pages::take($projectId, $pageId)) {
+            throw new HttpException((string)Pages::require($projectId, $pageId)['status'] === 'queued'
+                ? 'This page is waiting in a run, which will write it. Stop the run first if you want it written now.'
+                : 'This page is being written at this moment. Wait for it, and then rewrite it if you still want to.', 409);
+        }
+        $before = (string)$page['content'];
 
         try {
-            ChapterPlanner::ensure($profile, $project, (int)Pages::require((int)$project['id'], $pageId)['chapter_id'], $alive);
-            $alive();
+            ChapterPlanner::ensure($profile, $project, (int)$page['chapter_id']);
 
-            $plan = self::plan($profile, $project, $pageId, $feedback);
+            $plan = self::plan($profile, $project, $pageId, $feedback, false, Completion::searches($profile, 'page'));
             $content = Completion::run(
                 $profile,
                 'page',
@@ -99,18 +109,25 @@ final class PageGenerator
                 self::usedFor($project, $plan['page']),
             );
 
-            self::store($project, $plan['page'], $content);
-            $alive();
+            self::store($project, $plan['page'], $content, $before);
 
             // The page is written, paid for and stored by now. A check that
             // fails is reported in the log and costs the check, not the page.
             PageReviewer::runQuietly($profile, $project, $pageId);
 
-            return Pages::detail((int)$project['id'], $pageId);
+            return Pages::detail($projectId, $pageId);
         } catch (Throwable $e) {
-            self::fail($pageId, $e->getMessage());
+            if (!self::isSuperseded($e)) {
+                self::fail($pageId, $e->getMessage());
+            }
             throw $e;
         }
+    }
+
+    /** Whether a page was written by somebody else while a model was at it. See store(). */
+    public static function isSuperseded(Throwable $e): bool
+    {
+        return $e instanceof HttpException && ($e->extra()['superseded'] ?? false) === true;
     }
 
     /**
@@ -170,10 +187,21 @@ final class PageGenerator
      *
      * @param array<string,mixed> $profile
      * @param array<string,mixed> $project
+     * @param bool $queued for a batch, which writes all its pages at once: the ones before
+     *        this one are not there to be continued, and what is there on a
+     *        rewrite is the text the batch is about to replace
+     * @param bool $canSearch whether whoever writes the page has a web search. Told to look
+     *        things up without one, a model makes its sources up
      * @return array{page:array<string,mixed>,context:string[],shared:array{course:string,chapter:string},system:string,earlier:string[],user:string,research:bool,max_searches:int,effort:string}
      */
-    public static function plan(array $profile, array $project, int $pageId, string $feedback = ''): array
-    {
+    public static function plan(
+        array $profile,
+        array $project,
+        int $pageId,
+        string $feedback = '',
+        bool $queued = false,
+        bool $canSearch = true,
+    ): array {
         $projectId = (int)$project['id'];
         $pages = Pages::outline($projectId);
         $page = self::locate($pages, $pageId);
@@ -188,9 +216,10 @@ final class PageGenerator
             Pages::settings($page),
         ));
         $features = $details['features'];
+        $features['web_research'] = ($features['web_research'] ?? false) && $canSearch;
         $params = $details['params'];
 
-        $earlier = ($features['previous_pages'] ?? false) ? self::earlierPages($projectId, $library, $pages, $page) : [];
+        $earlier = !$queued && ($features['previous_pages'] ?? false) ? self::earlierPages($projectId, $library, $pages, $page) : [];
 
         $vars = self::vars($profile, $project, $page, $pages, $params, $feedback, $earlier !== []);
 
@@ -271,7 +300,7 @@ final class PageGenerator
             'system' => $system,
             'earlier' => $earlier,
             'user' => $user,
-            'research' => (bool)($features['web_research'] ?? false),
+            'research' => $features['web_research'],
             'max_searches' => max(0, (int)($params['research_max_searches'] ?? 0)),
             'effort' => (string)($params['page_effort'] ?? ''),
         ];
@@ -285,9 +314,11 @@ final class PageGenerator
      *
      * @param array<string,mixed> $project
      * @param array<string,mixed> $page
+     * @param string|null $before the text the page held when it was asked for. If it holds
+     *        another by now a person has written it, and theirs is kept.
      * @return array<string,mixed>
      */
-    public static function store(array $project, array $page, string $content): array
+    public static function store(array $project, array $page, string $content, ?string $before = null): array
     {
         $projectId = (int)$project['id'];
         $pageId = (int)$page['id'];
@@ -298,7 +329,16 @@ final class PageGenerator
         }
         $content = self::setPunctuation($project, $content);
 
-        Pages::update($pageId, ['content' => $content, 'status' => 'generated', 'error' => '', 'review' => '']);
+        $fields = ['content' => $content, 'status' => 'generated', 'error' => '', 'review' => ''];
+        if ($before === null) {
+            Pages::update($pageId, $fields);
+        } elseif (!Pages::updateFrom($pageId, $before, $fields)) {
+            throw new HttpException(
+                'You changed this page while it was being written, so your text was kept and the new one was not stored.',
+                409,
+                ['superseded' => true],
+            );
+        }
         Projects::touch($projectId);
 
         return Pages::detail($projectId, $pageId);
@@ -363,10 +403,13 @@ final class PageGenerator
         }
     }
 
-    /** Records a failure on the page, so the Content tab can show it. */
+    /**
+     * Records a failure on the page, so the Content tab can show it - unless
+     * somebody has written it in the meantime, which is not a page that failed.
+     */
     public static function fail(int $pageId, string $message): void
     {
-        Pages::update($pageId, ['status' => 'error', 'error' => mb_substr($message, 0, 500)]);
+        Pages::updateWhile($pageId, ['queued', 'generating', 'pending', 'error'], ['status' => 'error', 'error' => mb_substr($message, 0, 500)]);
     }
 
     /* ----------------------------------------------------------- internals */

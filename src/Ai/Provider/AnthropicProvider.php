@@ -10,6 +10,7 @@ use CourseForge\Ai\Batch\BatchItemResult;
 use CourseForge\Ai\Batch\BatchLimits;
 use CourseForge\Ai\Batch\BatchStatus;
 use CourseForge\Ai\Batch\Driver\AnthropicInlineBatch;
+use CourseForge\Ai\Batch\JsonlChunker;
 use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\HttpResult;
@@ -328,7 +329,9 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
         // readMessage() still treats a pause as a failure.
         for ($resumes = 0; $resumes < self::MAX_RESUMES && self::isPaused($res); $resumes++) {
             $payload = self::resumed($payload, $res);
-            $res = $this->post($payload);
+            $res = $this->patiently(function () use (&$payload): HttpResult {
+                return $this->post($payload);
+            });
         }
 
         $this->assertModelServed($res, $request->model);
@@ -340,7 +343,7 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
 
         $read = self::readMessage($message);
         if ($read['problem'] !== '') {
-            throw HttpException::badRequest($this->label() . ': ' . $read['problem']);
+            throw HttpException::badRequest($this->label() . ': ' . $read['problem'], $read['final'] ? ['final' => true] : []);
         }
 
         return $read['text'];
@@ -503,6 +506,7 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
     public function submitBatch(array $items): BatchHandle
     {
         $this->assertConfigured();
+        JsonlChunker::assertOne($this->batchLimits(), $items, $this->label());
 
         $rows = [];
         foreach ($items as $item) {
@@ -573,8 +577,10 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
      * because half a course page written into the database with no error beside
      * it is the failure that costs the most to find.
      *
+     * `final` where the same request would only buy the same answer again.
+     *
      * @param array<string,mixed> $message
-     * @return array{text:string,problem:string}
+     * @return array{text:string,problem:string,final:bool}
      */
     public static function readMessage(array $message): array
     {
@@ -584,7 +590,10 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
         // HTTP 200 whose content carries no usable text, and branching on the
         // stop reason first is the only way it is ever seen.
         if ($stop === 'refusal') {
-            return ['text' => '', 'problem' => self::refusal($message)];
+            // Declined by the model that was to stand in, because it was busy:
+            // that one is worth asking again.
+            $busy = is_string($message['stop_details']['recommended_model'] ?? null);
+            return ['text' => '', 'problem' => self::refusal($message), 'final' => !$busy];
         }
 
         $text = self::extractText($message);
@@ -593,6 +602,7 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
             return [
                 'text' => '',
                 'problem' => 'the answer contained no text' . self::because($stop) . '.',
+                'final' => in_array($stop, ['max_tokens', 'model_context_window_exceeded'], true),
             ];
         }
 
@@ -603,6 +613,7 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
                     . number_format(self::outputTokens($message)) . ' tokens (stop_reason=max_tokens). '
                     . 'Raise "Max tokens" for this slot - thinking tokens are drawn from the same ceiling, '
                     . 'and it is on by default on the current models.',
+                'final' => true,
             ];
         }
 
@@ -612,6 +623,7 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
                 'problem' => 'the prompt and the requested output together do not fit this model\'s context '
                     . 'window (stop_reason=model_context_window_exceeded). Shorten the course context or '
                     . 'lower "Max tokens".',
+                'final' => true,
             ];
         }
 
@@ -623,10 +635,21 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
                 'problem' => 'the model paused before finishing the answer (stop_reason=pause_turn), '
                     . 'so the page would have been stored half written. Generate this page live, or lower '
                     . 'the number of searches it may make.',
+                'final' => true,
             ];
         }
 
-        return ['text' => $text, 'problem' => ''];
+        // A reason nobody has told this release about is no proof of a page.
+        if (!in_array($stop, ['', 'end_turn', 'stop_sequence'], true)) {
+            return [
+                'text' => '',
+                'problem' => 'the model stopped for a reason CourseForge does not know (stop_reason='
+                    . mb_substr($stop, 0, 60) . '), so the page may be unfinished and was not stored.',
+                'final' => false,
+            ];
+        }
+
+        return ['text' => $text, 'problem' => '', 'final' => false];
     }
 
     /* ------------------------------------------------------------ internals */
@@ -861,6 +884,11 @@ final class AnthropicProvider extends HttpProvider implements BatchCapable, Sear
     /* ------------------------------------------------------- SearchCapable */
 
     public function supportsSearch(): bool
+    {
+        return true;
+    }
+
+    public function searchesInQueue(): bool
     {
         return true;
     }

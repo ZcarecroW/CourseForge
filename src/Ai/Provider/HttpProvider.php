@@ -8,7 +8,7 @@ use CourseForge\Support\Config;
 use CourseForge\Support\Http;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\HttpResult;
-use CourseForge\Support\Text;
+use CourseForge\Support\Runtime;
 use Throwable;
 
 /**
@@ -21,6 +21,9 @@ use Throwable;
  */
 abstract class HttpProvider implements Provider
 {
+    /** How often a request that follows on from a paid one is tried again. See patiently(). */
+    private const PATIENT_TRIES = 4;
+
     protected readonly string $baseUrl;
     protected readonly string $apiKey;
 
@@ -73,12 +76,37 @@ abstract class HttpProvider implements Provider
             // resumed search and the second half of a long answer as much as
             // the first request. See Usage.
             Usage::note($res->data);
+            Runtime::stillWorking();
             return $res;
         } catch (Throwable $e) {
             throw HttpException::badRequest(
                 $this->label() . ': the request to ' . $url . ' crashed – ' . $e->getMessage()
             );
         }
+    }
+
+    /**
+     * Sends a request again while the provider is too busy to take it, for the
+     * later requests of one answer: what the first of them brought is paid for,
+     * and giving up here would pay for it a second time.
+     *
+     * Only a refusal is repeated. An answer that got lost on its way may have
+     * been given, and is a failure like any other.
+     *
+     * @param callable():HttpResult $send
+     */
+    protected function patiently(callable $send): HttpResult
+    {
+        $res = $send();
+        for ($try = 1; $try <= self::PATIENT_TRIES; $try++) {
+            $trouble = $res->trouble();
+            if (!isset($trouble['retry_after']) || isset($trouble['uncertain'])) {
+                break;
+            }
+            sleep(min(60, max($trouble['retry_after'], 5 * 2 ** ($try - 1))));
+            $res = $send();
+        }
+        return $res;
     }
 
     /** Raw GET, for result payloads that are not JSON (batch output is JSONL). */

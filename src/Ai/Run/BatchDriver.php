@@ -90,19 +90,28 @@ final class BatchDriver
         string $model,
     ): void {
         $items = [];
+        // The research decision has to travel into the queue too - and so does
+        // the answer to whether the queue can search. A page told to look
+        // things up by a queue that has no search comes back tomorrow with
+        // sources nobody read.
+        $canSearch = Completion::searches($profile, 'page', true);
+        // The shared part is one text, built anew for every page. Held once, a
+        // course of hundreds of pages fits into memory; held for each of them
+        // it did not, and the process died with the run half begun.
+        $seen = [];
+        $once = static function (string $text) use (&$seen): string {
+            return $seen[$text] ??= $text;
+        };
         foreach ($pageIds as $pageId) {
-            $plan = PageGenerator::plan($profile, $project, $pageId);
-            // The research decision has to travel into the queue too. A page
-            // queued with it on and submitted without it comes back tomorrow
-            // written from memory, and nothing about the result says so.
+            $plan = PageGenerator::plan($profile, $project, $pageId, queued: true, canSearch: $canSearch);
             $request = Completion::request(
                 $profile,
                 'page',
-                $plan['system'],
+                $once($plan['system']),
                 $plan['user'],
                 $plan['research'],
                 $plan['max_searches'],
-                $plan['context'],
+                array_map($once, $plan['context']),
                 $plan['earlier'],
                 $plan['effort'],
             );
@@ -133,6 +142,9 @@ final class BatchDriver
             );
             if (!$recorded) {
                 throw new RuntimeException('the run was stopped while the batch was on its way');
+            }
+            if (is_string($handle->ref['note'] ?? null)) {
+                Runs::update($runId, ['error' => mb_substr($handle->ref['note'], 0, 500)]);
             }
         } catch (Throwable $e) {
             // The provider has the batch and the database does not. The
@@ -186,7 +198,14 @@ final class BatchDriver
             return Runs::summary($run);
         }
         if ((string)$run['remote_id'] === '') {
-            return Runs::summary($run); // a reservation that never reached a provider
+            // On its way to the provider - or left behind by a request that
+            // died while it was sending. Nothing would ever take the pages back.
+            if ((Runs::options($run)['prepare'] ?? false) !== true
+                && (int)$run['created_at'] < time() - 2 * max(1800, Config::int('app.ai_timeout_seconds', 1800))) {
+                self::giveUp($run, 'The request that was sending this batch was cut short, so CourseForge does not know whether '
+                    . 'the provider has it. Look at its console before you start these pages again.');
+            }
+            return Runs::summary(Runs::require($username, $runId));
         }
 
         $handle = self::handle($run);
@@ -195,20 +214,30 @@ final class BatchDriver
             return Runs::summary(Runs::require($username, $runId));
         }
 
+        // Written down before anything is asked. A poll that takes the whole
+        // process with it - out of memory, out of time - would otherwise be the
+        // first thing the next tick does again, and the one after that.
+        $failures = (int)($run['poll_failures'] ?? 0);
+        Runs::update($runId, ['polled_at' => time(), 'poll_failures' => $failures + 1]);
+
         try {
             $provider = self::providerFor($username, $run);
-        } catch (HttpException $e) {
-            // The profile or the account inside it is gone. That does not fix
-            // itself, so the run ends here rather than being retried by cron
-            // every minute until somebody notices.
-            self::abandon($runId, $e->getMessage());
-            return Runs::summary(Runs::require($username, $runId));
         } catch (Throwable $e) {
-            Runs::update($runId, ['error' => mb_substr($e->getMessage(), 0, 500), 'polled_at' => time()]);
+            // The profile or the account inside it is gone, or cannot be read.
+            // The batch is not: it runs on at the provider, and its answers are
+            // there to collect once the account is back. Stopping the run is
+            // what gives it up, and that is for a person to decide.
+            Runs::update($runId, ['error' => mb_substr($e->getMessage() . ' The batch is still at the provider: put the '
+                . 'AI account back into the profile to collect it, or stop the run to give it up.', 0, 500)]);
             return Runs::summary(Runs::require($username, $runId));
         }
 
-        $status = $provider->pollBatch($handle);
+        try {
+            $status = $provider->pollBatch($handle);
+        } catch (Throwable $e) {
+            Runs::update($runId, ['error' => mb_substr('The provider could not be asked about this batch. ' . $e->getMessage(), 0, 500)]);
+            throw $e;
+        }
 
         // Whatever the poll learned goes back into the handle before anything
         // else touches it: on OpenAI this is the only call that ever reports
@@ -244,6 +273,7 @@ final class BatchDriver
             'remote_state' => (string)$status->rawState,
             'counts' => json_encode($status->counts, JSON_UNESCAPED_SLASHES) ?: '{}',
             'polled_at' => time(),
+            'poll_failures' => 0,
             'error' => $status->error,
         ] + ($status->ref !== [] ? ['remote_ref' => $handle->refJson()] : [])
           + (!$status->finished() ? ['status' => Runs::RUNNING] : []));
@@ -291,13 +321,21 @@ final class BatchDriver
 
         try {
             $provider = self::providerFor($username, $run);
+        } catch (Throwable $e) {
+            // Nobody left to ask, and somebody who wants it closed.
+            self::abandon($runId, 'Stopped. ' . $e->getMessage() . ' The batch could not be cancelled and may still be running at the provider.');
+            return Runs::summary(Runs::require($username, $runId)) + ['canceled' => false, 'message' => 'The run is closed here. '
+                . 'The batch could not be cancelled, because the AI account it was sent with is gone.'];
+        }
+
+        try {
             $handle = self::handle($run);
             $status = $provider->pollBatch($handle);
             $handle->mergeRef($status->ref);
 
             if ($status->finished()) {
                 // Too late to cancel, and that is good news: collect it instead.
-                self::settle($username, $run, $provider, $handle, $status);
+                self::settle($username, $run, $provider, $handle, $status, stopping: true);
                 Projects::touch((int)$run['project_id']);
                 return Runs::summary(Runs::require($username, $runId));
             }
@@ -328,7 +366,14 @@ final class BatchDriver
                 return Runs::summary(Runs::require($username, $runId)) + ['canceled' => false, 'message' => $why];
             }
 
-            $provider->cancelBatch($handle);
+            if (!$provider->cancelBatch($handle)) {
+                $why = $provider->label() . ' refused to stop this batch. It runs on there and the run stays open, '
+                    . 'so that its pages are collected when it is done.';
+                Runs::update($runId, ['error' => mb_substr($why, 0, 500)]);
+                Projects::touch((int)$run['project_id']);
+
+                return Runs::summary(Runs::require($username, $runId)) + ['canceled' => false, 'message' => $why];
+            }
         } catch (Throwable $e) {
             // Nothing below this point is reversible: it settles every pending
             // item as canceled and closes the run for good. Doing that after a
@@ -392,7 +437,15 @@ final class BatchDriver
      * written - settling one is guarded - and the rest are collected on the
      * next poll.
      *
+     * A download that worked and held nothing is not an answer either. A batch
+     * the provider calls done has at least one line in it, if only to say what
+     * went wrong; none at all is a provider that has not finished writing its
+     * results, or a page that is not the results. Read as "no answers", it
+     * wrote off every page of a batch that had been paid for, and closed the
+     * run so that nobody would ask again.
+     *
      * @param array<string,mixed> $run
+     * @param bool $stopping somebody wants the run closed, whatever there is to collect
      */
     private static function settle(
         string $username,
@@ -400,16 +453,28 @@ final class BatchDriver
         BatchCapable $provider,
         BatchHandle $handle,
         BatchStatus $status,
+        bool $stopping = false,
     ): void {
         $runId = (int)$run['id'];
 
         if ($status->hasResults()) {
             try {
-                self::apply($username, $run, $provider->fetchBatchResults($handle));
+                $lines = self::apply($username, $run, $provider->fetchBatchResults($handle));
+                if ($lines === 0 && !$stopping && $status->state === BatchStatus::DONE && Runs::pendingItems($runId) !== []) {
+                    Runs::update($runId, [
+                        'error' => 'The provider says this batch is done, but has handed over no answers yet. They are asked '
+                            . 'for again. If that goes on, look at the batch in the provider\'s console, or stop the run to '
+                            . 'give it up.',
+                        'polled_at' => time(),
+                        'poll_failures' => (int)($run['poll_failures'] ?? 0) + 1,
+                    ]);
+                    return;
+                }
             } catch (Throwable $e) {
                 Runs::update($runId, [
                     'error' => 'The results could not be downloaded: ' . mb_substr($e->getMessage(), 0, 400),
                     'polled_at' => time(),
+                    'poll_failures' => (int)($run['poll_failures'] ?? 0) + 1,
                 ]);
                 return; // stays open; the next poll tries again
             }
@@ -447,6 +512,11 @@ final class BatchDriver
                     PageGenerator::fail((int)$item['page_id'], $why);
                 }
             }
+            try {
+                $provider->releaseBatch($handle); // a file that was refused is left behind like one that was read
+            } catch (Throwable $e) {
+                Runtime::log('batch.release', $e);
+            }
         }
 
         Runs::update($runId, [
@@ -470,8 +540,9 @@ final class BatchDriver
      *
      * @param array<string,mixed> $run
      * @param iterable<string,BatchItemResult> $results
+     * @return int how many lines there were, whoever they belonged to
      */
-    private static function apply(string $username, array $run, iterable $results): void
+    private static function apply(string $username, array $run, iterable $results): int
     {
         $runId = (int)$run['id'];
         $projectId = (int)$run['project_id'];
@@ -484,7 +555,7 @@ final class BatchDriver
 
         $written = [];
         try {
-            self::applyAll($run, $project, $results, $outstanding, $written);
+            return self::applyAll($run, $project, $results, $outstanding, $written);
         } finally {
             // A batch cannot check its own pages: its answers arrive together,
             // and the check is a request of its own. The worker does it
@@ -507,12 +578,14 @@ final class BatchDriver
      * @param array<string,int> $outstanding custom id => page id
      * @param int[] $written the pages stored so far
      */
-    private static function applyAll(array $run, array $project, iterable $results, array $outstanding, array &$written): void
+    private static function applyAll(array $run, array $project, iterable $results, array $outstanding, array &$written): int
     {
         $runId = (int)$run['id'];
         $projectId = (int)$run['project_id'];
+        $lines = 0;
 
         foreach ($results as $result) {
+            $lines++;
             $customId = $result->customId;
             if (!isset($outstanding[$customId])) {
                 continue; // not ours, or settled by somebody who polled first
@@ -520,16 +593,19 @@ final class BatchDriver
             $pageId = $outstanding[$customId];
             unset($outstanding[$customId]);
 
-            // Before the answer is judged: a page that was refused or cut off
-            // has been billed like any other.
-            if ($result->usage !== null) {
-                UsageLog::record(
-                    ['project_id' => $projectId, 'page_id' => $pageId, 'kind' => 'page'],
-                    (string)$run['model'],
-                    Usage::read($result->usage),
-                    true,
-                );
-            }
+            // Filed whatever the answer is worth - a page that was refused or
+            // cut off has been billed like any other - and only by whoever
+            // settles it, or two polls at once file every page twice.
+            $bill = static function () use ($result, $run, $projectId, $pageId): void {
+                if ($result->usage !== null) {
+                    UsageLog::record(
+                        ['project_id' => $projectId, 'page_id' => $pageId, 'kind' => 'page'],
+                        (string)$run['model'],
+                        Usage::read($result->usage),
+                        true,
+                    );
+                }
+            };
 
             if (!$result->succeeded()) {
                 $why = $result->errorMessage();
@@ -545,6 +621,7 @@ final class BatchDriver
                 if (!Runs::settleItem($runId, $customId, $status, $why)) {
                     continue;
                 }
+                $bill();
                 // A line the provider marked cancelled is a page that was
                 // stopped, not one that failed: Anthropic reports the requests
                 // a cancel cut short inside an otherwise ended batch.
@@ -558,35 +635,52 @@ final class BatchDriver
 
             $page = Pages::find($projectId, $pageId);
             if ($page === null) {
-                Runs::settleItem($runId, $customId, 'errored', 'The page no longer exists.');
+                if (Runs::settleItem($runId, $customId, 'errored', 'The page no longer exists.')) {
+                    $bill();
+                }
                 continue;
             }
 
             // The page is only still ours if nobody touched it while the batch
             // ran. A page rewritten by hand, or generated live, has left
-            // 'queued' - and a day-old answer must not overwrite that.
-            if ((string)$page['status'] !== 'queued') {
-                Runs::settleItem(
+            // 'queued' - and a day-old answer must not overwrite that. One that
+            // holds no text was not written by anybody, whatever its status
+            // says: a live attempt that failed is no reason to throw away an
+            // answer that has been paid for.
+            $elsewhere = (string)$page['status'] === 'generating'
+                || ((string)$page['status'] === 'generated' && trim((string)$page['content']) !== '');
+            if ($elsewhere) {
+                if (Runs::settleItem(
                     $runId,
                     $customId,
                     'superseded',
                     'The page was written another way while the batch was queued, so this answer was discarded.'
-                );
+                )) {
+                    $bill();
+                }
                 continue;
             }
 
             try {
-                Db::transaction(static function () use ($runId, $customId, $project, $page, $result): void {
-                    if (Runs::settleItem($runId, $customId, Runs::ITEM_DONE)) {
-                        PageGenerator::store($project, $page, $result->content());
+                $mine = Db::transaction(static function () use ($runId, $customId, $project, $page, $result): bool {
+                    if (!Runs::settleItem($runId, $customId, Runs::ITEM_DONE)) {
+                        return false;
                     }
+                    PageGenerator::store($project, $page, $result->content(), (string)$page['content']);
+                    return true;
                 });
-                $written[] = $pageId;
+                if ($mine) {
+                    $bill();
+                    $written[] = $pageId;
+                }
             } catch (Throwable $e) {
-                Runs::settleItem($runId, $customId, 'errored', $e->getMessage());
-                PageGenerator::fail($pageId, $e->getMessage());
+                if (Runs::settleItem($runId, $customId, PageGenerator::isSuperseded($e) ? 'superseded' : 'errored', $e->getMessage())) {
+                    $bill();
+                    PageGenerator::fail($pageId, $e->getMessage());
+                }
             }
         }
+        return $lines;
     }
 
     /** Whether a failed request may have been carried out. See HttpResult::trouble(). */
@@ -648,7 +742,19 @@ final class BatchDriver
 
         $project = Projects::require($username, (int)$run['project_id']);
         $profile = Profiles::data($username, (int)$run['profile_id']);
+        // Planning takes a while, and a page somebody wrote in the meantime is
+        // not sent: its answer would be paid for and thrown away.
+        foreach (Runs::pendingItems($runId) as $item) {
+            if ((string)(Pages::find((int)$run['project_id'], (int)$item['page_id'])['status'] ?? '') !== 'queued') {
+                Runs::settleItem($runId, (string)$item['custom_id'], 'superseded',
+                    'The page was written another way before the batch was sent, so it was left as it is.');
+            }
+        }
         $pageIds = array_map(static fn(array $item): int => (int)$item['page_id'], Runs::pendingItems($runId));
+        if ($pageIds === []) {
+            Runs::update($runId, ['status' => Runs::COMPLETED, 'finished_at' => time(), 'error' => '']);
+            return;
+        }
         $missing = RunManager::unplannedChapters($project, $pageIds);
 
         if ($missing !== []) {
@@ -725,9 +831,8 @@ final class BatchDriver
      */
     private static function release(int $projectId, int $pageId): void
     {
-        $page = Pages::find($projectId, $pageId);
-        if ($page !== null && (string)$page['status'] === 'queued') {
-            Pages::update($pageId, ['status' => 'pending', 'error' => '']);
+        if ((string)(Pages::find($projectId, $pageId)['status'] ?? '') === 'queued') {
+            Pages::release($pageId);
         }
     }
 

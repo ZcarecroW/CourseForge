@@ -15,7 +15,6 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
-use CourseForge\Ai\AiRequest;
 use CourseForge\Ai\Batch\BatchHandle;
 use CourseForge\Ai\Batch\BatchItemResult;
 use CourseForge\Ai\Batch\BatchStatus;

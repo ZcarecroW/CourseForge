@@ -33,6 +33,29 @@ final class Runtime
         ignore_user_abort(true);
     }
 
+    /** @var (\Closure():void)|null what a worker does to say it is still there */
+    private static ?\Closure $alive = null;
+
+    /**
+     * Has something done after every request to a provider, until called with
+     * null. A page can take many of them - a search that is resumed, an answer
+     * fetched in parts, the plan before it and the check after it - and a
+     * worker that says nothing in between is taken for dead.
+     *
+     * @param (\Closure():void)|null $alive
+     */
+    public static function whileWorking(?\Closure $alive): void
+    {
+        self::$alive = $alive;
+    }
+
+    public static function stillWorking(): void
+    {
+        if (self::$alive !== null) {
+            (self::$alive)();
+        }
+    }
+
     public static function isLongRequest(): bool
     {
         return self::$long;

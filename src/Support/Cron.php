@@ -73,10 +73,17 @@ final class Cron
         }
 
         // 2. Collect finished provider batches, for every user on the install.
+        //    With other work waiting they have half of the tick: a provider
+        //    that is slow to answer must not be all that a tick gets done.
+        $waiting = Runs::open('', Runs::MODE_LIVE) !== [] || Tasks::open() !== [];
+        $batchDeadline = $waiting ? min($deadline, $started + $budget / 2) : $deadline;
         foreach (self::usernames() as $username) {
             foreach (Runs::open($username, Runs::MODE_BATCH) as $run) {
-                if (microtime(true) >= $deadline) {
+                if (microtime(true) >= $batchDeadline) {
                     break 2;
+                }
+                if (!Runs::pollDue($run)) {
+                    continue;
                 }
                 try {
                     RunManager::poll($username, (int)$run['id']);

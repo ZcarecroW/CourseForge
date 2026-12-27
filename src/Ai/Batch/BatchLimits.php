@@ -28,6 +28,13 @@ final class BatchLimits
 {
     public const MEGABYTE = 1048576;
 
+    /**
+     * How many copies of a submission exist at once while it is put together
+     * and sent: the prompts, the rows made of them, the encoded body, the
+     * request around it, and libcurl's own.
+     */
+    private const COPIES = 5;
+
     public function __construct(
         public readonly int $maxRequests,
         public readonly int $maxBytes,
@@ -50,6 +57,37 @@ final class BatchLimits
     public static function conservative(): self
     {
         return new self(50000, 200 * self::MEGABYTE);
+    }
+
+    /**
+     * A provider's ceiling, lowered to what this process can put together.
+     *
+     * The body is not streamed and cannot be from here: a shared host is the
+     * last place to depend on a writable temp file, so it is built as a string,
+     * and COPIES of it exist at once. A 200 MB submission therefore wants a
+     * gigabyte of memory limit; what it actually does on a default install is
+     * exhaust the limit part way through, after the hours of prompt assembly
+     * that came first and with nothing to show for them.
+     *
+     * So the ceiling is read from `memory_limit` as well as from the provider's
+     * documentation, and it fails in the direction of a sentence somebody can
+     * act on, or of a submission sent in more parts. No limit, or one that
+     * cannot be read, is taken at its word: whoever removed it has answered
+     * this question.
+     */
+    public static function affordable(int $providerBytes): int
+    {
+        $raw = strtolower(trim((string)ini_get('memory_limit')));
+        if ($raw === '' || (int)$raw <= 0) {
+            return $providerBytes;
+        }
+        $limit = (int)$raw * match (substr($raw, -1)) {
+            'g' => 1024 * self::MEGABYTE,
+            'm' => self::MEGABYTE,
+            'k' => 1024,
+            default => 1,
+        };
+        return max(self::MEGABYTE, min($providerBytes, intdiv($limit, self::COPIES)));
     }
 
     /** The same limits with a smaller file ceiling, for retrying a 413. */

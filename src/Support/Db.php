@@ -692,6 +692,12 @@ final class Db
         // When a page that failed may be tried again. Zero, as on every row
         // before, is "at once".
         self::ensureColumn($pdo, 'batch_items', 'retry_at', 'INTEGER NOT NULL DEFAULT 0');
+        // How often a provider had no time for this page. Not attempts: those
+        // are for what goes wrong with the page itself.
+        self::ensureColumn($pdo, 'batch_items', 'waits', 'INTEGER NOT NULL DEFAULT 0');
+        // Polls of a batch that failed in a row, which decide how long the
+        // scheduler waits before the next.
+        self::ensureColumn($pdo, 'batch_jobs', 'poll_failures', 'INTEGER NOT NULL DEFAULT 0');
         // When CourseForge last asked a wiki to create an item it has no id
         // for. A create whose answer got lost may have worked, and the next
         // push looks for what it left before it creates another.

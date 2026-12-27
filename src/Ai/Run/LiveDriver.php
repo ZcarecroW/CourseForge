@@ -13,6 +13,7 @@ use CourseForge\Support\Config;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Lock;
+use CourseForge\Support\Runtime;
 use Throwable;
 
 /**
@@ -101,7 +102,12 @@ final class LiveDriver
                 }
                 $claimed++;
 
-                $outcome = self::writeOne($item);
+                Runtime::whileWorking(self::heartbeat($item));
+                try {
+                    $outcome = self::writeOne($item);
+                } finally {
+                    Runtime::whileWorking(null);
+                }
                 if ($outcome === true) {
                     $written++;
                 } elseif ($outcome === false) {
@@ -163,9 +169,7 @@ final class LiveDriver
         $customId = (string)$item['custom_id'];
         $username = (string)$item['username'];
         $projectId = (int)$item['project_id'];
-        $attempts = (int)$item['attempts'];
         $owner = (string)($item['owner'] ?? '');
-        $maxAttempts = max(1, Config::int('app.cron_max_attempts', 3));
 
         try {
             // The page is only still this run's if nobody touched it since it
@@ -201,12 +205,15 @@ final class LiveDriver
             // PageGenerator does the whole live path: it marks the page as
             // generating, builds the prompt from the page as it stands right
             // now, sends it, and stores the answer.
-            PageGenerator::run($profile, $project, $pageId, alive: self::heartbeat($runId, $customId, $owner));
+            PageGenerator::run($profile, $project, $pageId, taken: true);
         } catch (Throwable $e) {
-            self::recordFailure(
-                $runId, $customId, $projectId, $pageId, self::isFinal($e) ? $maxAttempts : $attempts, $maxAttempts,
-                $e->getMessage(), $owner, self::busyFor($e),
-            );
+            if (PageGenerator::isSuperseded($e)) {
+                Runs::settleItem($runId, $customId, 'superseded', 'Somebody wrote this page while the model was at it, so their text was kept.',
+                    Runs::ITEM_WORKING, $owner);
+                Runs::closeIfDone($runId);
+                return null;
+            }
+            self::recordFailure($item, $e);
             Runs::closeIfDone($runId);
             return false;
         }
@@ -227,11 +234,13 @@ final class LiveDriver
     /**
      * Says between the requests of one page that somebody is still at it: the
      * page stays this worker's, and so does its slot.
+     *
+     * @param array<string,mixed> $item
      */
-    private static function heartbeat(int $runId, string $customId, string $owner): \Closure
+    private static function heartbeat(array $item): \Closure
     {
-        return static function () use ($runId, $customId, $owner): void {
-            Runs::touchItem($runId, $customId, $owner);
+        return static function () use ($item): void {
+            Runs::touchItem((int)$item['job_id'], (string)$item['custom_id'], (string)($item['owner'] ?? ''));
             if (self::$keepSlot !== null) {
                 (self::$keepSlot)();
             }
@@ -242,20 +251,32 @@ final class LiveDriver
      * The seconds a provider that is too busy asked to be left alone for, 0
      * when it named none, and null for a failure that is not of that kind.
      * See HttpResult::trouble().
+     *
+     * A request whose answer got lost is not of that kind, however busy the
+     * provider was. It may have been carried out, and it is charged for if it
+     * was - so it is an attempt like any other, and not one of twenty.
      */
     public static function busyFor(Throwable $e): ?int
     {
         $wait = $e instanceof HttpException ? ($e->extra()['retry_after'] ?? null) : null;
-        return is_int($wait) ? $wait : null;
+        return is_int($wait) && !self::isLost($e) ? $wait : null;
+    }
+
+    /** Whether the request may have been carried out although no answer to it arrived. */
+    private static function isLost(Throwable $e): bool
+    {
+        return $e instanceof HttpException && ($e->extra()['uncertain'] ?? false) === true;
     }
 
     /**
      * Whether trying again is pointless: CourseForge itself turned the request
-     * down - no model chosen, no key, a page too large - and will do so again.
+     * down - no model chosen, no key, a page too large - or the answer to it
+     * was an answer - cut off at the limit that is set, or refused - and the
+     * same request would only buy the same one again.
      */
     public static function isFinal(Throwable $e): bool
     {
-        return $e instanceof HttpException && $e->status() === 422;
+        return $e instanceof HttpException && ($e->status() === 422 || ($e->extra()['final'] ?? false) === true);
     }
 
     /**
@@ -297,8 +318,7 @@ final class LiveDriver
             Runs::settleItem($runId, $customId, Runs::ITEM_DONE, '', Runs::ITEM_WORKING, $owner);
             self::clearError($runId);
         } catch (Throwable $e) {
-            if (self::isFinal($e)
-                || !self::tryLater($runId, $customId, (int)$item['attempts'], $e->getMessage(), $owner, self::busyFor($e))) {
+            if (!self::mayTryAgain($item, $e) || !self::tryLater($item, $e)) {
                 Runs::settleItem($runId, $customId, 'errored', $e->getMessage(), Runs::ITEM_WORKING, $owner);
             }
             Runs::closeIfDone($runId);
@@ -325,23 +345,23 @@ final class LiveDriver
      * scheduler long ago decided was dead. A settle that is refused means
      * another attempt owns the page now, and the right thing is to say nothing
      * at all about it.
+     *
+     * @param array<string,mixed> $item a row from Runs::claimNextItem()
      */
-    private static function recordFailure(
-        int $runId,
-        string $customId,
-        int $projectId,
-        int $pageId,
-        int $attempts,
-        int $maxAttempts,
-        string $message,
-        string $owner = '',
-        ?int $busy = null,
-    ): void {
-        if ($attempts < ($busy === null ? $maxAttempts : max($maxAttempts, self::BUSY_ATTEMPTS))) {
-            if (self::tryLater($runId, $customId, $attempts, $message, $owner, $busy)) {
+    private static function recordFailure(array $item, Throwable $e): void
+    {
+        $runId = (int)$item['job_id'];
+        $customId = (string)$item['custom_id'];
+        $projectId = (int)$item['project_id'];
+        $pageId = (int)$item['page_id'];
+        $owner = (string)($item['owner'] ?? '');
+        $message = $e->getMessage();
+
+        if (self::mayTryAgain($item, $e)) {
+            if (self::tryLater($item, $e)) {
                 // PageGenerator::run has already stamped the page as failed;
                 // put it back in the queue so the tab shows it as waiting.
-                self::requeuePage($projectId, $pageId);
+                self::requeuePage($pageId);
                 return;
             }
             // No queue left to go back into. Either somebody else holds the
@@ -359,40 +379,77 @@ final class LiveDriver
         // Content tab while the run panel reports it written.
         if (Runs::settleItem($runId, $customId, 'errored', $message, Runs::ITEM_WORKING, $owner)) {
             PageGenerator::fail($pageId, $message);
+            if ($e instanceof HttpException && ($e->extra()['plan'] ?? false) === true) {
+                self::failChapter($item, $message);
+            }
         }
     }
 
     /**
+     * Ends the pages still waiting behind one whose chapter could not be
+     * planned. Each of them would have asked for the same plan as often as
+     * this one did, and paid for every one of those requests.
+     *
+     * @param array<string,mixed> $item
+     */
+    private static function failChapter(array $item, string $why): void
+    {
+        $chapter = (int)(Pages::find((int)$item['project_id'], (int)$item['page_id'])['chapter_id'] ?? 0);
+        foreach (Runs::pendingItems((int)$item['job_id']) as $other) {
+            if ((string)$other['status'] !== Runs::ITEM_PENDING
+                || (int)(Pages::find((int)$item['project_id'], (int)$other['page_id'])['chapter_id'] ?? 0) !== $chapter) {
+                continue;
+            }
+            if (Runs::settleItem((int)$item['job_id'], (string)$other['custom_id'], 'errored', $why, Runs::ITEM_PENDING)) {
+                PageGenerator::fail((int)$other['page_id'], $why);
+            }
+        }
+    }
+
+    /**
+     * Whether a page has a turn left after this failure: the attempts in the
+     * settings for what went wrong with it, and rather more patience with a
+     * provider that had no time. The two are counted apart, so that an evening
+     * of rate limits does not leave a page one mishap away from being given up.
+     *
+     * @param array<string,mixed> $item
+     */
+    private static function mayTryAgain(array $item, Throwable $e): bool
+    {
+        if (self::isFinal($e)) {
+            return false;
+        }
+        return self::busyFor($e) !== null
+            ? (int)($item['waits'] ?? 0) < self::BUSY_ATTEMPTS
+            : (int)$item['attempts'] < max(1, Config::int('app.cron_max_attempts', 3));
+    }
+
+    /**
      * Puts a claimed page back into the queue with the time it may be tried
-     * again. False when it has had its attempts, or is not this worker's.
+     * again. False when it is not this worker's any more.
      *
      * A provider that is too busy is too busy for the other pages of the run
      * as well. They are held back until it is worth asking again, so that one
      * page a minute finds out rather than all of them, and the run says what
-     * it is waiting for. Other runs, which may go through another provider or
-     * another account, are not touched.
+     * it is waiting for. The same goes for answers that got lost, where each
+     * page that finds out may be paid for. Other runs, which may go through
+     * another provider or another account, are not touched.
+     *
+     * @param array<string,mixed> $item
      */
-    private static function tryLater(
-        int $runId,
-        string $customId,
-        int $attempts,
-        string $message,
-        string $owner,
-        ?int $busy,
-    ): bool {
-        $most = max(1, Config::int('app.cron_max_attempts', 3));
-        if ($attempts >= ($busy === null ? $most : max($most, self::BUSY_ATTEMPTS))) {
-            return false;
+    private static function tryLater(array $item, Throwable $e): bool
+    {
+        $runId = (int)$item['job_id'];
+        $busy = self::busyFor($e);
+        $turn = $busy !== null ? (int)($item['waits'] ?? 0) + 1 : (int)$item['attempts'];
+        $requeued = Runs::requeueItem(
+            $runId, (string)$item['custom_id'], $e->getMessage(), (string)($item['owner'] ?? ''), self::retryIn($turn, $busy), $busy !== null,
+        );
+        if ($requeued && ($busy !== null || self::isLost($e))) {
+            Runs::pause($runId, max(60, min(900, $busy ?? 0)));
+            Runs::update($runId, ['error' => mb_substr('Waiting for the provider and trying again by itself. ' . $e->getMessage(), 0, 500)]);
         }
-        $wait = self::retryIn($attempts, $busy);
-        if (!Runs::requeueItem($runId, $customId, $message, $owner, $wait)) {
-            return false;
-        }
-        if ($busy !== null) {
-            Runs::pause($runId, max(60, min(900, $busy)));
-            Runs::update($runId, ['error' => mb_substr('Waiting for the provider and trying again by itself. ' . $message, 0, 500)]);
-        }
-        return true;
+        return $requeued;
     }
 
     /**
@@ -417,7 +474,11 @@ final class LiveDriver
         $maxAttempts = max(1, Config::int('app.cron_max_attempts', 3));
         $released = 0;
 
-        foreach (Runs::staleItems(max(120, Config::int('app.cron_item_timeout_seconds', 1800))) as $item) {
+        // Never less than one request may take: the worker says it is there
+        // after each of them and cannot during one, and a page handed on
+        // while it is being written is paid for twice.
+        $stale = max(120, Config::int('app.cron_item_timeout_seconds', 1800), Config::int('app.ai_timeout_seconds', 1800) + 60);
+        foreach (Runs::staleItems($stale) as $item) {
             $runId = (int)$item['job_id'];
             $pageId = (int)$item['page_id'];
             $customId = (string)$item['custom_id'];
@@ -442,7 +503,7 @@ final class LiveDriver
             if ((int)$item['attempts'] < $maxAttempts) {
                 if (Runs::requeueItem($runId, $customId, '', $owner)) {
                     if ((string)($item['slot'] ?? '') !== Runs::SLOT_REVIEW) {
-                        self::requeuePage($projectId, $pageId);
+                        self::requeuePage($pageId);
                     }
                     $released++;
                 } elseif (self::releaseFromStoppedRun($runId, $customId, $projectId, $pageId, Runs::ITEM_WORKING, $owner)) {
@@ -512,10 +573,7 @@ final class LiveDriver
         // with nothing working on it, is the symptom nobody ever traces back to
         // here. Anything else is left as it is: an attempt that failed keeps its
         // error, and a page written another way keeps what it says.
-        $page = Pages::find($projectId, $pageId);
-        if ($page !== null && in_array((string)$page['status'], ['queued', 'generating'], true)) {
-            Pages::update($pageId, ['status' => 'pending', 'error' => '']);
-        }
+        Pages::release($pageId);
         return true;
     }
 
@@ -532,11 +590,13 @@ final class LiveDriver
         )->rowCount() > 0;
     }
 
-    /** Puts a page back into the queue, whatever a half-finished attempt left it as. */
-    private static function requeuePage(int $projectId, int $pageId): void
+    /**
+     * Puts a page back into the queue as a failed attempt left it. One a
+     * person has written since is not waiting for anything: its turn comes, is
+     * found to have been taken, and costs nothing.
+     */
+    private static function requeuePage(int $pageId): void
     {
-        if (Pages::find($projectId, $pageId) !== null) {
-            Pages::update($pageId, ['status' => 'queued', 'error' => '']);
-        }
+        Pages::updateWhile($pageId, ['error', 'generating', 'queued'], ['status' => 'queued', 'error' => '']);
     }
 }

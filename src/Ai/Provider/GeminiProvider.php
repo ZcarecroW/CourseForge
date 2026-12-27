@@ -10,6 +10,7 @@ use CourseForge\Ai\Batch\BatchItemResult;
 use CourseForge\Ai\Batch\BatchLimits;
 use CourseForge\Ai\Batch\BatchStatus;
 use CourseForge\Ai\Batch\Driver\GeminiLroBatch;
+use CourseForge\Ai\Batch\JsonlChunker;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\HttpResult;
 use CourseForge\Support\Runtime;
@@ -228,7 +229,7 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
     {
         return new BatchLimits(
             self::BATCH_MAX_REQUESTS,
-            self::INLINE_MAX_BYTES,
+            BatchLimits::affordable(self::INLINE_MAX_BYTES),
             self::BATCH_ENQUEUED_TOKENS,
             '24h',
             GeminiLroBatch::RETENTION_DAYS,
@@ -412,7 +413,8 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
         $text = '';
         $data = [];
         for ($hop = 1; ; $hop++) {
-            $res = $this->send('POST', $path, $payload, $this->chatTimeout());
+            $ask = fn(): HttpResult => $this->send('POST', $path, $payload, $this->chatTimeout());
+            $res = $hop === 1 ? $ask() : $this->patiently($ask);
             $what = $hop === 1 ? 'the completion' : 'part ' . $hop . ' of the completion';
             $this->assertOk($res, $what, $this->url($path));
             $this->assertJson($res, $what);
@@ -457,10 +459,25 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
         // CONTINUATION, which is why they reach this point at all.
         $why = self::rejection($data, $text);
         if ($why !== '') {
-            throw HttpException::badRequest(self::LABEL . ': ' . $why);
+            throw HttpException::badRequest(self::LABEL . ': ' . $why, self::rejectedForGood($data) ? ['final' => true] : []);
         }
 
         return trim($text . self::rawText($data));
+    }
+
+    /**
+     * Whether asking again would only buy the same rejection. RECITATION is not
+     * one of these: the next answer is worded differently.
+     *
+     * @param array<string,mixed> $response
+     */
+    private static function rejectedForGood(array $response): bool
+    {
+        if (trim((string)($response['promptFeedback']['blockReason'] ?? '')) !== '') {
+            return true;
+        }
+        $finish = strtoupper(trim((string)($response['candidates'][0]['finishReason'] ?? '')));
+        return in_array($finish, ['MAX_TOKENS', 'SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'LANGUAGE'], true);
     }
 
     /* ---------------------------------------------------------------- batch */
@@ -472,6 +489,7 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
         if ($items === []) {
             throw HttpException::unprocessable('There is nothing to submit.');
         }
+        JsonlChunker::assertOne($this->batchLimits(), $items, self::LABEL);
 
         $model = '';
         $seen = [];
@@ -563,6 +581,11 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
     /* ------------------------------------------------------- SearchCapable */
 
     public function supportsSearch(): bool
+    {
+        return true;
+    }
+
+    public function searchesInQueue(): bool
     {
         return true;
     }
@@ -848,7 +871,7 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
                     . 'context and run it again.';
             }
             return 'the reply contained no candidates at all, which the API documents as a rejected prompt, '
-                . 'and no blockReason came with it. Raw reply: ' . self::snippetOf($response);
+                . 'and no blockReason came with it.';
         }
 
         $candidate = is_array($candidates[0] ?? null) ? $candidates[0] : [];
@@ -886,14 +909,13 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
                 'LANGUAGE' => 'the model stopped because the request is in a language it does not support '
                     . '(finishReason=LANGUAGE). Check the course language in the profile.' . $said,
                 default => 'the model stopped for a reason CourseForge does not recognise (finishReason='
-                    . $finish . '). Anything other than STOP means the page is incomplete, so it was not '
-                    . 'stored.' . $said . ' Raw reply: ' . self::snippetOf($response),
+                    . mb_substr($finish, 0, 60) . '). Anything other than STOP means the page is incomplete, so it was not '
+                    . 'stored.' . $said,
             };
         }
 
         if ($text === '') {
-            return 'the model reported a normal stop and returned no text at all. Raw reply: '
-                . self::snippetOf($response);
+            return 'the model reported a normal stop and returned no text at all.';
         }
 
         return '';
@@ -1075,12 +1097,4 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
         ));
     }
 
-    /** @param array<string,mixed> $response */
-    private static function snippetOf(array $response): string
-    {
-        return Text::snippet(
-            (string)(json_encode($response, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: ''),
-            400
-        );
-    }
 }

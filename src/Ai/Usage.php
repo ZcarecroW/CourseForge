@@ -110,7 +110,8 @@ final class Usage
                 'cache_write' => $write,
                 'output' => self::int($usage, 'completion_tokens'),
                 'reasoning' => self::int((array)($usage['completion_tokens_details'] ?? []), 'reasoning_tokens'),
-                'searches' => self::int((array)($usage['server_tool_use'] ?? []), 'web_search_requests'),
+                // OpenRouter's own name for it, and the one it passes on.
+                'searches' => self::int((array)($usage['server_tool_use_details'] ?? $usage['server_tool_use'] ?? []), 'web_search_requests'),
             ];
         }
 
@@ -148,6 +149,7 @@ final class Usage
     private static function int(array $from, string $key): int
     {
         $value = $from[$key] ?? 0;
-        return is_int($value) || is_float($value) ? max(0, (int)$value) : 0;
+        // A float beyond what an int holds is no count of anything.
+        return is_int($value) ? max(0, $value) : (is_float($value) && $value > 0 && $value < 1e15 ? (int)$value : 0);
     }
 }

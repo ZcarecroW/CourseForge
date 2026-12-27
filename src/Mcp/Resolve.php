@@ -110,15 +110,17 @@ final class Resolve
     }
 
     /**
-     * The next page of a course that has not been written yet.
+     * The next page of a course that has not been written yet, and that no run
+     * and no other request is about to write.
      *
      * @param array<string,mixed> $project
      * @return array<string,mixed>|null
      */
     public static function nextUnwritten(array $project): ?array
     {
+        Pages::releaseLost((int)$project['id']);
         foreach (Pages::ordered((int)$project['id']) as $page) {
-            if (trim((string)$page['content']) === '' && (string)$page['status'] !== 'generating') {
+            if (trim((string)$page['content']) === '' && !in_array((string)$page['status'], Pages::BUSY, true)) {
                 return $page;
             }
         }

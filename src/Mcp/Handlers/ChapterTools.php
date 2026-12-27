@@ -217,6 +217,7 @@ final class ChapterTools
         ['project' => $project] = Resolve::course($actor, $args->id());
         $projectId = (int)$project['id'];
         $profile = Resolve::profileForBrief($project);
+        Pages::releaseLost($projectId);
         $rows = Pages::outline($projectId);
 
         if ($rows === []) {
@@ -230,7 +231,7 @@ final class ChapterTools
         }
 
         $open = static fn(array $row): bool => $row['written'] !== true
-            && !in_array((string)$row['status'], ['generating', 'queued'], true);
+            && !in_array((string)$row['status'], Pages::BUSY, true);
         $chapterId = $args->intOrNull('chapter_id');
         if ($chapterId === null) {
             $chapterId = (int)(array_values(array_filter($rows, $open))[0]['chapter_id'] ?? 0);

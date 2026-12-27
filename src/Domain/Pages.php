@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CourseForge\Domain;
 
 use CourseForge\Publish\Targets;
+use CourseForge\Support\Config;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Text;
@@ -120,6 +121,83 @@ final class Pages
             self::update($id, $fields);
             return true;
         });
+    }
+
+    /** A page in one of these states is in somebody's hands: a run's, or a request's that is writing it now. */
+    public const BUSY = ['queued', 'generating'];
+
+    /**
+     * Gives up on pages whose writing was cut short by a restart or a fatal
+     * error, so that they can be written again.
+     *
+     * Looked for first: an UPDATE that finds nothing takes the write lock all
+     * the same, and opening a course then waited for whoever was writing.
+     */
+    public static function releaseLost(int $projectId): void
+    {
+        $lost = [$projectId, self::lostSince()];
+        if (Db::row("SELECT 1 FROM pages WHERE project_id = ? AND status = 'generating' AND updated_at < ? LIMIT 1", $lost) !== null) {
+            Db::run(
+                "UPDATE pages SET status = 'error',
+                        error = 'Generation did not finish (server restart or timeout). Please retry.'
+                  WHERE project_id = ? AND status = 'generating' AND updated_at < ?",
+                $lost
+            );
+        }
+    }
+
+    /** A page that has been "being written" since before this has nobody writing it any more. */
+    private static function lostSince(): int
+    {
+        return time() - max(3600, Config::int('app.ai_timeout_seconds', 1800) * 2);
+    }
+
+    /**
+     * Marks a page as being written, for whoever is about to write it. False
+     * when it is not free: waiting in a run, or in somebody else's hands.
+     *
+     * Asking and taking are one statement, because two that find a page free at
+     * the same moment both send it, and both answers are paid for. A page left
+     * behind by a process that died is free again after a while.
+     */
+    public static function take(int $projectId, int $id): bool
+    {
+        return Db::run(
+            "UPDATE pages SET status = 'generating', error = '', updated_at = ?
+              WHERE id = ? AND project_id = ?
+                AND (status NOT IN ('queued', 'generating') OR (status = 'generating' AND updated_at < ?)
+                     OR (status = 'queued' AND NOT EXISTS (
+                         SELECT 1 FROM batch_items i WHERE i.page_id = pages.id AND i.status IN ('pending', 'working'))))",
+            [time(), $id, $projectId, self::lostSince()]
+        )->rowCount() > 0;
+    }
+
+    /**
+     * Changes a page only while it is in one of these states, so that whoever
+     * wrote it in the meantime is not written over.
+     *
+     * @param string[] $states
+     * @param array<string,mixed> $fields
+     */
+    public static function updateWhile(int $id, array $states, array $fields): bool
+    {
+        return Db::transaction(static function () use ($id, $states, $fields): bool {
+            if (!in_array((string)(Db::row('SELECT status FROM pages WHERE id = ?', [$id])['status'] ?? ''), $states, true)) {
+                return false;
+            }
+            self::update($id, $fields);
+            return true;
+        });
+    }
+
+    /** Puts a page nobody is writing any more back: written if it holds text, and otherwise waiting to be. */
+    public static function release(int $id): void
+    {
+        Db::run(
+            "UPDATE pages SET status = CASE WHEN trim(content) = '' THEN 'pending' ELSE 'generated' END, error = '', updated_at = ?
+              WHERE id = ? AND status IN ('queued', 'generating')",
+            [time(), $id]
+        );
     }
 
     /** @param array<string,mixed> $fields */

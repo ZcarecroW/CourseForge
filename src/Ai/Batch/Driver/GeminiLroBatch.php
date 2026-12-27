@@ -142,10 +142,11 @@ final class GeminiLroBatch
             );
         }
 
+        // As long as a page may take: the whole course goes up in this request.
         $url = $this->baseUrl . '/models/' . $model . ':batchGenerateContent';
-        $res = $this->call('POST', $url, $body, $this->metaTimeout);
+        $res = $this->call('POST', $url, $body, max($this->metaTimeout, $this->fetchTimeout));
         $this->assertOk($res, 'the batch submission', $url);
-        $this->assertJson($res, 'the batch submission', $url);
+        $this->assertJson($res, 'the batch submission', $url, true);
 
         $data = is_array($res->data) ? $res->data : [];
         $name = trim((string)($data['name'] ?? ''));
@@ -452,15 +453,21 @@ final class GeminiLroBatch
         // The same reader the live path uses, on purpose: a batch line is the
         // same GenerateContentResponse a live call returns, and a refusal or a
         // truncation has to mean the same thing in both places.
+        // With the searches, which are billed apart and counted elsewhere.
+        $usage = is_array($response['usageMetadata'] ?? null) ? [
+            'usageMetadata' => $response['usageMetadata'],
+            'candidates' => [['groundingMetadata' => [
+                'webSearchQueries' => (array)($response['candidates'][0]['groundingMetadata']['webSearchQueries'] ?? []),
+            ]]],
+        ] : null;
         $why = GeminiProvider::rejection($response);
         if ($why !== '') {
             return BatchItemResult::failed($key, BatchItemResult::ERRORED, [
                 'message' => $why,
                 'type' => strtoupper(trim((string)($response['candidates'][0]['finishReason'] ?? 'NO_CANDIDATES'))),
-            ]);
+            ], null, $usage);
         }
 
-        $usage = is_array($response['usageMetadata'] ?? null) ? $response['usageMetadata'] : null;
         return BatchItemResult::ok($key, GeminiProvider::readText($response), $usage);
     }
 
@@ -520,9 +527,14 @@ final class GeminiLroBatch
                 continue;
             }
             $decoded = json_decode($line, true);
-            if (is_array($decoded)) {
-                yield $decoded;
+            if (!is_array($decoded)) {
+                // See ResultLines: skipped, it would read as "no answer".
+                throw HttpException::badRequest(
+                    'Google Gemini: what came back is not the results of a batch - one of its lines is not JSON. Nothing '
+                    . 'was thrown away; they are asked for again.'
+                );
             }
+            yield $decoded;
         }
     }
 
@@ -694,11 +706,13 @@ final class GeminiLroBatch
         }
     }
 
-    private function assertJson(HttpResult $res, string $what, string $url): void
+    private function assertJson(HttpResult $res, string $what, string $url, bool $creates = false): void
     {
         if (!is_array($res->data)) {
             throw HttpException::badRequest(
-                GeminiProvider::describeFailure($res, $what . ' (the reply was not JSON)', $url, $this->apiKey)
+                GeminiProvider::describeFailure($res, $what . ' (the reply was not JSON)', $url, $this->apiKey),
+                // A 200 to a submission is a batch until somebody has looked.
+                $creates ? ['uncertain' => true] : [],
             );
         }
     }

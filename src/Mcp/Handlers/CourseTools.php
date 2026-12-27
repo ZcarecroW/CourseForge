@@ -16,7 +16,6 @@ use CourseForge\Mcp\Tool;
 use CourseForge\Publish\Targets;
 use CourseForge\Security\Access;
 use CourseForge\Security\Actor;
-use CourseForge\Security\Users;
 use CourseForge\Support\Audit;
 use CourseForge\Support\HttpException;
 

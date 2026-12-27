@@ -8,12 +8,15 @@ use CourseForge\Ai\Batch\BatchItemRequest;
 use CourseForge\Ai\Batch\BatchItemResult;
 use CourseForge\Ai\Batch\BatchStatus;
 use CourseForge\Ai\Batch\JsonlChunker;
+use CourseForge\Ai\Batch\ResultLines;
 use CourseForge\Ai\Provider\OpenAiCompatibleProvider;
 use CourseForge\Ai\Provider\Probe;
 use CourseForge\Domain\Profiles;
 use CourseForge\Support\HttpException;
-use CourseForge\Support\Text;
+use CourseForge\Support\HttpResult;
+use CourseForge\Support\Runtime;
 use Generator;
+use Throwable;
 
 /**
  * The file-JSONL batch queue: upload the prompts as one file, point a batch at
@@ -82,19 +85,12 @@ final class OpenAiFileBatch
         // file ceiling is reached thousands of rows before the 50,000-row cap -
         // and that ceiling is the smaller of what the provider accepts and what
         // this process can build without exhausting its memory limit, which is
-        // reasoned about in OpenAiCompatibleProvider::batchLimits(). The
+        // reasoned about in BatchLimits::affordable(). The
         // chunker also refuses a single page too large to send at all, by name,
         // rather than letting the upload discover it. A run is one remote
         // batch, so more than one chunk is a run that has to be split rather
         // than a file to truncate.
-        $chunks = (new JsonlChunker($limits))->chunk($items);
-        if (count($chunks) > 1) {
-            throw HttpException::unprocessable(
-                'This run is too large for one submission on ' . $this->provider->label() . ': it needs '
-                . count($chunks) . ' batches and the limit is ' . $limits->describe()
-                . '. Generate it in smaller selections.'
-            );
-        }
+        JsonlChunker::assertOne($limits, $items, $this->provider->label());
 
         $jsonl = $this->buildJsonl($items, $spec->batchEndpoint);
         if (strlen($jsonl) > $limits->maxBytes) {
@@ -124,17 +120,25 @@ final class OpenAiFileBatch
             $body['completion_window'] = $spec->window;
         }
         $res = $this->provider->batchRequest('POST', $path, $body);
+        if (!$res->ok() && ($res->trouble()['uncertain'] ?? false) !== true) {
+            // Refused, so nothing will ever read the file that was uploaded for it.
+            $this->discard($fileId);
+        }
         $this->assertQueueExists($res->status, $path);
-        $this->provider->batchAssert($res, 'the batch submission', $this->provider->batchUrl($path), true);
-
-        $data = is_array($res->data) ? $res->data : [];
-        $id = (string)($data['id'] ?? '');
-        if ($id === '') {
+        // A 200 with something else in it than a batch may be a batch all the
+        // same: a gateway that lost the answer on the way. Not to be sent again
+        // without somebody having looked.
+        $id = $res->ok() && is_array($res->data) && is_scalar($res->data['id'] ?? null) ? (string)$res->data['id'] : '';
+        if ($res->ok() && $id === '') {
             throw HttpException::badRequest(
-                $this->provider->label() . ' accepted the batch but returned no id: ' . Text::snippet($res->raw),
+                $this->provider->label() . ' answered the batch submission without the id of a batch. ' . (is_array($res->data)
+                    ? HttpResult::envelope($res->data) : $res->errorMessage()),
                 ['uncertain' => true],
             );
         }
+        $this->provider->batchAssert($res, 'the batch submission', $this->provider->batchUrl($path), true);
+        $data = is_array($res->data) ? $res->data : [];
+
 
         // The input file id goes into the handle at submit because this is the
         // only moment it is known, and release() has nothing to delete without
@@ -228,15 +232,7 @@ final class OpenAiFileBatch
             }
 
             try {
-                while (($line = fgets($spool)) !== false) {
-                    $line = trim($line);
-                    if ($line === '') {
-                        continue;
-                    }
-                    $decoded = json_decode($line, true);
-                    if (!is_array($decoded)) {
-                        continue;
-                    }
+                foreach (ResultLines::read($spool, $this->provider->label()) as $decoded) {
                     $result = $this->readResultLine($decoded);
                     if ($result !== null) {
                         yield $result->customId => $result;
@@ -262,6 +258,10 @@ final class OpenAiFileBatch
     {
         $path = $this->provider->spec()->batchesPath . '/' . rawurlencode($handle->remoteId) . '/cancel';
         $res = $this->provider->batchRequest('POST', $path, null);
+        if ($this->provider->spec()->key === 'cerebras' && in_array($res->status, [404, 405], true)) {
+            // Cerebras stops a batch by deleting it.
+            $res = $this->provider->batchRequest('DELETE', substr($path, 0, -strlen('/cancel')), null);
+        }
 
         if (!$res->ok() && !in_array($res->status, [400, 404, 409], true)) {
             $this->provider->batchAssert($res, 'the batch cancellation', $this->provider->batchUrl($path));
@@ -285,11 +285,19 @@ final class OpenAiFileBatch
     public function release(BatchHandle $handle): void
     {
         $fileId = $handle->refValue('input_file_id');
-        if ($fileId === '') {
-            return;
+        if ($fileId !== '') {
+            $this->discard($fileId);
         }
-        $path = $this->provider->spec()->filesPath . '/' . rawurlencode($fileId);
-        $this->provider->batchRequest('DELETE', $path, null);
+    }
+
+    /** Deletes an uploaded input file. It counts against the account's storage, and nothing else needs it. */
+    private function discard(string $fileId): void
+    {
+        try {
+            $this->provider->batchRequest('DELETE', $this->provider->spec()->filesPath . '/' . rawurlencode($fileId), null);
+        } catch (Throwable $e) {
+            Runtime::log('batch.discard', $e);
+        }
     }
 
     /* ------------------------------------------------------------ internals */
@@ -348,12 +356,19 @@ final class OpenAiFileBatch
             );
         }
         $this->assertUploadLane($res->status, $spec->uploadPath());
-        $this->provider->batchAssert($res, 'the batch file upload', $url, true);
+        try {
+            $this->provider->batchAssert($res, 'the batch file upload', $url, true);
+        } catch (HttpException $e) {
+            // An upload whose answer got lost has cost nothing, whatever became
+            // of the file: no batch exists until the next request asks for one.
+            throw new HttpException($e->getMessage(), $e->status(), array_diff_key($e->extra(), ['uncertain' => 1]));
+        }
 
-        $id = (string)(is_array($res->data) ? ($res->data['id'] ?? '') : '');
+        $id = is_array($res->data) && is_scalar($res->data['id'] ?? null) ? (string)$res->data['id'] : '';
         if ($id === '') {
             throw HttpException::badRequest(
-                'The batch file uploaded but no id came back: ' . Text::snippet($res->raw)
+                $this->provider->label() . ': the batch file was uploaded, but no id came back for it.',
+                ['retry_after' => 0],
             );
         }
         return $id;
@@ -410,7 +425,7 @@ final class OpenAiFileBatch
      */
     private function readResultLine(array $line): ?BatchItemResult
     {
-        $customId = (string)($line['custom_id'] ?? '');
+        $customId = is_scalar($line['custom_id'] ?? null) ? (string)$line['custom_id'] : '';
         if ($customId === '') {
             return null;
         }
@@ -434,13 +449,19 @@ final class OpenAiFileBatch
             return BatchItemResult::failed($customId, BatchItemResult::ERRORED, trim($line['error']));
         }
 
+        // OpenAI wraps the completion: a status and a body. Cerebras puts the
+        // completion where the wrapper would be, and the status beside it.
         $response = is_array($line['response'] ?? null) ? $line['response'] : [];
-        $status = (int)($response['status_code'] ?? 0);
-        $body = is_array($response['body'] ?? null) ? $response['body'] : [];
+        $code = $response['status_code'] ?? $line['status'] ?? 0;
+        $status = is_numeric($code) ? (int)$code : 0;
+        $body = is_array($response['body'] ?? null)
+            ? $response['body']
+            : (isset($response['choices']) || isset($response['error']) ? $response : []);
+        $usage = is_array($body['usage'] ?? null) ? $body['usage'] : null;
 
         if ($status !== 0 && ($status < 200 || $status >= 300)) {
             $error = is_array($body['error'] ?? null) ? $body['error'] : ['message' => 'HTTP ' . $status . '.'];
-            return BatchItemResult::failed($customId, BatchItemResult::ERRORED, $error, $status);
+            return BatchItemResult::failed($customId, BatchItemResult::ERRORED, $error, $status, $usage);
         }
 
         // Before the text, and deliberately without the status: it is a 200 -
@@ -449,22 +470,20 @@ final class OpenAiFileBatch
         // while telling them nothing they can act on.
         $failure = $this->provider->batchFailure($body);
         if ($failure !== null) {
-            return BatchItemResult::failed($customId, BatchItemResult::ERRORED, $failure);
+            return BatchItemResult::failed($customId, BatchItemResult::ERRORED, $failure, null, $usage);
         }
 
         $content = $this->provider->batchText($body);
         if ($content === '') {
-            $finish = strtolower((string)($body['choices'][0]['finish_reason'] ?? ''));
             return BatchItemResult::failed(
                 $customId,
                 BatchItemResult::ERRORED,
-                ['message' => 'The provider answered this page with no text'
-                    . ($finish !== '' ? ' (finish_reason=' . $finish . ')' : '') . '.'],
+                ['message' => 'The provider answered this page with no text.'],
                 $status ?: null,
+                $usage,
             );
         }
 
-        $usage = is_array($body['usage'] ?? null) ? $body['usage'] : null;
         return BatchItemResult::ok($customId, $content, $usage);
     }
 

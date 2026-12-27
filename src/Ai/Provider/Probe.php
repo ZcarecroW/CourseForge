@@ -108,7 +108,7 @@ final class Probe
         if (!$models->ok()) {
             return $this->outcome(self::UNKNOWN, $codes, 'The endpoint did not answer '
                 . $this->url($this->spec->modelsPath) . ' (HTTP ' . $models->status . '): '
-                . ($models->status === 0 ? $models->error : $models->message(300)));
+                . ($models->status === 0 ? $models->error : $models->errorMessage(300)));
         }
 
         // Probe 2 - is there a queue route at all?
@@ -139,7 +139,7 @@ final class Probe
         } elseif ($batches->status === 401 || $batches->status === 403) {
             return $this->outcome(self::FORBIDDEN, $codes, 'The endpoint has a batch queue, but this key '
                 . 'may not use it (HTTP ' . $batches->status . '). Some providers sell the queue only on a '
-                . 'paid tier. ' . $batches->message(200));
+                . 'paid tier. ' . $batches->errorMessage(200));
         } elseif ($batches->status === 404 || $batches->status === 405) {
             // The Content-Type matters more than the status: a JSON 404 is a
             // framework saying "no such route on this API", while an HTML 404
@@ -155,7 +155,7 @@ final class Probe
                 . 'batches, so it is not an OpenAI-shaped queue.');
         } else {
             return $this->outcome(self::UNKNOWN, $codes, 'The batch route answered HTTP '
-                . $batches->status . ', which decides nothing: ' . $batches->message(200));
+                . $batches->status . ', which decides nothing: ' . $batches->errorMessage(200));
         }
 
         // Probe 3 - is there an upload lane? A queue without one cannot be fed
@@ -173,7 +173,7 @@ final class Probe
         }
         if ($files->status === 401 || $files->status === 403) {
             return $this->outcome(self::FORBIDDEN, $codes, 'The upload route exists but this key may not use '
-                . 'it (HTTP ' . $files->status . '). ' . $files->message(200));
+                . 'it (HTTP ' . $files->status . '). ' . $files->errorMessage(200));
         }
         if ($files->status === 0) {
             return $this->outcome(self::UNKNOWN, $codes, 'The upload route could not be reached: ' . $files->error);
@@ -191,7 +191,7 @@ final class Probe
         // out of that body, and half of one would be guessed at rather than
         // read.
         $definitive = $create->status >= 400 && $create->status < 500 && !$create->truncated();
-        $message = $definitive ? $create->message(300) : '';
+        $message = $definitive ? $create->errorMessage(300) : '';
         $window = $definitive ? self::windowIn($message, $this->spec->window) : $this->spec->window;
 
         if ($ambiguous && !$definitive) {

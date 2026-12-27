@@ -28,7 +28,6 @@ require dirname(__DIR__) . '/src/bootstrap.php';
 use CourseForge\Ai\Provider\Presets;
 use CourseForge\Domain\Details;
 use CourseForge\Mcp\Prompts;
-use CourseForge\Mcp\Scopes;
 use CourseForge\Mcp\Tools;
 use CourseForge\Support\Settings;
 

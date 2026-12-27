@@ -335,13 +335,26 @@ export const ContentTab = {
     const confirmRegenerateAll = ref(false);
 
     async function generateOne(pageId, { extra, feedback, scope } = {}) {
+      const before = allPages.value.find((p) => p.id === pageId)?.status ?? 'pending';
       markPageStatus(pageId, 'generating');
       const body = {};
       if (extra !== undefined) body.extra_context = extra;
       if (scope !== undefined) body.scope = scope;
       if (feedback) body.feedback = feedback;
 
-      const data = await post(`projects/${project.value.id}/pages/${pageId}/generate`, body);
+      let data;
+      try {
+        data = await post(`projects/${project.value.id}/pages/${pageId}/generate`, body);
+      } catch (error) {
+        // The page was marked as being written before the request left, and its
+        // old error cleared. A failure puts both right, or the tree keeps an
+        // amber dot for work that is not happening. 409 is not a failure of the
+        // page: somebody else is writing it, or has just written it by hand.
+        const page = allPages.value.find((p) => p.id === pageId);
+        markPageStatus(pageId, error.status === 409 ? before : 'error');
+        if (page && error.status !== 409) page.error = error.message;
+        throw error;
+      }
       mergePage(data.page);
       if (selection.type === 'page' && selection.id === pageId) {
         loaded.value = data.page;
@@ -373,15 +386,6 @@ export const ContentTab = {
         });
         // A new scope is a new line in the outline the Structure tab shows.
         if (scopeChanged) await refreshProject();
-      } catch (error) {
-        // `generateOne` marks the page as generating before the request leaves,
-        // and clears the old error with it. A failure has to put both back or
-        // the tree keeps an amber dot, and the page a clean slate, for work that
-        // is not happening - the repair `runQueue` makes in its own catch.
-        markPageStatus(pageId, 'error');
-        const page = allPages.value.find((p) => p.id === pageId);
-        if (page) page.error = error.message;
-        throw error;
       } finally {
         regenerating.value = false;
       }
@@ -406,11 +410,13 @@ export const ContentTab = {
 
     const review = computed(() => loaded.value?.review ?? null);
 
-    // A page waiting in a batch is excluded from every live selection. Writing
-    // it now would race the answer that is already on its way: whichever landed
-    // second would win, and the user asked for neither outcome.
+    // A page waiting in a batch, or being written in another tab, is excluded
+    // from every selection. Writing it now would race the answer that is already
+    // on its way: whichever landed second would win, and the user asked for
+    // neither outcome.
+    const free = () => allPages.value.filter((p) => p.status !== 'queued' && p.status !== 'generating');
     const queue = () => {
-      const pages = allPages.value.filter((p) => p.status !== 'queued');
+      const pages = free();
       if (gen.mode === 'all') return pages.map((p) => p.id);
       const missing = pages.filter((p) => !p.has_content);
       if (gen.mode === 'limited') return missing.slice(0, Math.max(1, gen.limit)).map((p) => p.id);
@@ -470,18 +476,19 @@ export const ContentTab = {
           try {
             await generateOne(id);
           } catch (error) {
-            const asked = error?.payload?.retry_after;
+            // An answer that got lost on its way may have been given, and paid
+            // for. Asking again is for a person to decide.
+            const asked = error?.payload?.uncertain ? null : error?.payload?.retry_after;
             const tried = tries.get(id) ?? 0;
             if (Number.isFinite(asked) && tried < BUSY_TRIES && going()) {
               tries.set(id, tried + 1);
               line.unshift(id);
+              markPageStatus(id, 'generating');
               await wait(Math.min(600, Math.max(asked, 20 * 2 ** tried)));
               if (going()) continue;
+              markPageStatus(id, 'error');
             }
             gen.errors += 1;
-            markPageStatus(id, 'error');
-            const page = allPages.value.find((p) => p.id === id);
-            if (page) page.error = error.message;
             toast.error(`Page failed: ${error.message}`);
           }
           gen.done += 1;
@@ -537,7 +544,7 @@ export const ContentTab = {
         return;
       }
       if (gen.mode === 'all') {
-        const count = allPages.value.filter((p) => p.status !== 'queued').length;
+        const count = free().length;
         confirmRewriteAll(count, () => startRun('all', mode));
         return;
       }

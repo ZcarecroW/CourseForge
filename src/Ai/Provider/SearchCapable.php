@@ -28,6 +28,13 @@ interface SearchCapable
     public function supportsSearch(): bool;
 
     /**
+     * Whether a page sent through the batch queue can search as well. OpenAI's
+     * and OpenRouter's queues take no search tool, and a page told to look
+     * something up without one makes its sources up.
+     */
+    public function searchesInQueue(): bool;
+
+    /**
      * The models the search tool actually works on, where the provider says.
      *
      * An empty array means "it did not say", never "none of them" - the same

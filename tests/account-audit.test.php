@@ -22,7 +22,6 @@ use CourseForge\Security\Actor;
 use CourseForge\Security\Auth;
 use CourseForge\Security\Invite;
 use CourseForge\Security\LoginThrottle;
-use CourseForge\Security\Session;
 use CourseForge\Security\Users;
 use CourseForge\Support\Audit;
 use CourseForge\Support\Config;

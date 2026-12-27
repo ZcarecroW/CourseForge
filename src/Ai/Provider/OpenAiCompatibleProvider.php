@@ -15,7 +15,6 @@ use CourseForge\Support\Http;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\HttpResult;
 use CourseForge\Support\SafeUrl;
-use CourseForge\Support\Text;
 use Throwable;
 
 /**
@@ -58,17 +57,6 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
 
     /** How much of a failed download is read back to explain it. Error bodies are small. */
     private const ERROR_BYTES = 8192;
-
-    /**
-     * How many whole copies of the input file are live at the moment it is
-     * uploaded, which is the number the submission ceiling has to be divided by.
-     *
-     * Four of them are real and countable - the decoded requests the file was
-     * built from, the file itself, the multipart body it is wrapped in, and
-     * libcurl's copy of that - and the fifth is headroom for everything else
-     * the request is doing while all four exist.
-     */
-    private const UPLOAD_COPIES = 5;
 
     protected readonly PresetSpec $spec;
 
@@ -222,9 +210,8 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
     /**
      * Whether `model:batch` will work on this account.
      *
-     * The order is deliberate. A local server has no queue and never will, so
-     * it is answered without a network call. A preset the table has ruled out
-     * is answered next, also without one: `false` there means either that no
+     * The order is deliberate. A preset the table has ruled out is answered
+     * without a network call: `false` there means either that no
      * queue exists or that the one which does is a shape the file driver cannot
      * run - Together's native create answers inside an envelope of its own, and
      * xAI's takes a name instead of a file - and no probe can overturn the
@@ -245,7 +232,7 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
         if ($this->baseUrl === '' || ($this->apiKey === '' && $this->spec->requiresKey)) {
             return false;
         }
-        if ($this->spec->local || $this->spec->batchRefused()) {
+        if ($this->spec->batchRefused()) {
             return false;
         }
 
@@ -359,65 +346,17 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
      * window comes from the preset - Groq takes 7d and recommends it.
      *
      * The file ceiling is then lowered again to what this process can build,
-     * which is a smaller number answering a different question - see
-     * uploadBytes().
+     * which is a smaller number answering a different question.
      */
     public function batchLimits(): BatchLimits
     {
         return new BatchLimits(
             $this->spec->maxBatchRequests,
-            self::uploadBytes($this->spec->maxBatchMegabytes * BatchLimits::MEGABYTE),
+            BatchLimits::affordable($this->spec->maxBatchMegabytes * BatchLimits::MEGABYTE),
             null,
             $this->spec->window,
             30,
         );
-    }
-
-    /**
-     * The largest input file this process can assemble, which is not the
-     * largest one the provider would accept.
-     *
-     * The upload is not streamed and cannot be from here. Http::multipart
-     * builds the body as a string on purpose - a shared host is the last place
-     * to depend on a writable temp file - and libcurl copies that string again
-     * on its way out, so UPLOAD_COPIES of the JSONL exist at once. A 200 MB
-     * submission therefore wants a gigabyte of memory limit; what it actually
-     * does on a default install is exhaust the limit part way through building
-     * the file, after the hours of prompt assembly that came first and with
-     * nothing to show for them.
-     *
-     * So the ceiling is read from `memory_limit` rather than from OpenAI's
-     * documentation, and it fails in the direction of a sentence somebody can
-     * act on: a run too large is refused up front with "generate it in smaller
-     * selections", which is what a 128 MB install would have had to do in any
-     * case. An unlimited or unreadable limit is taken at its word and gets the
-     * provider's own number, because an operator who removed the limit has
-     * already answered this question.
-     */
-    private static function uploadBytes(int $providerBytes): int
-    {
-        $limit = self::memoryLimitBytes();
-        if ($limit <= 0) {
-            return $providerBytes;
-        }
-
-        return max(BatchLimits::MEGABYTE, min($providerBytes, intdiv($limit, self::UPLOAD_COPIES)));
-    }
-
-    /** `memory_limit` in bytes, or 0 when there is no limit to read. */
-    private static function memoryLimitBytes(): int
-    {
-        $raw = strtolower(trim((string)ini_get('memory_limit')));
-        if ($raw === '' || (int)$raw <= 0) {
-            return 0;
-        }
-
-        return match (substr($raw, -1)) {
-            'g' => (int)$raw * 1024 * BatchLimits::MEGABYTE,
-            'm' => (int)$raw * BatchLimits::MEGABYTE,
-            'k' => (int)$raw * 1024,
-            default => (int)$raw,
-        };
     }
 
     /* ------------------------------------------- what the batch driver needs */
@@ -515,7 +454,7 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
 
         $headerLines = [];
         foreach ($this->headers() as $name => $value) {
-            $headerLines[] = $name . ': ' . $value;
+            $headerLines[] = Http::headerLine($name, (string)$value);
         }
         if (defined('CF_VERSION')) {
             $headerLines[] = 'User-Agent: CourseForge/' . CF_VERSION . ' (+PHP ' . PHP_VERSION . ')';
@@ -681,23 +620,37 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
             return ['message' => trim($error)];
         }
 
-        $choice = is_array($body['choices'][0] ?? null) ? $body['choices'][0] : [];
+        $finish = self::finishReason($body);
 
-        return match (strtolower(trim((string)($choice['finish_reason'] ?? '')))) {
-            'error' => [
+        // `final` where the same request would only buy the same answer again.
+        return match (true) {
+            $finish === 'error' => [
                 'code' => 'error',
                 'message' => 'The provider stopped this answer part way through (finish_reason=error), '
                     . 'so the page would have been stored half written.',
             ],
-            'length' => [
-                'code' => 'length',
+            // `model_length` is Mistral's word for it, the last one Z.ai's.
+            in_array($finish, ['length', 'max_tokens', 'model_length', 'model_context_window_exceeded'], true) => [
+                'code' => $finish,
                 'message' => 'The answer was cut off by the output limit, so the page is incomplete '
-                    . '(finish_reason=length). Raise "Max tokens" for this slot, or shorten the brief.',
+                    . '(finish_reason=' . $finish . '). Raise "Max tokens" for this slot, or shorten the brief.',
+                'final' => true,
             ],
-            'content_filter' => [
-                'code' => 'content_filter',
-                'message' => 'The provider blocked this answer (finish_reason=content_filter). '
+            in_array($finish, ['content_filter', 'sensitive', 'refusal'], true) => [
+                'code' => $finish,
+                'message' => 'The provider blocked this answer (finish_reason=' . $finish . '). '
                     . 'Whatever text came with it is the part written before the block, not a page.',
+                'final' => true,
+            ],
+            // Every gateway has words of its own for an answer that did not get
+            // to its end - DeepSeek's insufficient_system_resource, xAI's and
+            // vLLM's abort - and all of them arrive with half a page beside
+            // them. A word that does not speak of an interruption is left alone:
+            // calling an unknown "finished" a failure would refuse good pages.
+            preg_match('/error|abort|cancel|time_?out|exceed|insufficient|limit|filter|refus|block/', $finish) === 1 => [
+                'code' => $finish,
+                'message' => 'The provider stopped before the answer was finished (finish_reason=' . mb_substr($finish, 0, 60)
+                    . '), so the page would have been stored half written.',
             ],
             default => null,
         };
@@ -878,7 +831,7 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
             return $res;
         }
 
-        $reason = strtolower(is_array($res->data) ? $res->message(500) : $res->raw);
+        $reason = strtolower(is_array($res->data) ? $res->errorMessage(500) . ' ' . self::blamed($res->data) : $res->raw);
         $retry = $payload;
         $changed = false;
 
@@ -914,6 +867,17 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
     }
 
     /**
+     * The field a 400 names beside its message. "Unsupported parameter" with
+     * the name only in `param` is a complete answer to a program, and OpenAI's
+     * own library reads it there.
+     */
+    protected static function blamed(mixed $body): string
+    {
+        $param = is_array($body) && is_array($body['error'] ?? null) ? $body['error']['param'] ?? '' : '';
+        return is_string($param) ? strtolower(mb_substr($param, 0, 100)) : '';
+    }
+
+    /**
      * The assistant text, or an exception saying why there is none.
      *
      * Never a blank string, and never a partial one. Everything that reaches
@@ -928,8 +892,7 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
      *
      * What is left is an answer that is genuinely empty, which is the shape
      * nobody expected: no content key, a gateway with a dialect of its own, a
-     * stop reason with nothing behind it. That one quotes the raw response,
-     * because the reason is not in any field this class knows the name of.
+     * stop reason with nothing behind it.
      */
     protected function readCompletion(HttpResult $res): string
     {
@@ -937,7 +900,7 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
 
         $failure = $this->batchFailure($body);
         if ($failure !== null) {
-            throw HttpException::badRequest($this->label() . ': ' . self::failureLine($failure), $res->trouble());
+            throw $this->failed($failure, $res);
         }
 
         $content = self::extractContent($body);
@@ -945,12 +908,31 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
             return $content;
         }
 
-        $finish = strtolower(trim((string)($body['choices'][0]['finish_reason'] ?? '')));
+        $finish = self::finishReason($body);
 
         throw HttpException::badRequest(
             $this->label() . ' returned an empty response'
-            . ($finish !== '' ? ' (finish_reason=' . $finish . ')' : '')
-            . '. Raw: ' . Text::snippet($res->raw)
+            . ($finish !== '' ? ' (finish_reason=' . mb_substr($finish, 0, 60) . ')' : '')
+            . (is_array($body['choices'] ?? null)
+                ? '. The model wrote nothing - with a reasoning model usually because the limit was used up by '
+                    . 'thinking. Raise "Max tokens" for this slot.'
+                : '. What came back is not a chat completion - check the base URL of the account.')
+        );
+    }
+
+    /** @param array<string,mixed> $body */
+    protected static function finishReason(array $body): string
+    {
+        $reason = is_array($body['choices'][0] ?? null) ? $body['choices'][0]['finish_reason'] ?? '' : '';
+        return is_string($reason) ? strtolower(trim($reason)) : '';
+    }
+
+    /** @param array<string,mixed> $failure what batchFailure() found */
+    private function failed(array $failure, HttpResult $res): HttpException
+    {
+        return HttpException::badRequest(
+            $this->label() . ': ' . self::failureLine($failure),
+            $res->trouble() + (($failure['final'] ?? false) === true ? ['final' => true] : []),
         );
     }
 
@@ -989,7 +971,32 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
             $content = implode('', $parts);
         }
 
-        return is_string($content) ? trim($content) : '';
+        return is_string($content) ? self::withoutThinking($content) : '';
+    }
+
+    /**
+     * An answer without the reasoning some gateways leave in front of it.
+     *
+     * Ollama, LM Studio, vLLM without a reasoning parser and a few resellers
+     * hand on what an open model writes as it writes it: its thinking between
+     * <think> tags, then the answer. Some chat templates open the tag in the
+     * prompt, so only the closing one arrives. Only at the very start, and only
+     * these tags: a page may well write about them.
+     */
+    private static function withoutThinking(string $content): string
+    {
+        $content = trim($content);
+        if (preg_match('~^<(think|thinking|thought|reasoning)>~i', $content, $open) === 1) {
+            $end = stripos($content, '</' . $open[1] . '>');
+            // Never closed: the limit was used up by thinking, and there is no page.
+            return $end === false ? '' : trim(substr($content, $end + strlen($open[1]) + 3));
+        }
+        $end = stripos($content, '</think>');
+        if ($end !== false && !str_contains(strtolower(substr($content, 0, $end)), '<think>')
+            && !str_contains(substr($content, 0, $end), '`')) {
+            return trim(substr($content, $end + 8));
+        }
+        return $content;
     }
 
     /**
@@ -1016,7 +1023,7 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
 
         $failure = $this->batchFailure($res->data);
         if ($failure !== null) {
-            throw HttpException::badRequest($this->label() . ': ' . self::failureLine($failure), $res->trouble());
+            throw $this->failed($failure, $res);
         }
     }
 

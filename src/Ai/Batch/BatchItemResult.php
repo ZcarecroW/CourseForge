@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace CourseForge\Ai\Batch;
 
+use CourseForge\Support\HttpResult;
+
 /**
  * One answer out of a finished batch, matched back by its custom id.
  *
@@ -57,14 +59,16 @@ final class BatchItemResult
      * came off the wire as an object should be passed as the object.
      *
      * @param array<string,mixed>|string $error
+     * @param array<string,mixed>|null $usage what the line was billed for: an answer that was cut
+     *        off or refused is paid for like any other
      */
-    public static function failed(string $customId, string $status, array|string $error, ?int $httpStatus = null): self
+    public static function failed(string $customId, string $status, array|string $error, ?int $httpStatus = null, ?array $usage = null): self
     {
         return new self(
             $customId,
             $status,
             null,
-            null,
+            $usage,
             is_array($error) ? $error : ['message' => $error],
             $httpStatus,
         );
@@ -97,8 +101,9 @@ final class BatchItemResult
         }
 
         $inner = is_array($this->error['error'] ?? null) ? $this->error['error'] : $this->error;
-        $message = trim((string)($inner['message'] ?? ''));
-        $code = trim((string)($inner['code'] ?? $inner['type'] ?? ''));
+        $message = HttpResult::envelope(['error' => $inner]);
+        $code = $inner['code'] ?? $inner['type'] ?? '';
+        $code = is_scalar($code) ? trim((string)$code) : '';
 
         if ($message === '') {
             $message = (string)(json_encode($this->error, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '');

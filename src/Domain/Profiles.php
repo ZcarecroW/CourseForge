@@ -226,10 +226,37 @@ final class Profiles
         }
         SafeUrl::assertProfile($data);
         $data = self::normalise(self::mergeStored($username, $id, $data));
+        self::assertBatchesKeepTheirAccount($username, $id, $data);
         Db::run('UPDATE profiles SET name = ?, data = ?, updated_at = ? WHERE username = ? AND id = ?',
             [$name, self::encode($data), time(), $username, $id]);
         self::$detailsCache = [];
         return self::require($username, $id);
+    }
+
+    /**
+     * A batch is collected with the account it was sent with, and only with
+     * that one. Taken out of the profile - a new account in its place has a new
+     * id, whatever key it holds - the answers were paid for and out of reach.
+     *
+     * @param array<string,mixed> $data
+     */
+    private static function assertBatchesKeepTheirAccount(string $username, int $id, array $data): void
+    {
+        $kept = array_column((array)($data['ai'] ?? []), 'id');
+        $before = null;
+        foreach (Runs::batchAccounts($username, $id) as $account => $batches) {
+            if (in_array($account, $kept, true)) {
+                continue;
+            }
+            $before ??= array_column((array)self::require($username, $id)['data']['ai'], 'name', 'id');
+            if (!isset($before[$account])) {
+                continue; // gone before this save, which cannot bring it back
+            }
+            throw HttpException::unprocessable(
+                'The AI account "' . $before[$account] . '" cannot be removed yet: ' . $batches . ' batch(es) sent with it '
+                . 'are still waiting for their answers, and only this account can collect them. Wait for them, or stop them first.'
+            );
+        }
     }
 
     public static function delete(string $username, int $id): void
@@ -471,6 +498,11 @@ final class Profiles
                 if (is_array($value) && !in_array($field, ['preset', 'batch_probe'], true)) {
                     throw HttpException::unprocessable('"' . $field . '" in a profile holds a list where one value belongs. Nothing was saved.');
                 }
+            }
+        }
+        foreach ((array)($data['ai'] ?? []) as $account) {
+            if (is_array($account)) {
+                Providers::assertKnown($account);
             }
         }
     }

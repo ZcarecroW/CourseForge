@@ -103,8 +103,10 @@ function rsmClaimable(string $owner, int $projectId, int $pageId): bool
 /** recordFailure is the driver's own private decision; the test drives the real one. */
 function rsmRecordFailure(int $runId, string $customId, int $projectId, int $pageId, int $attempts, string $owner): void
 {
-    (new ReflectionMethod(LiveDriver::class, 'recordFailure'))
-        ->invoke(null, $runId, $customId, $projectId, $pageId, $attempts, 3, 'HTTP 429', $owner);
+    (new ReflectionMethod(LiveDriver::class, 'recordFailure'))->invoke(null, [
+        'job_id' => $runId, 'custom_id' => $customId, 'project_id' => $projectId, 'page_id' => $pageId,
+        'attempts' => $attempts, 'waits' => 0, 'owner' => $owner,
+    ], HttpException::badRequest('HTTP 400'));
 }
 
 /* ------------------------------------------------- a claim has an owner */
@@ -173,8 +175,7 @@ test('a refused settle does not stamp an error on a page somebody else wrote', s
     Db::run('UPDATE pages SET status = ?, content = ? WHERE id = ?', ['generated', 'written by hand', $pages[0]]);
 
     // A's last attempt fails, with nothing left to retry into.
-    (new ReflectionMethod(LiveDriver::class, 'recordFailure'))
-        ->invoke(null, $runId, $customId, $projectId, $pages[0], 3, 3, 'the provider gave up', (string)$a['owner']);
+    rsmRecordFailure($runId, $customId, $projectId, $pages[0], 3, (string)$a['owner']);
 
     same(Runs::ITEM_DONE, rsmItemStatus($runId, $pages[0]), 'the item stays written');
     same('generated', rsmPageStatus($pages[0]), 'and the page is not shown as failed');

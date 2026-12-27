@@ -18,7 +18,6 @@ if (PHP_SAPI !== 'cli') {
 use CourseForge\Security\Actor;
 use CourseForge\Security\Invite;
 use CourseForge\Support\Db;
-use CourseForge\Support\HttpException;
 
 /** Closes every open invite, so each test starts with none. */
 function closeInvites(): void

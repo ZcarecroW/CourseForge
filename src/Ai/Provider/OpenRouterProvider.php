@@ -15,7 +15,6 @@ use CourseForge\Support\Http;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\HttpResult;
 use CourseForge\Support\Runtime;
-use CourseForge\Support\Text;
 use Throwable;
 
 /**
@@ -196,7 +195,7 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
     {
         return new BatchLimits(
             self::BATCH_REQUESTS,
-            self::BATCH_BYTES,
+            BatchLimits::affordable(self::BATCH_BYTES),
             null,
             '24h', // the only supported completion window; there is no flex option
             self::RETENTION_DAYS,
@@ -392,8 +391,8 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
             return null;
         }
 
-        $finish = strtolower(trim((string)($choice['finish_reason'] ?? '')));
-        $native = trim((string)($choice['native_finish_reason'] ?? ''));
+        $finish = self::finishReason($body);
+        $native = is_string($choice['native_finish_reason'] ?? null) ? trim($choice['native_finish_reason']) : '';
 
         if ($finish === 'error') {
             // A mid-answer failure carries its own error object beside the
@@ -415,6 +414,7 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
                 'code' => 'length',
                 'message' => 'The answer was cut off by the output limit, so the page is incomplete. '
                     . 'Raise "Max tokens" for this slot, or shorten the brief.',
+                'final' => true,
             ];
         }
 
@@ -423,6 +423,7 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
                 'code' => 'content_filter',
                 'message' => 'The upstream provider blocked this answer'
                     . ($native !== '' ? ' (' . $native . ')' : '') . '.',
+                'final' => true,
             ];
         }
 
@@ -517,24 +518,20 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
     }
 
     /**
-     * There is no cancel route to offer.
-     *
-     * The documentation says so in as many words - "there is no cancel
-     * endpoint yet" - and lists cancelling under what the queue does not
-     * support, with "wait for the batch to finish, then delete it" as the
-     * alternative. CourseForge is built on the assumption that an OpenRouter
-     * batch runs to completion or to its provider's expiry, and the run panel
-     * hides the control because of this answer.
+     * There is a route to ask since 2 December 2026, for the batches of some of
+     * the vendors behind OpenRouter and for accounts it has been switched on
+     * for. Nothing says beforehand whether this is one of them, so it is asked,
+     * and cancelBatch() answers false where it is not.
      */
     public function canCancel(): bool
     {
-        return false;
+        return true;
     }
 
-    /** Never asked, because canCancel() says so. False means "nothing was requested". */
     public function cancelBatch(BatchHandle $handle): bool
     {
-        return false;
+        $this->assertConfigured();
+        return $this->queue()->cancel($handle);
     }
 
     /**
@@ -719,6 +716,11 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
         return true;
     }
 
+    public function searchesInQueue(): bool
+    {
+        return false;
+    }
+
     /**
      * Empty: the plugin is OpenRouter's own, applied in front of whichever
      * upstream model is chosen, so it is not a property of the model.
@@ -757,7 +759,7 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
         if ($failure !== null) {
             throw HttpException::badRequest(
                 $this->label() . ' reported an error: ' . self::failureText($failure),
-                $res->trouble(),
+                $res->trouble() + (($failure['final'] ?? false) === true ? ['final' => true] : []),
             );
         }
     }
@@ -932,7 +934,7 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
         $rows = is_array($res->data['data'] ?? null) ? $res->data['data'] : null;
         if ($rows === null) {
             throw HttpException::badRequest(
-                'The OpenRouter model list came back without a data array: ' . Text::snippet($res->raw)
+                'The OpenRouter model list came back without a list of models. Check the base URL of the account.'
             );
         }
 
