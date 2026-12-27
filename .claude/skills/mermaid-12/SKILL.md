@@ -249,6 +249,11 @@ Themes in 12.4: `default`, `base`, `dark`, `forest`, `neutral`, `neo`,
 Unknown names now resolve to `default` (12.0). Looks: `classic`, `handDrawn`,
 `neo`.
 
+- **Mermaid sets a font size and measures in the same task.** Any CSS that turns
+  that change into a transition makes it read the old size: the usual
+  `transition-duration: 0.01ms` for people who prefer less motion did (every
+  property is in `transition-property` by default), and diagrams came out at a
+  tenth of their size. `base.css` says `transition: none` there since 5.6.
 - Mermaid resolves the palette at initialise time: a theme change means
   `initialize()` again and re-rendering. CourseForge caches by theme+source, so
   both palettes stay cached.

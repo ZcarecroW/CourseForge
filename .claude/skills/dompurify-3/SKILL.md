@@ -102,19 +102,26 @@ One shared instance (`import DOMPurify from 'dompurify'`) is used in three
 modules:
 
 1. **`assets/js/core/markdown.js`**
-   - **lines 41-46**: `DOMPurify.addHook('afterSanitizeAttributes', ...)` adds
+   - **from line 42**: `DOMPurify.addHook('afterSanitizeAttributes', ...)` adds
      `target="_blank" rel="noopener noreferrer"` to every `<a href>`. Hooks are
      global on the instance, so this also applies to the Shiki and Mermaid
      calls below (intended, see the comment). Hook changes are not re-checked
      by DOMPurify - keep this hook to setting fixed safe values.
-   - **lines 213-217** `PROSE_POLICY`:
-     `FORBID_TAGS: ['style','form','input','button','select','option','textarea']`,
-     `FORBID_ATTR: ['style']`, `HTML_INTEGRATION_POINTS: { 'annotation-xml': true }`.
-     Reason (comment lines 193-212): the HTML lands in the app's own origin via
+   - **from line 62**: `addHook('uponSanitizeAttribute', ...)` keeps only the
+     classes the renderer itself gives (`OWN_CLASSES`), and only where the policy
+     says `OWN_CLASSES_ONLY` - a key of ours, which DOMPurify hands to the hook
+     with the rest of the config (third argument). Since 5.6: with the app's own
+     class names a page could draw its dialogs, `<div class="modal-scrim">`. A
+     class added to the renderer has to be added to `OWN_CLASSES` too.
+   - **line 244** `PROSE_POLICY`: `FORBID_TAGS: ['style','form','input','button',
+     'select','option','textarea','dialog']`, `FORBID_ATTR: ['style','popover',
+     'popovertarget','popovertargetaction']`, `OWN_CLASSES_ONLY: true`,
+     `HTML_INTEGRATION_POINTS: { 'annotation-xml': true }`.
+     Reason (the comment above it): the HTML lands in the app's own origin via
      v-html, so inline `style` could overlay the viewport and a `<form action>`
      would be a real form. `HTML_INTEGRATION_POINTS` is pinned to the default
      on purpose because `diagrams.js` widens it.
-   - **line 226**: `return DOMPurify.sanitize(md.parser(tokens), PROSE_POLICY);`
+   - **line 260**: `return DOMPurify.sanitize(md.parser(tokens), PROSE_POLICY);`
      - the only producer of preview HTML (`components/MarkdownPreview.js`,
      `components/MarkdownBlock.js` bind it with `v-html`).
 2. **`assets/js/core/highlight.js` line 149**: Shiki output sanitised with
