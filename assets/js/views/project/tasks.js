@@ -17,8 +17,9 @@ import { reactive, computed, ref } from 'vue';
 import { openCourse, applyProject } from '@/core/store.js';
 import { get, post, del } from '@/core/api.js';
 import { toast, attempt } from '@/core/toast.js';
+import { plural } from '@/core/format.js';
 
-const EMPTY_CRON = { configured: false, last_at: 0, seconds_ago: 0, healthy: false };
+const EMPTY_CRON = { configured: false, last_at: 0, seconds_ago: 0, healthy: false, now: 0 };
 
 export const tasks = reactive({
   loaded: false,
@@ -35,6 +36,26 @@ let timer = null;
 let loadedFor = 0;
 let live = false;
 let pumpTimer = null;
+/** Not before this moment does the tab try to work a task again. */
+let pumpAfter = 0;
+/** How far the server's clock is ahead of this one, in seconds. */
+let skew = 0;
+
+function applyCron(cron) {
+  if (!cron) return;
+  tasks.cron = cron;
+  if (cron.now) skew = cron.now - Date.now() / 1000;
+}
+
+/** Seconds until a task may be worked again, by the clock that wrote the time down. */
+const dueIn = (task) => task.next_at - (Date.now() / 1000 + skew);
+
+/** "next try in a moment", or in how many minutes. Empty for a task that is due. */
+export const nextTry = (task) => {
+  const seconds = task.status === 'queued' ? dueIn(task) : 0;
+  if (seconds < 2) return '';
+  return seconds < 60 ? 'next try in a moment' : `next try in ${plural(Math.round(seconds / 60), 'minute')}`;
+};
 
 export const openTasks = computed(() => tasks.list.filter((task) => !task.terminal));
 export const doneTasks = computed(() => tasks.list.filter((task) => task.terminal));
@@ -89,7 +110,7 @@ export async function loadTasks() {
   tasks.log = [];
   tasks.cursor = 0;
   appendLog(payload.log);
-  if (payload.cron) tasks.cron = payload.cron;
+  applyCron(payload.cron);
   loadedFor = id;
   tasks.loaded = true;
   syncTimer();
@@ -115,7 +136,7 @@ async function pollOnce() {
 
     applyList(payload.tasks);
     appendLog(payload.log);
-    if (payload.cron) tasks.cron = payload.cron;
+    applyCron(payload.cron);
 
     let moved = false;
     for (const task of tasks.list) {
@@ -188,14 +209,17 @@ export const pollTasksNow = () => attempt(pollOnce, 'Check the tasks');
  * to it; the server refuses the slice and the poll shows the progress.
  */
 async function pump() {
-  if (!live || tasks.pumping || !schedulerAbsent.value) return;
+  if (!live || tasks.pumping || !schedulerAbsent.value || Date.now() < pumpAfter) return;
   const id = projectId();
-  const task = tasks.list.find((t) => t.status === 'queued' && t.next_at <= Math.floor(Date.now() / 1000) + 1);
+  const task = tasks.list.find((t) => t.status === 'queued' && dueIn(t) <= 1);
   if (!id || !task) return;
 
   tasks.pumping = true;
+  const started = Date.now();
+  let refused = true;
   try {
     const payload = await post(`projects/${id}/tasks/${task.id}/run`, {});
+    refused = payload.ran !== true;
     if (projectId() !== id) return;
     applyList(payload.tasks);
     applyProject(payload);
@@ -204,13 +228,16 @@ async function pump() {
     console.warn('[CourseForge] task slice failed:', error.message);
   } finally {
     tasks.pumping = false;
+    // Refused - somebody else has the course - or over before it began: asking
+    // again at once is asking dozens of times a second.
+    if (refused || Date.now() - started < 500) pumpAfter = Date.now() + 4000;
     // Fetch the lines the slice wrote, then come back for the next slice. A
     // poll may already be in flight - the timer fired while the slice ran -
     // so wait for it rather than skip, or the last lines are never fetched.
     for (let i = 0; i < 50 && tasks.busy; i++) await new Promise((r) => setTimeout(r, 100));
     await attempt(pollOnce, 'Check the tasks');
     if (live && openTasks.value.length) {
-      pumpTimer = setTimeout(pump, 400);
+      pumpTimer = setTimeout(pump, Math.max(400, pumpAfter - Date.now() + 50));
     }
   }
 }
@@ -240,7 +267,8 @@ const queueNow = async (body, label) => {
   const payload = await post(`projects/${id}/tasks`, body);
   if (projectId() !== id) return payload;
   applyList(payload.tasks);
-  if (payload.cron) tasks.cron = payload.cron;
+  applyCron(payload.cron);
+  pumpAfter = 0;
   toast.success(schedulerAbsent.value
     ? `${label} queued. No scheduler is calling in, so this tab works it - keep it open.`
     : `${label} queued. The scheduler works it; you can close this tab.`);

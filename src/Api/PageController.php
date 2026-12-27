@@ -11,6 +11,7 @@ use CourseForge\Domain\Profiles;
 use CourseForge\Domain\Projects;
 use CourseForge\Security\Access;
 use CourseForge\Security\Actor;
+use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Request;
 use CourseForge\Support\Runtime;
@@ -65,7 +66,21 @@ final class PageController
             $fields['error'] = '';
         }
 
-        Pages::update($pageId, $fields);
+        // An editor says which text it changed. A page is written by background
+        // runs, connected clients and other tabs as well, and a save made from
+        // a text that is no longer the stored one would silently undo theirs.
+        // Without the field a caller overwrites on purpose, as before.
+        Db::transaction(static function () use ($request, $projectId, $pageId, $fields): void {
+            if (isset($fields['content']) && $request->str('content_hash') !== ''
+                && $request->str('content_hash') !== Pages::contentHash(Pages::require($projectId, $pageId))) {
+                throw new HttpException(
+                    'This page was changed somewhere else after you opened it, so your version was not saved over it.',
+                    409,
+                    ['conflict' => true]
+                );
+            }
+            Pages::update($pageId, $fields);
+        });
         if (isset($fields['title']) || isset($fields['scope'])) {
             // Both are lines of the outline: a title keeps title-based matching
             // intact, a scope keeps the next apply from reading it as removed.

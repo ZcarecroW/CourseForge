@@ -101,7 +101,22 @@ final class Publisher
             );
         }
 
-        return new self($username, $project, $targets, Targets::instancesOf($username, (int)$project['profile_id']));
+        // Refused here rather than found out by the push: there are no
+        // credentials for such a destination, and no retry brings them back.
+        $instances = Targets::instancesOf($username, (int)$project['profile_id']);
+        $unknown = array_values(array_filter($targets, static fn(array $t): bool => !isset($instances[(string)$t['instance_id']])));
+        if ($unknown !== []) {
+            throw HttpException::unprocessable(
+                'The profile of this course no longer defines the BookStack '
+                . (count($unknown) === 1 ? 'instance' : 'instances') . ' '
+                . implode(', ', array_map(static fn(array $t): string => '"' . (string)$t['instance_id'] . '"'
+                    . ((string)$t['book_url'] !== '' ? ' (' . (string)$t['book_url'] . ')' : ''), $unknown))
+                . ', so there is no address and no token to publish with. Nothing was published. Add the instance '
+                . 'back to the profile, or take that destination off the list or switch it off on the Publish tab.'
+            );
+        }
+
+        return new self($username, $project, $targets, $instances);
     }
 
     /** How many wikis this push covers. */
@@ -203,7 +218,7 @@ final class Publisher
     public function push(string $scope = 'all', ?int $itemId = null, bool $force = false): array
     {
         return $this->fanOut(
-            static fn(TargetPublisher $publisher): array => $publisher->push($scope, $itemId, $force)
+            static fn(TargetPublisher $publisher, PublishBudget $budget): array => $publisher->push($scope, $itemId, $force, [], $budget)
         );
     }
 
@@ -215,19 +230,36 @@ final class Publisher
     public function resolveLinks(bool $force = false): array
     {
         return $this->fanOut(
-            static fn(TargetPublisher $publisher): array => $publisher->resolveLinks($force)
+            static fn(TargetPublisher $publisher, PublishBudget $budget): array => $publisher->resolveLinks($force, [], $budget)
         );
     }
 
     /* ----------------------------------------------------------- internals */
 
     /**
-     * Runs one piece of work against every target and puts the answers together.
+     * Runs one piece of work against every target and puts the answers
+     * together - unless the course is being published already. See PublishLease.
      *
-     * @param callable(TargetPublisher):array{log:string[],links:array{resolved:int,pending:int,updated:int}} $work
+     * @param callable(TargetPublisher,PublishBudget):array{log:string[],links:array{resolved:int,pending:int,updated:int},done:bool} $work
      * @return array{log:string[],links:array{resolved:int,pending:int,updated:int},targets:array<int,array<string,mixed>>,failed:int}
      */
     private function fanOut(callable $work): array
+    {
+        $projectId = (int)$this->project['id'];
+        $lease = PublishLease::take($projectId)
+            ?? throw new HttpException(PublishLease::refusal($projectId), 409);
+        try {
+            return $this->runAll($work, new PublishBudget(null, $lease->keep(...)));
+        } finally {
+            $lease->release();
+        }
+    }
+
+    /**
+     * @param callable(TargetPublisher,PublishBudget):array{log:string[],links:array{resolved:int,pending:int,updated:int},done:bool} $work
+     * @return array{log:string[],links:array{resolved:int,pending:int,updated:int},targets:array<int,array<string,mixed>>,failed:int}
+     */
+    private function runAll(callable $work, PublishBudget $budget): array
     {
         $many = count($this->targets) > 1;
         $perTarget = [];
@@ -245,7 +277,12 @@ final class Publisher
             try {
                 $client = self::client($credentials, (string)$target['instance_id']);
                 $publisher = new TargetPublisher($this->project, $target, $client, $prefix);
-                $result = $work($publisher);
+                $result = $work($publisher, $budget);
+                if (!$result['done']) {
+                    // This push has no deadline, so the only way to be cut
+                    // short is losing the course to another one.
+                    throw new HttpException('Another push of this course took over before this one was finished.', 409);
+                }
 
                 $perTarget[] = [
                     'target_id' => (int)$target['id'],

@@ -122,10 +122,14 @@ async function pollOnce() {
     for (const job of runs.jobs) {
       const previous = before.get(job.id);
       if (!previous) continue;
-      if (job.terminal && !previous.terminal) {
+      const checked = job.slot === 'review';
+      if (job.terminal && !previous.terminal && checked) {
+        toast.success(`${plural(job.pages.written, 'page')} checked.`
+          + (job.pages.failed ? ` ${job.pages.failed} could not be checked.` : ''));
+      } else if (job.terminal && !previous.terminal) {
         toast.success(`Run finished: ${plural(job.pages.written, 'page')} written`
           + (job.pages.failed ? `, ${job.pages.failed} failed.` : '.'));
-      } else if (job.pages.written > previous.written) {
+      } else if (job.pages.written > previous.written && !checked) {
         toast.info(`${plural(job.pages.written - previous.written, 'page')} written.`);
       }
     }
@@ -240,9 +244,12 @@ export function runProgress(job) {
     return `planning the chapters first: ${job.counts.planned ?? 0} of ${job.counts.plans}`;
   }
 
+  // A run that checks finished pages writes none of them.
+  const [done, doing] = job.slot === 'review' ? ['checked', 'being checked'] : ['written', 'being written'];
+
   if (!job.terminal) {
-    const busy = working ? `, ${working} being written` : '';
-    return `${written} of ${total} written${busy}, ${pending} waiting`;
+    const busy = working ? `, ${working} ${doing}` : '';
+    return `${written} of ${total} ${done}${busy}, ${pending} waiting`;
   }
 
   const notes = [];
@@ -250,7 +257,7 @@ export function runProgress(job) {
   // Pages written another way while the run was queued: the answer arrived and
   // was deliberately not applied.
   if (skipped) notes.push(`${skipped} already written`);
-  return `${written} of ${total} written${notes.length ? `, ${notes.join(', ')}` : ''}`;
+  return `${written} of ${total} ${done}${notes.length ? `, ${notes.join(', ')}` : ''}`;
 }
 
 /** How long ago the scheduler last ran, in words. Only asked once it has run. */

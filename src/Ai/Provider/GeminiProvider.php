@@ -300,7 +300,7 @@ final class GeminiProvider extends HttpProvider implements BatchCapable, SearchC
         if ($res->ok()) {
             return;
         }
-        throw HttpException::badRequest(self::describeFailure($res, $what, $url, $this->apiKey));
+        throw HttpException::badRequest(self::describeFailure($res, $what, $url, $this->apiKey), $res->trouble());
     }
 
     /* --------------------------------------------------------------- models */

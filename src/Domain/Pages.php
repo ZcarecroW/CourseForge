@@ -102,6 +102,26 @@ final class Pages
         return $out;
     }
 
+    /**
+     * Changes a page that still holds the text the change was worked out from.
+     *
+     * For a pass over a whole course, which reads every page first and gets to
+     * the last one seconds later. False when somebody wrote the page in
+     * between: theirs is the newer text and stays.
+     *
+     * @param array<string,mixed> $fields
+     */
+    public static function updateFrom(int $id, string $content, array $fields): bool
+    {
+        return Db::transaction(static function () use ($id, $content, $fields): bool {
+            if ((string)(Db::row('SELECT content FROM pages WHERE id = ?', [$id])['content'] ?? '') !== $content) {
+                return false;
+            }
+            self::update($id, $fields);
+            return true;
+        });
+    }
+
     /** @param array<string,mixed> $fields */
     public static function update(int $id, array $fields): void
     {
@@ -230,11 +250,20 @@ final class Pages
 
         return $summary + [
             'content' => (string)$page['content'],
+            // What an editor sends back with the text it changed, so that a
+            // save can tell whether it is changing the text it has read.
+            'content_hash' => self::contentHash($page),
             'extra_context' => (string)$page['extra_context'],
             'rendered_links' => $rendered !== (string)$page['content'],
             // What a check changed after the page was written, or null.
             'review' => json_decode((string)($page['review'] ?? ''), true),
         ];
+    }
+
+    /** @param array<string,mixed> $page */
+    public static function contentHash(array $page): string
+    {
+        return Text::hash((string)$page['content']);
     }
 
     /**

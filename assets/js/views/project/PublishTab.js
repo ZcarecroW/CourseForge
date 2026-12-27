@@ -18,7 +18,7 @@ import { plural, relativeTime, formatDateTime } from '@/core/format.js';
 import { busy, saveTargets } from '@/views/project/actions.js';
 import {
   tasks, openTasks, schedulerAbsent, loadTasks, stopTasksPolling, queueTask, queueing, cancelTask, retryTask, clearTasks,
-  taskTone, taskStatusLabel, targetProgress, lastOutcomeFor,
+  taskTone, taskStatusLabel, targetProgress, lastOutcomeFor, nextTry,
 } from '@/views/project/tasks.js';
 
 import AppIcon from '@/components/AppIcon.js';
@@ -387,7 +387,7 @@ export const PublishTab = {
       choicesFor, nameOf, targetName, statsOf, linksOf, bookOf, standing, outcomeOf,
       add, remove, save, loadShelves, pickInstance, pickShelf, confirmSwitch, cancelSwitch,
       publish, resolveLinks, cancelTask, retryTask, clearTasks,
-      logGroups, lineClass, taskIcon, taskLine, taskTargets, progressTone, taskTone, taskStatusLabel,
+      logGroups, lineClass, taskIcon, taskLine, taskTargets, progressTone, taskTone, taskStatusLabel, nextTry,
       plural, relativeTime, formatDateTime,
     };
   },
@@ -665,9 +665,7 @@ export const PublishTab = {
                       <div class="row wrap gap-2">
                         <span class="strong t-sm">{{ group.task.kind_label }}</span>
                         <span class="badge" :class="taskTone(group.task)">{{ taskStatusLabel(group.task) }}</span>
-                        <span v-if="group.task.status === 'queued' && group.task.next_at > Math.floor(Date.now() / 1000)" class="t-2xs dim">
-                          next try {{ relativeTime(group.task.next_at).replace(' ago', '') === 'just now' ? 'in a moment' : 'at ' + formatDateTime(group.task.next_at) }}
-                        </span>
+                        <span v-if="nextTry(group.task)" class="t-2xs dim">{{ nextTry(group.task) }}</span>
                       </div>
                       <span class="t-2xs dim">{{ taskLine(group.task) }}</span>
                       <div v-if="!group.task.terminal || group.task.status === 'failed'" class="row wrap gap-1 mt-1">

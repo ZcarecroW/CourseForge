@@ -94,12 +94,14 @@ final class Typesetter
             if ($fields === []) {
                 continue;
             }
+            // A page a run or an editor has written since it was read is left
+            // to the next pass.
+            if (!$preview && !Pages::updateFrom((int)$page['id'], (string)$page['content'], $fields)) {
+                continue;
+            }
             $corrected['pages']++;
             $outline = $outline || isset($fields['title']);
             self::note($changed, 'page', (int)$page['id'], (string)$page['title'], $fields);
-            if (!$preview) {
-                Pages::update((int)$page['id'], $fields);
-            }
         }
 
         foreach ($chapters as $chapter) {

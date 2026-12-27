@@ -129,15 +129,23 @@ final class Typography
      * its target. The last alternative catches a fence that is never closed,
      * which would otherwise leave the rest of the document being treated as
      * prose by a rule that had already decided it was code.
+     *
+     * Code is recognised the way CommonMark does. A fence opens at the start of
+     * a line - of a list item, a quotation - and is closed by at least as many
+     * of the same character; three backticks mentioned in a sentence open
+     * nothing. A span is closed by as many backticks as opened it, on the same
+     * line or the next.
      */
-    private const SKIP = '/(?:'
-        . '```[\s\S]*?```'                      // a fenced block
-        . '|~~~[\s\S]*?~~~'
-        . '|`[^`\n]*`'                          // an inline span
+    private const SKIP = '(?:'
+        . '^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?<fence>`{3,}|~{3,})[^\n]*\n(?:[\s\S]*?\n)??[ \t>]*\k<fence>[`~]*[ \t\r]*$'
+        . '|(?<!`)(?<tick>`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?(?<!`)\k<tick>(?!`)'
+        . '|^[ ]{0,3}\[(?!\^)[^\]\n]+\]:[^\n]*$' // where a reference link points; a footnote is prose
         . '|<!--[\s\S]*?-->'                    // an HTML comment
         . '|\$\$[\s\S]*?\$\$'                   // display maths
+        . '|(?<![\\\\$\w])\$(?![\s$])[^$\n]{1,300}?(?<![\s\\\\])\$(?![\w$])' // $ ... $ inline maths, never two prices
         . '|\\\\\([\s\S]*?\\\\\)'               // \( ... \) inline maths
         . '|\\\\\[[\s\S]*?\\\\\]'               // \[ ... \] display maths
+        . '|&(?:[a-zA-Z][a-zA-Z0-9]{1,31}|\#\d{1,7}|\#[xX][0-9a-fA-F]{1,6});' // an HTML entity, whose semicolon ends no phrase
         . '|!?\[[^\]\n]*\]\([^)\n]*\)'          // a link or an image, target and all
         . '|<[^>\n\s][^>\n]*>'                  // an HTML tag or an autolink
         . '|\{\{[^}\n]*\}\}'                    // a cloze deletion or a prompt placeholder
@@ -152,19 +160,21 @@ final class Typography
         . '|^[ \t]*\|?[ \t]*:?[\-\x{2010}-\x{2015}\x{2212}]+:?[ \t]*(?:\|[ \t]*:?[\-\x{2010}-\x{2015}\x{2212}]+:?[ \t]*)+\|?[ \t\r]*$'
         . '|^[ ]{0,3}(?:-[ \t]*){3,}\r?$'       // a rule drawn as - - -, which the dash rule turned into - – -
         . '|\\\\[\p{P}\p{S}]'                   // a character the author escaped on purpose
-        . '|```[\s\S]*$'                        // a fence nobody closed
-        . '|~~~[\s\S]*$'
-        . ')/mux';
+        . '|^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:`{3,}|~{3,})[^\n]*\n[\s\S]*\z' // a fence nobody closed
+        . ')';
+
+    /**
+     * A block indented by four spaces after an empty line: code, unless it
+     * belongs to a list. There it is the next paragraph of the item, which is
+     * by far the more common of the two on a course page - see mask().
+     */
+    private const INDENTED = '(?<indented>(?<=\n\n)(?:[ ]{4}|\t)[^\n]*(?:\n(?:[ ]{4}|\t)[^\n]*)*)';
 
     /** Every double-quote-ish character, whatever language wrote it. */
     private const DOUBLES = '"\x{201C}\x{201D}\x{201E}\x{201F}\x{00AB}\x{00BB}';
 
     /** Every single-quote-ish character. Apostrophes are dealt with before this is used. */
     private const SINGLES = "'\x{2018}\x{2019}\x{201A}\x{201B}\x{2039}\x{203A}";
-
-    /** The marks that only ever open, and the marks that only ever close. */
-    private const OPENERS = "\x{201E}\x{201F}\x{00AB}\x{201A}\x{201B}\x{2039}";
-    private const CLOSERS = "\x{201D}\x{00BB}\x{2019}\x{203A}";
 
     /** The spaces that may already sit inside a quotation mark or before French punctuation. */
     private const THIN = ' \t\x{00A0}\x{202F}\x{2009}';
@@ -180,7 +190,7 @@ final class Typography
      */
     private const THIN_SET = [' ', "\t", "\u{00A0}", "\u{202F}", "\u{2009}"];
 
-    /** The quotation marks as characters, for the same reason. */
+    /** The quotation marks as characters, for the same reason - the last two the ones that only ever open, and only ever close. */
     private const DOUBLE_SET = ['"', "\u{201C}", "\u{201D}", "\u{201E}", "\u{201F}", "\u{00AB}", "\u{00BB}"];
     private const SINGLE_SET = ["'", "\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}", "\u{2039}", "\u{203A}"];
     private const OPENER_SET = ["\u{201E}", "\u{201F}", "\u{00AB}", "\u{201A}", "\u{201B}", "\u{2039}"];
@@ -297,16 +307,15 @@ final class Typography
     private static function overProse(string $markdown, callable $set): string
     {
         $kept = [];
-        $masked = (string)preg_replace_callback(
-            self::SKIP,
-            static function (array $m) use (&$kept): string {
-                $kept[] = $m[0];
-                return self::KEPT;
-            },
-            $markdown
-        );
+        $masked = self::mask($markdown, $kept);
 
-        $set = $set($masked);
+        // Neither a pattern that gave up on a text nor a rule that did may cost
+        // anybody a page. A page with a straight quotation mark is a page; one
+        // that came back empty was stored as an empty page.
+        $set = $masked === null ? '' : $set($masked);
+        if (trim($set) === '') {
+            return $markdown;
+        }
 
         // Back in the order they were taken, which is the order they are met.
         $out = '';
@@ -321,6 +330,45 @@ final class Typography
         }
 
         return $out . substr($set, $at);
+    }
+
+    /**
+     * The document with one character standing where each piece of not-prose
+     * was, and the pieces in the order they were met. Null when the pattern
+     * gave up on the text.
+     *
+     * @param array<int,string> $kept
+     */
+    private static function mask(string $markdown, array &$kept): ?string
+    {
+        $keep = static function (array $m) use (&$kept): string {
+            $kept[] = $m[0][0];
+            return self::KEPT;
+        };
+        return preg_replace_callback(
+            '/' . self::INDENTED . '|' . self::SKIP . '/mux',
+            static function (array $m) use ($markdown, $keep): string {
+                if (($m['indented'][1] ?? -1) >= 0 && self::inList(substr($markdown, 0, $m[0][1]))) {
+                    return preg_replace_callback('/' . self::SKIP . '/mux', $keep, $m[0][0], -1, $_, PREG_OFFSET_CAPTURE) ?? $keep($m);
+                }
+                return $keep($m);
+            },
+            $markdown,
+            -1,
+            $_,
+            PREG_OFFSET_CAPTURE
+        );
+    }
+
+    /** Whether the last line above that is neither empty nor indented opens a list item. */
+    private static function inList(string $above): bool
+    {
+        foreach (array_reverse(explode("\n", $above)) as $line) {
+            if (trim($line) !== '' && preg_match('/^(?: {4}|\t)/', $line) !== 1) {
+                return preg_match('/^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]/', $line) === 1;
+            }
+        }
+        return false;
     }
 
     /** @param array<string,mixed> $style */
@@ -403,9 +451,9 @@ final class Typography
      * closing quotation mark and the pass that runs next would have read it as
      * one.
      *
-     * A trailing apostrophe is deliberately left behind: `dogs' bowls` and
-     * `James' book` are a closing mark by position, which is exactly what the
-     * quotation pass makes of them, and it makes the right one.
+     * A trailing apostrophe is deliberately left behind: whether `dogs' bowls`
+     * ends a word or a quotation depends on whether one is open, which only
+     * the quotation pass knows. See setQuotes().
      */
     private static function apostrophes(string $text): string
     {
@@ -419,8 +467,11 @@ final class Typography
                 '/(?<![\p{L}\p{N}])[\'\x{2018}\x{2019}\x{201B}](?=\d{2}\p{L}*(?![\p{L}\p{N}]))/u',
                 // The handful of words English elides the front of.
                 '/(?<![\p{L}\p{N}])[\'\x{2018}\x{2019}\x{201B}](?=(?:til|tis|twas|em|cause|round|bout|neath|gainst)(?![\p{L}\p{N}]))/iu',
+                // And German: so 'ne Sache. Lower case only, and not where the
+                // word is itself quoted.
+                '/(?<![\p{L}\p{N}])[\'\x{2018}\x{2019}\x{201B}](?=(?:ne|nen|nem|ner)[ \n])/u',
             ],
-            ['$1' . self::APOS, self::APOS . '$1' . self::APOS, self::APOS, self::APOS],
+            ['$1' . self::APOS, self::APOS . '$1' . self::APOS, self::APOS, self::APOS, self::APOS],
             $text
         );
     }
@@ -509,6 +560,7 @@ final class Typography
         $n = count($chars);
         $out = '';
         $stack = [];
+        $typed = [];        // the character each open quotation was typed with, beside $stack
         $decided = [];
 
         for ($i = 0; $i < $n; $i++) {
@@ -536,6 +588,17 @@ final class Typography
                 $opens = $points !== null ? $points === 'open' : $stack === [];
             }
 
+            // A single mark at the end of a word closes a quotation only if one
+            // was opened with a single mark. Otherwise it is an apostrophe -
+            // the developers' guide, Hans’ Auto, un po’ di - and every language
+            // writes that the same way. Read as the closing mark it looks like,
+            // it ended the double quotation around it.
+            if (!$opens && $kind === 's' && !$leftSpaced && $leftClass === 'word' && end($typed) !== 's') {
+                $decided[$i] = 'close';
+                $out .= '’';
+                continue;
+            }
+
             // A straight mark after a digit, with nothing open to close, is a
             // measurement rather than a quotation: 5" is five inches.
             if (!$opens && $stack === [] && self::direction($char) === null
@@ -550,6 +613,7 @@ final class Typography
                     ? ($kind === 'd' ? 'primary' : 'secondary')
                     : (end($stack) === 'primary' ? 'secondary' : 'primary');
                 $stack[] = $set;
+                $typed[] = $kind;
                 $decided[$i] = 'open';
                 $out .= $style[$set][0] . $style['inner'];
 
@@ -564,6 +628,7 @@ final class Typography
             $set = $stack === []
                 ? ($kind === 'd' ? 'primary' : 'secondary')
                 : (string)array_pop($stack);
+            array_pop($typed);
             $decided[$i] = 'close';
             $out = self::trimThin($out) . $style['inner'] . $style[$set][1];
         }

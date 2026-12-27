@@ -37,15 +37,16 @@ export const Overlaps = {
 
     const correct = (pair) => attempt(async () => {
       checking.value = pair.page.page_id;
+      const course = openCourse.value.id;
       try {
-        const { page, result } = await post(`projects/${openCourse.value.id}/pages/${pair.page.page_id}/review`);
+        const { page, result } = await post(`projects/${course}/pages/${pair.page.page_id}/review`);
         mergePage(page);
         const changes = result.changes.length;
         toast.success(changes ? `${plural(changes, 'passage')} corrected on “${page.title}”.` : `Nothing had to change on “${page.title}”.`);
       } finally {
         checking.value = 0;
       }
-      await search();
+      if (openCourse.value.id === course) await search();
     }, 'Correct page');
 
     const strength = (pair) => {

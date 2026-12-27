@@ -4,7 +4,7 @@
  * Tokens and searches, never money: a price depends on the model, the account
  * and the month, and a wrong one is worse than none.
  */
-import { computed, ref, watch } from 'vue';
+import { computed, onActivated, ref, watch } from 'vue';
 import { openCourse } from '@/core/store.js';
 import { get } from '@/core/api.js';
 import { attempt } from '@/core/toast.js';
@@ -18,10 +18,14 @@ export const UsageCard = {
   setup() {
     const usage = ref(null);
 
-    watch(() => openCourse.value?.id, (id) => {
-      usage.value = null;
+    const load = () => {
+      const id = openCourse.value.id;
       if (id) attempt(async () => { usage.value = (await get(`projects/${id}/usage`)).usage; }, 'Usage');
-    }, { immediate: true });
+    };
+    watch(() => openCourse.value.id, () => { usage.value = null; load(); });
+    // Every time the tab is opened, the first included: it is kept alive
+    // between visits, and pages are written in between.
+    onActivated(load);
 
     const share = computed(() => {
       const total = usage.value?.total;

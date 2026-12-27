@@ -93,12 +93,36 @@ class BookStackClient
         ]);
     }
 
+    /** Takes a book off a shelf. A shelf that is gone, or never had it, is as good as done. */
+    public function detachBookFromShelf(int $shelfId, int $bookId): void
+    {
+        $shelf = $this->get('shelves', $shelfId);
+        $books = array_map(
+            static fn(mixed $book): int => is_array($book) ? (int)($book['id'] ?? 0) : (int)$book,
+            (array)($shelf['books'] ?? [])
+        );
+        if ($shelf === null || !in_array($bookId, $books, true)) {
+            return;
+        }
+        $this->call('PUT', '/shelves/' . $shelfId, [
+            'name' => (string)($shelf['name'] ?? ''),
+            'books' => array_values(array_filter($books, static fn(int $id): bool => $id > 0 && $id !== $bookId)),
+        ]);
+    }
+
     /* ---------------------------------------------------------------- books */
 
     /** @return array<string,mixed>|null */
     public function getBook(int $id): ?array
     {
         return $this->get('books', $id);
+    }
+
+    /** The newest books of exactly this name. @return array<int,array<string,mixed>> */
+    public function booksNamed(string $name): array
+    {
+        $data = $this->call('GET', '/books?count=20&sort=-id&filter[name]=' . rawurlencode($name));
+        return array_values(array_filter((array)($data['data'] ?? []), 'is_array'));
     }
 
     /** @param array<int,array{name:string,value:string}> $tags @return array<string,mixed> */
@@ -144,6 +168,18 @@ class BookStackClient
         ]);
     }
 
+    /**
+     * Puts a chapter at its place, and into its book when `$bookId` is given,
+     * without touching what it says. See movePage().
+     *
+     * @return array<string,mixed>
+     */
+    public function moveChapter(int $id, int $priority, ?int $bookId = null): array
+    {
+        return $this->call('PUT', '/chapters/' . $id, ['priority' => $priority]
+            + ($bookId !== null ? ['book_id' => $bookId] : []));
+    }
+
     /* ---------------------------------------------------------------- pages */
 
     /** @return array<string,mixed>|null */
@@ -183,6 +219,21 @@ class BookStackClient
             'priority' => $priority,
             'tags' => $tags,
         ] + ($chapterId !== null ? ['chapter_id' => $chapterId] : []));
+    }
+
+    /**
+     * Puts a page at its place, and into its chapter when `$chapterId` is given.
+     *
+     * Only the place is sent. BookStack leaves every field an update does not
+     * name as it is, so a correction somebody made to the text in the wiki
+     * survives the outline being reordered.
+     *
+     * @return array<string,mixed>
+     */
+    public function movePage(int $id, int $priority, ?int $chapterId = null): array
+    {
+        return $this->call('PUT', '/pages/' . $id, ['priority' => $priority]
+            + ($chapterId !== null ? ['chapter_id' => $chapterId] : []));
     }
 
     /* -------------------------------------------------------------- linking */
@@ -241,15 +292,16 @@ class BookStackClient
             return null;
         }
         if ($res->status === 429) {
-            throw self::rateLimited('GET /' . $type . '/' . $id);
+            throw self::rateLimited('GET /' . $type . '/' . $id, $res);
         }
         if (!$res->ok()) {
             throw HttpException::badRequest(
                 'Could not verify ' . $type . ' #' . $id . ' in BookStack (HTTP ' . $res->status
-                . ($res->error !== '' ? ', ' . $res->error : '') . ') – aborting to avoid duplicates.'
+                . ($res->error !== '' ? ', ' . $res->error : '') . ') – aborting to avoid duplicates.',
+                $res->trouble(),
             );
         }
-        return is_array($res->data) ? $res->data : [];
+        return self::bodyOf($res);
     }
 
     /** @return array<string,mixed> */
@@ -257,18 +309,43 @@ class BookStackClient
     {
         $res = $this->send($method, $path, $payload);
         if ($res->status === 429) {
-            throw self::rateLimited($method . ' ' . $path);
+            throw self::rateLimited($method . ' ' . $path, $res);
         }
         if (!$res->ok()) {
             // BookStack's own words when it gave any - a validation message is
             // what makes a refused page fixable - and never the raw body, which
             // for a base URL pointed at the wrong thing is somebody else's page.
-            throw HttpException::badRequest(
+            // A 404 and a 422 keep their status: the item is not there, or
+            // what it was to go into is not.
+            throw new HttpException(
                 'BookStack ' . $method . ' ' . $path . ' failed (HTTP ' . $res->status . '): ' . $res->errorMessage()
-                . self::validationDetails($res)
+                . self::validationDetails($res),
+                in_array($res->status, [404, 422], true) ? $res->status : 400,
+                $res->trouble(),
             );
         }
-        return is_array($res->data) ? $res->data : [];
+        return self::bodyOf($res);
+    }
+
+    /**
+     * What BookStack answered, or a refusal when it was not BookStack.
+     *
+     * Its API answers everything with JSON. A sign-in page, a parked domain and
+     * an empty body all come with a friendly 200 as well, and taking that for
+     * success marked pages as published that had never reached the wiki.
+     *
+     * @return array<string,mixed>
+     */
+    private static function bodyOf(HttpResult $res): array
+    {
+        if (!is_array($res->data)) {
+            throw HttpException::badRequest(
+                'BookStack\'s address answered, but not as BookStack\'s API does. ' . $res->errorMessage()
+                . ' Nothing was recorded as published. Check the base URL of the instance in the profile, and whether '
+                . 'something in front of the wiki asks for a sign-in.'
+            );
+        }
+        return $res->data;
     }
 
     /* ------------------------------------------------------- rate limiting */
@@ -404,12 +481,13 @@ class BookStackClient
      * first is put off to the next tick without counting as a failed attempt,
      * the second is retried with a backoff and eventually given up on.
      */
-    private static function rateLimited(string $what): HttpException
+    private static function rateLimited(string $what, HttpResult $res): HttpException
     {
         return new HttpException(
             'BookStack is rate limiting CourseForge (HTTP 429 on ' . $what . '). Its API allows a fixed number of '
             . 'requests a minute; the publish carries on from here once the minute has passed.',
-            429
+            429,
+            $res->trouble(),
         );
     }
 

@@ -130,6 +130,24 @@ final class Text
         return ['text' => $cut, 'truncated' => true];
     }
 
+    /**
+     * An id out of a decoded request, or null for anything that is not one.
+     *
+     * Compared before it is cast: 1e300 is a perfectly good JSON number, and
+     * casting it is a warning from PHP 8.5 on, which the front controller
+     * turns into a 500.
+     */
+    public static function id(mixed $value): ?int
+    {
+        if (is_string($value) && preg_match('/^\s*\d{1,18}\s*$/', $value) === 1) {
+            $value = (int)$value;
+        }
+        if (is_float($value) && $value >= 1 && $value < 1e15 && floor($value) === $value) {
+            $value = (int)$value;
+        }
+        return is_int($value) && $value > 0 ? $value : null;
+    }
+
     /** One-line excerpt for error messages. */
     public static function snippet(string $value, int $length = 300): string
     {
@@ -154,7 +172,9 @@ final class Text
         $out = [];
         foreach (preg_split('/[,;\n]+/u', $list) ?: [] as $part) {
             $name = self::tidy((string)$part);
-            $name = trim($name, " \t\"'`*_#[]()");
+            // The hash only in front, where it is a hashtag. Behind a letter it
+            // is part of a name: C#, F#.
+            $name = ltrim(trim($name, " \t\"'`*_[]()"), "# \t\"'`*_[(");
             if ($name === '') {
                 continue;
             }

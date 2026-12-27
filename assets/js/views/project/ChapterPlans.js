@@ -31,7 +31,7 @@ export const ChapterPlans = {
     const stop = ref(false);
     const open = ref(null);              // { chapter, stored, draft, feedback }
 
-    const path = (chapterId) => `projects/${openCourse.value.id}/chapters/${chapterId}/plan`;
+    const path = (chapterId, course = openCourse.value.id) => `projects/${course}/chapters/${chapterId}/plan`;
 
     const load = () => attempt(async () => {
       const course = openCourse.value.id;
@@ -50,11 +50,13 @@ export const ChapterPlans = {
     const planned = computed(() => chapters.value.filter((chapter) => chapter.planned).length);
     const outdated = computed(() => chapters.value.filter((chapter) => chapter.outdated).length);
 
-    const make = async (chapter, feedback = '') => {
+    // A plan takes minutes, and the course may have been left by the time it is
+    // there. Its chapters are then nobody's business on this screen.
+    const make = async (chapter, feedback = '', course = openCourse.value.id) => {
       working.value = chapter.chapter_id;
       try {
-        const data = await post(path(chapter.chapter_id), { feedback });
-        chapters.value = data.chapters;
+        const data = await post(path(chapter.chapter_id, course), { feedback });
+        if (openCourse.value.id === course) chapters.value = data.chapters;
         return data.plan;
       } finally {
         working.value = 0;
@@ -70,11 +72,12 @@ export const ChapterPlans = {
       planning.value = true;
       stop.value = false;
       const todo = [...missing.value];
+      const course = openCourse.value.id;
       let done = 0;
       try {
         for (const chapter of todo) {
-          if (stop.value) break;
-          await make(chapter);
+          if (stop.value || openCourse.value.id !== course) break;
+          await make(chapter, '', course);
           done += 1;
         }
       } finally {

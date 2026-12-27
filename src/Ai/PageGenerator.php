@@ -66,14 +66,24 @@ final class PageGenerator
      *
      * @param array<string,mixed> $profile
      * @param array<string,mixed> $project
+     * @param (callable():void)|null $alive called between the requests a page takes, for a
+     *        worker that has to say it is still there
      * @return array<string,mixed>
      */
-    public static function run(array $profile, array $project, int $pageId, string $feedback = ''): array
-    {
+    public static function run(
+        array $profile,
+        array $project,
+        int $pageId,
+        string $feedback = '',
+        ?callable $alive = null,
+    ): array {
         Pages::update($pageId, ['status' => 'generating', 'error' => '']);
+        $alive ??= static function (): void {
+        };
 
         try {
-            ChapterPlanner::ensure($profile, $project, (int)Pages::require((int)$project['id'], $pageId)['chapter_id']);
+            ChapterPlanner::ensure($profile, $project, (int)Pages::require((int)$project['id'], $pageId)['chapter_id'], $alive);
+            $alive();
 
             $plan = self::plan($profile, $project, $pageId, $feedback);
             $content = Completion::run(
@@ -90,6 +100,7 @@ final class PageGenerator
             );
 
             self::store($project, $plan['page'], $content);
+            $alive();
 
             // The page is written, paid for and stored by now. A check that
             // fails is reported in the log and costs the check, not the page.
@@ -151,14 +162,14 @@ final class PageGenerator
      * and caches behind each; a consumer with no use for the distinction -
      * a token estimate, a connected client - can join them.
      *
-     * @param array<string,mixed> $profile
-     * @param array<string,mixed> $project
      * `shared` is the same two segments by name, for a consumer that hands them
      * out separately - get_page_brief, which lets a client skip the ones it holds.
      *
      * `earlier` is the full text of the pages before this one in its chapter,
      * when the course asks for them; it goes in front of the brief.
      *
+     * @param array<string,mixed> $profile
+     * @param array<string,mixed> $project
      * @return array{page:array<string,mixed>,context:string[],shared:array{course:string,chapter:string},system:string,earlier:string[],user:string,research:bool,max_searches:int,effort:string}
      */
     public static function plan(array $profile, array $project, int $pageId, string $feedback = ''): array
@@ -306,11 +317,12 @@ final class PageGenerator
      *
      * It is also why this sits in store() rather than in run(): a page a
      * connected client wrote through `store_page`, and one a batch answered
-     * overnight, are the same page arriving by another road.
+     * overnight, are the same page arriving by another road. A passage the
+     * check rewrote is one more (see PageReviewer).
      *
      * @param array<string,mixed> $project
      */
-    private static function setPunctuation(array $project, string $content): string
+    public static function setPunctuation(array $project, string $content): string
     {
         $profile = self::profileOf($project);
 

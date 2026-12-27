@@ -181,7 +181,8 @@ final class AnthropicInlineBatch
         $id = (string)($batch['id'] ?? '');
         if ($id === '') {
             throw HttpException::badRequest(
-                self::LABEL . ': the batch was accepted but no id came back - ' . Text::snippet($res->raw)
+                self::LABEL . ': the batch was accepted but no id came back - ' . Text::snippet($res->raw),
+                ['uncertain' => true],
             );
         }
 

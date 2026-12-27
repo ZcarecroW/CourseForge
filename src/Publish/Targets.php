@@ -6,6 +6,7 @@ namespace CourseForge\Publish;
 use CourseForge\Domain\Profiles;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
+use CourseForge\Support\Text;
 
 /**
  * Where a course publishes: one row per BookStack instance it is pushed to.
@@ -28,7 +29,7 @@ final class Targets
     /** Fields a caller may set on a target row. */
     private const WRITABLE = [
         'instance_id', 'idx', 'enabled', 'shelf_id', 'shelf_name',
-        'book_id', 'book_slug', 'book_url', 'pushed_hash',
+        'book_id', 'book_slug', 'book_url', 'pushed_hash', 'creating_at', 'pushed_shelf_id',
     ];
 
     /* --------------------------------------------------------------- reads */
@@ -166,10 +167,9 @@ final class Targets
             }
             // BookStack shelf ids start at one, so anything at or below zero is
             // an empty box or a client's placeholder rather than a shelf.
-            $shelfId = is_numeric($entry['shelf_id'] ?? null) ? (int)$entry['shelf_id'] : 0;
             $clean[$instanceId] = [
                 'instance_id' => $instanceId,
-                'shelf_id' => $shelfId > 0 ? $shelfId : null,
+                'shelf_id' => Text::id($entry['shelf_id'] ?? null),
                 'shelf_name' => trim((string)($entry['shelf_name'] ?? '')),
                 'enabled' => array_key_exists('enabled', $entry)
                     ? (filter_var($entry['enabled'], FILTER_VALIDATE_BOOLEAN) ? 1 : 0)
@@ -191,12 +191,17 @@ final class Targets
             $idx = 0;
             foreach ($clean as $instanceId => $entry) {
                 if (isset($existing[$instanceId])) {
-                    self::update((int)$existing[$instanceId]['id'], [
+                    $was = $existing[$instanceId];
+                    self::update((int)$was['id'], [
                         'idx' => $idx,
                         'enabled' => $entry['enabled'],
                         'shelf_id' => $entry['shelf_id'],
                         'shelf_name' => $entry['shelf_name'],
-                    ]);
+                    ] + ($was['pushed_shelf_id'] === null && $was['book_id'] !== null && (int)$was['shelf_id'] !== (int)$entry['shelf_id']
+                        // Last pushed before 5.6 recorded shelves, so the book
+                        // stands on the one that was chosen until now.
+                        ? ['pushed_shelf_id' => (int)$was['shelf_id']]
+                        : []));
                 } else {
                     Db::run(
                         'INSERT INTO publish_targets
@@ -235,7 +240,8 @@ final class Targets
      *
      * The named instance is switched on, for the same reason: "this is where
      * the course publishes" is not a sentence that can leave a destination
-     * paused.
+     * paused. A caller that named no instance and only changes the shelf says
+     * so with `$switchOn`, and a paused destination stays paused.
      *
      * `$shelf` carries only the keys the caller actually named. That matters:
      * "no shelf" and "I did not mention the shelf" are different instructions,
@@ -245,8 +251,13 @@ final class Targets
      * @param array{shelf_id?:int|null,shelf_name?:string} $shelf
      * @return array<int,array<string,mixed>> the stored list afterwards
      */
-    public static function setPrimary(string $username, int $projectId, string $instanceId, array $shelf = []): array
-    {
+    public static function setPrimary(
+        string $username,
+        int $projectId,
+        string $instanceId,
+        array $shelf = [],
+        bool $switchOn = true,
+    ): array {
         $instanceId = trim($instanceId);
         $current = self::primary($projectId);
 
@@ -263,7 +274,7 @@ final class Targets
             'shelf_name' => array_key_exists('shelf_name', $shelf)
                 ? (string)$shelf['shelf_name']
                 : (string)($existing['shelf_name'] ?? ''),
-            'enabled' => 1,
+            'enabled' => $switchOn || $existing === null ? 1 : (int)$existing['enabled'],
         ]];
 
         foreach (self::all($projectId) as $target) {
@@ -333,6 +344,91 @@ final class Targets
     }
 
     /* --------------------------------------------------------------- items */
+
+    /**
+     * What a wiki still holds of pages and chapters that are about to go.
+     *
+     * CourseForge never deletes anything in a wiki. So a page taken out of the
+     * outline stays there for every reader, and once its row is gone nothing
+     * here knows about it any more - this is the last moment to name it.
+     *
+     * @param int[] $pageIds
+     * @param int[] $chapterIds
+     * @return array<int,array{type:string,title:string,url:string}>
+     */
+    public static function stillPublished(array $pageIds, array $chapterIds): array
+    {
+        $out = [];
+        foreach ([['chapter', 'chapters', 'chapter_id', $chapterIds], ['page', 'pages', 'page_id', $pageIds]] as [$type, $table, $column, $ids]) {
+            foreach (array_chunk($ids, 400) as $some) {
+                foreach (Db::rows(
+                    "SELECT r.title, i.bs_url FROM publish_items i JOIN {$table} r ON r.id = i.{$column}
+                      WHERE i.bs_id IS NOT NULL AND i.{$column} IN (" . implode(',', array_fill(0, count($some), '?')) . ')
+                      ORDER BY r.idx',
+                    $some
+                ) as $row) {
+                    $out[] = ['type' => $type, 'title' => (string)$row['title'], 'url' => (string)$row['bs_url']];
+                }
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Finds the wikis of a course again in a profile it was just given.
+     *
+     * A destination names an instance by its id in the profile, and the same
+     * wiki has another id in somebody else's. So a course handed to another
+     * account knew its book and could never publish to it again. The address
+     * is what the two have in common: a destination the new profile does not
+     * know is pointed at the instance the book's own address belongs to.
+     *
+     * @return int how many were found
+     */
+    public static function reconnect(string $username, int $projectId, ?int $profileId): int
+    {
+        $instances = self::instancesOf($username, $profileId);
+        $targets = self::all($projectId);
+        $used = array_map(static fn(array $target): string => (string)$target['instance_id'], $targets);
+        $found = 0;
+        foreach ($targets as $target) {
+            if (isset($instances[(string)$target['instance_id']]) || (string)$target['book_url'] === '') {
+                continue;
+            }
+            foreach ($instances as $id => $instance) {
+                $base = rtrim((string)$instance['base_url'], '/');
+                if ($base !== '' && !in_array((string)$id, $used, true)
+                    && str_starts_with(mb_strtolower((string)$target['book_url']), mb_strtolower($base) . '/')) {
+                    self::update((int)$target['id'], ['instance_id' => (string)$id]);
+                    $used[] = (string)$id;
+                    $found++;
+                    break;
+                }
+            }
+        }
+        if ($found > 0) {
+            self::mirror($username, $projectId);
+        }
+        return $found;
+    }
+
+    /**
+     * Forgets everything one destination has on record, so that the next push
+     * starts from nothing there. The wiki is not touched.
+     *
+     * @return array<string,mixed> the target as it stands afterwards
+     */
+    public static function forgetPublished(int $targetId): array
+    {
+        return Db::transaction(static function () use ($targetId): array {
+            Db::run('DELETE FROM publish_items WHERE target_id = ?', [$targetId]);
+            self::update($targetId, [
+                'book_id' => null, 'book_slug' => '', 'book_url' => '', 'pushed_hash' => '',
+                'creating_at' => 0, 'pushed_shelf_id' => null,
+            ]);
+            return Db::row('SELECT * FROM publish_targets WHERE id = ?', [$targetId]) ?? [];
+        });
+    }
 
     /**
      * What one target has published, keyed by chapter id and by page id.
@@ -418,10 +514,22 @@ final class Targets
     }
 
     /**
+     * Whether the course has been given another shelf since its book was put
+     * on one. The next push moves it, so until then it is out of sync.
+     *
+     * @param array<string,mixed> $target
+     */
+    public static function shelfMoved(array $target): bool
+    {
+        return $target['book_id'] !== null && $target['pushed_shelf_id'] !== null
+            && (int)$target['pushed_shelf_id'] !== (int)$target['shelf_id'];
+    }
+
+    /**
      * Writes what a push made of one chapter or one page in one wiki.
      *
      * @param 'chapter'|'page' $type
-     * @param array{bs_id?:int|null,bs_slug?:string,bs_url?:string,pushed_hash?:string,pushed_chapter_id?:int|null,pushed_priority?:int|null} $fields
+     * @param array{bs_id?:int|null,bs_slug?:string,bs_url?:string,pushed_hash?:string,pushed_chapter_id?:int|null,pushed_priority?:int|null,creating_at?:int} $fields
      */
     public static function saveItem(int $targetId, string $type, int $entityId, array $fields): void
     {
@@ -435,7 +543,7 @@ final class Targets
 
     /**
      * @param 'chapter'|'page' $type
-     * @param array{bs_id?:int|null,bs_slug?:string,bs_url?:string,pushed_hash?:string,pushed_chapter_id?:int|null,pushed_priority?:int|null} $fields
+     * @param array{bs_id?:int|null,bs_slug?:string,bs_url?:string,pushed_hash?:string,pushed_chapter_id?:int|null,pushed_priority?:int|null,creating_at?:int} $fields
      */
     private static function writeItem(int $targetId, string $type, int $entityId, array $fields): void
     {
@@ -444,8 +552,8 @@ final class Targets
 
         if ($existing === null) {
             Db::run(
-                'INSERT INTO publish_items (target_id, ' . $column . ', bs_id, bs_slug, bs_url, pushed_hash, pushed_chapter_id, pushed_priority)
-                 VALUES (?,?,?,?,?,?,?,?)',
+                'INSERT INTO publish_items (target_id, ' . $column . ', bs_id, bs_slug, bs_url, pushed_hash, pushed_chapter_id, pushed_priority, creating_at)
+                 VALUES (?,?,?,?,?,?,?,?,?)',
                 [
                     $targetId,
                     $entityId,
@@ -455,6 +563,7 @@ final class Targets
                     (string)($fields['pushed_hash'] ?? ''),
                     $fields['pushed_chapter_id'] ?? null,
                     $fields['pushed_priority'] ?? null,
+                    (int)($fields['creating_at'] ?? 0),
                 ]
             );
             return;
@@ -462,7 +571,7 @@ final class Targets
 
         $set = [];
         $args = [];
-        foreach (['bs_id', 'bs_slug', 'bs_url', 'pushed_hash', 'pushed_chapter_id', 'pushed_priority'] as $key) {
+        foreach (['bs_id', 'bs_slug', 'bs_url', 'pushed_hash', 'pushed_chapter_id', 'pushed_priority', 'creating_at'] as $key) {
             if (array_key_exists($key, $fields)) {
                 $set[] = $key . ' = ?';
                 $args[] = $fields[$key];

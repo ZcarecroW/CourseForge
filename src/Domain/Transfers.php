@@ -144,14 +144,15 @@ final class Transfers
                 . 'say on this course has changed and the pages carrying them are now out of sync with BookStack: '
                 . implode('; ', $moved['value_changes']) . '.';
         }
-        $instances = array_map(
-            static fn(array $row): string => (string)$row['instance_id'],
+        $books = array_values(array_filter(array_map(
+            static fn(array $row): string => (string)$row['book_url'],
             Targets::all($projectId)
-        );
-        if ($instances !== []) {
-            $notes[] = 'Publishing needs a profile defining ' . (count($instances) === 1 ? 'a BookStack instance' : 'BookStack instances')
-                . ' called "' . implode('", "', $instances) . '"; the '
-                . (count($instances) === 1 ? 'book itself is' : 'books themselves are') . ' untouched.';
+        )));
+        if ($books !== []) {
+            $notes[] = 'The course is published at ' . implode(' and ', $books) . '. '
+                . (count($books) === 1 ? 'That book stays' : 'Those books stay') . ' as they are. Once ' . $to
+                . ' gives the course a profile that has an instance with the same address, publishing carries on with '
+                . (count($books) === 1 ? 'it' : 'them') . '.';
         }
 
         return [

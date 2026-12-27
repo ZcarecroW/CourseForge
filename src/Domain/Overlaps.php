@@ -178,6 +178,9 @@ final class Overlaps
         $weights = [];
         $lists = [];
         foreach ($counts as $i => $words) {
+            // Empty for a passage of nothing but numbers, or of words that
+            // are everywhere.
+            $weights[$i] = [];
             $sum = 0.0;
             foreach ($words as $stem => $n) {
                 if ($total > 12 && $in[$stem] > $total / 3) {
@@ -188,7 +191,7 @@ final class Overlaps
                 $sum += $weight * $weight;
             }
             $length = sqrt($sum);
-            foreach ($weights[$i] ?? [] as $stem => $weight) {
+            foreach ($weights[$i] as $stem => $weight) {
                 $weights[$i][$stem] = $weight / $length;
             }
             arsort($weights[$i]);
@@ -205,7 +208,7 @@ final class Overlaps
             // Passages that share at least three of the words both are known
             // by. Only those are compared in full.
             $near = [];
-            foreach (array_slice(array_keys($weights[$i] ?? []), 0, self::KEYWORDS) as $stem) {
+            foreach (array_slice(array_keys($weights[$i]), 0, self::KEYWORDS) as $stem) {
                 foreach ($lists[$stem] ?? [] as $j) {
                     $near[$j] = ($near[$j] ?? 0) + 1;
                 }

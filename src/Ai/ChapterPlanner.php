@@ -151,8 +151,9 @@ final class ChapterPlanner
      *
      * @param array<string,mixed> $profile
      * @param array<string,mixed> $project
+     * @param (callable():void)|null $alive called while waiting - see PageGenerator::run()
      */
-    public static function ensure(array $profile, array $project, int $chapterId): void
+    public static function ensure(array $profile, array $project, int $chapterId, ?callable $alive = null): void
     {
         $projectId = (int)$project['id'];
         $chapter = Chapters::require($projectId, $chapterId);
@@ -168,6 +169,9 @@ final class ChapterPlanner
                 throw new HttpException('Another request has been planning this chapter for a long time. Try again shortly.', 409);
             }
             sleep(2);
+            if ($alive !== null) {
+                $alive();
+            }
         }
 
         try {

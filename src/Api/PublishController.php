@@ -11,6 +11,7 @@ use CourseForge\Security\Actor;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Request;
 use CourseForge\Support\Runtime;
+use CourseForge\Support\Text;
 
 final class PublishController
 {
@@ -96,7 +97,7 @@ final class PublishController
         // an empty list, which means "this course publishes nowhere" and throws
         // every destination away - far too much for a request that forgot a key
         // or sent null.
-        if (!$request->has('targets')) {
+        if (!is_array($request->all()['targets'] ?? null)) {
             throw HttpException::unprocessable(
                 'Field "targets" is required. Send the whole list of destinations, or an empty list to publish nowhere.'
             );
@@ -120,6 +121,11 @@ final class PublishController
         foreach ($incoming as $i => $entry) {
             if (!is_array($entry)) {
                 throw HttpException::unprocessable('Entry ' . ($i + 1) . ' of "targets" is not a destination.');
+            }
+            foreach (['instance_id', 'shelf_id', 'shelf_name', 'enabled'] as $field) {
+                if (!is_scalar($entry[$field] ?? '')) {
+                    throw HttpException::unprocessable('"' . $field . '" of entry ' . ($i + 1) . ' of "targets" must be a single value.');
+                }
             }
             $instanceId = trim((string)($entry['instance_id'] ?? ''));
             if ($instanceId !== '' && !isset($known[$instanceId])) {
@@ -156,10 +162,8 @@ final class PublishController
         // them", which is the opposite of what was asked for.
         $ids = [];
         foreach ($given as $id) {
-            if (!is_numeric($id) || (int)$id <= 0 || (float)$id !== (float)(int)$id) {
-                throw HttpException::unprocessable('target_ids must hold destination ids, as whole numbers.');
-            }
-            $ids[] = (int)$id;
+            $ids[] = Text::id($id)
+                ?? throw HttpException::unprocessable('target_ids must hold destination ids, as whole numbers.');
         }
         return $ids;
     }

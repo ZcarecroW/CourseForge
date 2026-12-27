@@ -99,13 +99,15 @@ abstract class HttpProvider implements Provider
         $where = $url !== '' ? ' (' . $url . ')' : '';
         if ($res->unreachable()) {
             throw HttpException::badRequest(
-                $this->label() . ': could not reach the endpoint' . $where . ' – ' . $res->error . '.'
+                $this->label() . ': could not reach the endpoint' . $where . ' – ' . $res->error . '.',
+                $res->trouble(),
             );
         }
         if ($res->truncated()) {
             throw HttpException::badRequest(
                 $this->label() . ': the connection dropped part way through ' . $what . $where
-                    . ' – ' . $res->error . '. Nothing was stored; try again.'
+                    . ' – ' . $res->error . '. Nothing was stored; try again.',
+                $res->trouble(),
             );
         }
         if ($res->status >= 300 && $res->status < 400) {
@@ -124,12 +126,14 @@ abstract class HttpProvider implements Provider
         }
         if ($res->status === 429) {
             throw HttpException::badRequest(
-                $this->label() . ': rate limited (HTTP 429) during ' . $what . '. ' . $res->errorMessage(300)
+                $this->label() . ': rate limited (HTTP 429) during ' . $what . '. ' . $res->errorMessage(300),
+                $res->trouble(),
             );
         }
         if (!$res->ok()) {
             throw HttpException::badRequest(
-                $this->label() . ': ' . $what . ' failed (HTTP ' . $res->status . '): ' . $res->errorMessage(500)
+                $this->label() . ': ' . $what . ' failed (HTTP ' . $res->status . '): ' . $res->errorMessage(500),
+                $res->trouble(),
             );
         }
     }

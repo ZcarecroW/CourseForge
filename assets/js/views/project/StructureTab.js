@@ -66,6 +66,11 @@ export const StructureTab = {
        written pages, which is handed back rather than applied. */
     const atRisk = ref([]);
 
+    /* Published pages and chapters the outline just let go of. CourseForge
+       never deletes anything in a wiki and has forgotten them by now, so this
+       dialog is the one place they are named. */
+    const leftInWiki = ref([]);
+
     /** `<id>NUL<text>` split back into the two things a watcher below watches. */
     const parts = (key) => {
       const at = key.indexOf('\u0000');
@@ -161,6 +166,7 @@ export const StructureTab = {
         // typed, which kept edits made before the generation on screen - marked
         // unapplied, ready to put the old outline back over the new one.
         if (data.project?.id === project.value?.id) markdown.value = project.value.structure_md ?? '';
+        leftInWiki.value = data.left_in_wiki ?? [];
         designOpen.value = false;
         toast.success(refine ? 'Structure revised.' : 'Structure generated.');
       } finally {
@@ -180,6 +186,7 @@ export const StructureTab = {
           confirm_removals: confirmed,
         }));
         atRisk.value = [];
+        leftInWiki.value = data.left_in_wiki ?? [];
         const removed = data.removed ?? {};
         const note = removed.pages || removed.chapters
           ? ` Removed ${plural(removed.chapters ?? 0, 'chapter')} and ${plural(removed.pages ?? 0, 'page')}.`
@@ -222,7 +229,7 @@ export const StructureTab = {
     const revert = () => { markdown.value = project.value?.structure_md ?? ''; };
 
     return {
-      state, project, topic, markdown, feedback, generating, applying, planning, atRisk, viewMode, designOpen,
+      state, project, topic, markdown, feedback, generating, applying, planning, atRisk, leftInWiki, viewMode, designOpen,
       dirty, topicDirty, hasStructure, canRefine, appliedPages, unscoped, plural,
       generate, apply, planScopes, saveTopic, revert,
       editor, preview,
@@ -385,6 +392,26 @@ export const StructureTab = {
         </div>
       </aside>
     </div>
+
+    <app-modal v-if="leftInWiki.length" title="Still in BookStack" icon="info" @close="leftInWiki = []">
+      <p class="t-sm">
+        The outline is applied. {{ leftInWiki.length === 1 ? 'This was' : 'These were' }} published before and
+        {{ leftInWiki.length === 1 ? 'is' : 'are' }} no longer part of the course. CourseForge never deletes anything
+        in a wiki, so readers still find {{ leftInWiki.length === 1 ? 'it' : 'them' }} there until you delete
+        {{ leftInWiki.length === 1 ? 'it' : 'them' }} in BookStack.
+      </p>
+      <ul class="t-sm mt-3" style="padding-left:20px">
+        <li v-for="item in leftInWiki" :key="item.type + item.url + item.title">
+          {{ item.type === 'chapter' ? 'Chapter' : 'Page' }}:
+          <a v-if="item.url" :href="item.url" target="_blank" rel="noopener">{{ item.title }}</a>
+          <template v-else>{{ item.title }}</template>
+        </li>
+      </ul>
+      <p class="hint mt-3">This list is shown once. Open the links now, or note the names.</p>
+      <template #footer>
+        <button class="btn btn--primary" @click="leftInWiki = []">Got it</button>
+      </template>
+    </app-modal>
 
     <app-modal v-if="atRisk.length" title="Delete pages that have text?" icon="alert" @close="atRisk = []">
       <p class="t-sm">

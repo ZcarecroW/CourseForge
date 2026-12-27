@@ -118,6 +118,43 @@ final class HttpResult
     }
 
     /**
+     * What a failed call says about trying again, as the extra fields of the
+     * error it becomes. Empty when the failure is an answer: a wrong key or a
+     * refused prompt is as wrong a minute later.
+     *
+     * `retry_after` is there when the other side could not answer now - a rate
+     * limit, an overload, a connection that dropped - and holds the seconds it
+     * asked to be left alone for, or 0. `uncertain` is there when the request may
+     * have been carried out although no answer to it arrived, which is what
+     * decides whether something that costs money may be sent again.
+     *
+     * @return array{retry_after?:int,uncertain?:true}
+     */
+    public function trouble(): array
+    {
+        $lost = $this->status === 0 || $this->errno !== 0;
+        $code = $this->status;
+        if (!$lost && $this->ok()) {
+            // A gateway commits to its 200 before the upstream it hands the
+            // request to has answered, and puts that one's status in the body.
+            $error = is_array($this->data) ? $this->data['error'] ?? $this->data['choices'][0]['error'] ?? null : null;
+            $code = is_array($error) && is_numeric($error['code'] ?? null) ? (int)$error['code'] : 0;
+        }
+        if (!$lost && $code !== 408 && $code !== 429 && ($code < 500 || $code === 501)) {
+            return [];
+        }
+        // An account without credit is a 429 at OpenAI, and no wait pays a bill.
+        if ($code === 429 && str_contains($this->raw, 'insufficient_quota')) {
+            return [];
+        }
+
+        $neverSent = [CURLE_COULDNT_RESOLVE_PROXY, CURLE_COULDNT_RESOLVE_HOST, CURLE_COULDNT_CONNECT, CURLE_SSL_CONNECT_ERROR];
+        $uncertain = $lost ? !in_array($this->errno, $neverSent, true) : in_array($code, [502, 504, 524], true);
+
+        return ['retry_after' => $this->retryAfter() ?? 0] + ($uncertain ? ['uncertain' => true] : []);
+    }
+
+    /**
      * The error the server put in its JSON envelope, and nothing else.
      *
      * message() falls back to the raw body when there is no envelope, which is

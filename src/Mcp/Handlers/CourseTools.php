@@ -444,6 +444,10 @@ final class CourseTools
             Profiles::require($actor->username, $profileId);
         }
 
+        // Read before anything is created, so that a level that does not exist
+        // is refused without leaving a course behind.
+        $level = $args->str('quality_level') !== '' ? $args->enum('quality_level', array_keys(Details::levels()), '') : '';
+
         $project = Projects::create($actor->username, $name, $topic, $profileId);
         Audit::record($actor->username, 'course.create', $name, 'via MCP', 'mcp');
 
@@ -455,8 +459,6 @@ final class CourseTools
         // switched off.
         $research = $args->has('web_research') ? $args->bool('web_research') : null;
         $searches = $args->has('research_max_searches') ? max(0, $args->int('research_max_searches', 0)) : null;
-
-        $level = $args->str('quality_level');
 
         if ($research !== null || $searches !== null || $level !== '') {
             Projects::patchDetails(
@@ -565,7 +567,7 @@ final class CourseTools
         }
 
         $projectId = (int)$project['id'];
-        $updated = $fields === [] ? $project : Projects::update($owner, $projectId, $fields);
+        $updated = $fields === [] ? $project : Projects::updateWithProfile($owner, $projectId, $fields);
 
         if ($destination !== []) {
             $current = Targets::primary($projectId);
@@ -596,6 +598,7 @@ final class CourseTools
                     ? $args->str('bookstack_instance')
                     : (string)($current['instance_id'] ?? ''),
                 $shelf,
+                $args->has('bookstack_instance'),
             );
             $updated = Projects::require($owner, $projectId);
         }

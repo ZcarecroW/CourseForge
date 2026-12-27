@@ -937,7 +937,7 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
 
         $failure = $this->batchFailure($body);
         if ($failure !== null) {
-            throw HttpException::badRequest($this->label() . ': ' . self::failureLine($failure));
+            throw HttpException::badRequest($this->label() . ': ' . self::failureLine($failure), $res->trouble());
         }
 
         $content = self::extractContent($body);
@@ -1016,7 +1016,7 @@ class OpenAiCompatibleProvider extends HttpProvider implements BatchCapable
 
         $failure = $this->batchFailure($res->data);
         if ($failure !== null) {
-            throw HttpException::badRequest($this->label() . ': ' . self::failureLine($failure));
+            throw HttpException::badRequest($this->label() . ': ' . self::failureLine($failure), $res->trouble());
         }
     }
 

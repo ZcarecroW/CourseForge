@@ -57,11 +57,21 @@ final class PageReviewer
             Pages::settings($page),
         ))['features'];
         return [
-            // Without facts there is nothing to compare with but the model's
-            // own memory, which is what wrote the page.
-            'facts' => ($features['fact_check'] ?? false) && (Research::has($project) || ChapterPlans::has($chapter)),
+            'facts' => ($features['fact_check'] ?? false) && self::hasFacts($project, $chapter),
             'overlaps' => (bool)($features['fix_overlaps'] ?? false),
         ];
+    }
+
+    /**
+     * Whether there is anything to compare a page with. Without a briefing or
+     * a plan it would be the model's own memory, which is what wrote the page.
+     *
+     * @param array<string,mixed> $project
+     * @param array<string,mixed> $chapter
+     */
+    private static function hasFacts(array $project, array $chapter): bool
+    {
+        return Research::has($project) || ChapterPlans::has($chapter);
     }
 
     /**
@@ -84,6 +94,9 @@ final class PageReviewer
     }
 
     /**
+     * Asking for the facts on a course that has none is not a mistake to be
+     * told about: whoever presses the button wants whatever can be checked.
+     *
      * @param array<string,mixed> $profile
      * @param array<string,mixed> $project
      * @return array{asked:bool,changes:array<int,array{before:string,after:string,why:string}>,dropped:int}
@@ -96,6 +109,7 @@ final class PageReviewer
         if (trim($content) === '') {
             throw HttpException::unprocessable('This page has no text yet, so there is nothing to check.');
         }
+        $facts = $facts && self::hasFacts($project, Chapters::require($projectId, (int)$page['chapter_id']));
 
         $pairs = $overlaps ? Overlaps::find($projectId, $pageId, self::MAX_PAIRS) : [];
         if (!$facts && $pairs === []) {
@@ -131,7 +145,7 @@ final class PageReviewer
         // Read again: a person may have edited the page while the check ran,
         // and a correction of the text as it was must not undo that.
         if ($applied['changes'] !== [] && (string)Pages::require($projectId, $pageId)['content'] === $content) {
-            Pages::update($pageId, ['content' => $applied['content']]);
+            Pages::update($pageId, ['content' => PageGenerator::setPunctuation($project, $applied['content'])]);
             Projects::touch($projectId);
         } else {
             $applied['changes'] = [];

@@ -288,5 +288,7 @@ test('a failure below the attempt limit still goes back into the queue', static 
 
     same(Runs::ITEM_PENDING, rsmItemStatus($runId, $pages[0]), 'the page waits for another go');
     same('queued', rsmPageStatus($pages[0]), 'and the outline shows it waiting');
-    ok(Runs::claimNextItem() !== null, 'so the next tick picks it up');
+    same(null, Runs::claimNextItem(), 'but not at once: what failed a second ago fails again');
+    Db::run('UPDATE batch_items SET retry_at = retry_at - 60 WHERE job_id = ?', [$runId]);
+    ok(Runs::claimNextItem() !== null, 'a minute later a tick picks it up');
 });

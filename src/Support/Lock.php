@@ -62,6 +62,19 @@ final class Lock
     }
 
     /**
+     * Drops leases that ran out more than a day ago.
+     *
+     * The worker slots are a handful of names used for ever. A chapter being
+     * planned, a batch being prepared and a course being published each have a
+     * name of their own, and would otherwise leave a row behind for every one
+     * there has been.
+     */
+    public static function prune(): void
+    {
+        Db::run("DELETE FROM locks WHERE until < ? AND (name LIKE 'plan:%' OR name LIKE 'prepare:%' OR name LIKE 'publish:%')", [time() - 86400]);
+    }
+
+    /**
      * Seconds until the named lease is free, or 0 if it already is.
      *
      * 0 means acquire() will take it - the two agree on where the boundary is.

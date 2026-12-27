@@ -617,18 +617,16 @@ test('a task whose job keeps breaking is failed at max_attempts rather than retr
     $id = (int)Tasks::create('b2-broken', (int)$course['id'], Tasks::KIND_PUBLISH, ['scope' => 'all'])['id'];
     Db::run('UPDATE tasks SET max_attempts = 1 WHERE id = ?', [$id]);
 
-    // The job breaks outside any one wiki: writing its first log line fails.
-    Db::run("CREATE TEMP TRIGGER b2_broken BEFORE INSERT ON task_log
-             WHEN NEW.task_id = " . $id . " AND NEW.line LIKE 'Publishing to %'
-             BEGIN SELECT RAISE(ABORT, 'the database went away'); END");
+    // The job breaks outside any one wiki: the list of them cannot be read.
+    Db::run('CREATE TEMP VIEW publish_targets AS SELECT * FROM the_database_went_away');
     try {
         Runner::runOne($id, microtime(true) + 10);
     } finally {
-        Db::run('DROP TRIGGER IF EXISTS temp.b2_broken');
+        Db::run('DROP VIEW IF EXISTS temp.publish_targets');
     }
     $row = Tasks::require($id);
     same(Tasks::FAILED, (string)$row['status'], 'the task is failed, not put back in the queue');
-    ok(str_contains((string)$row['error'], 'the database went away'), 'with the reason');
+    ok(str_contains((string)$row['error'], 'the_database_went_away'), 'with the reason');
 });
 
 /* ----------------------------- 16: no scheduler, and a slice that died */

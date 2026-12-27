@@ -293,6 +293,11 @@ final class Config
      */
     public static function promptSlots(): array
     {
+        // Kept until the configuration changes: every profile that is read asks
+        // which slots there are, and a list of profiles asks once for each.
+        if (self::$slots !== null && self::$slotsRevision === self::$revision) {
+            return self::$slots;
+        }
         $slots = [];
         foreach ((array)self::get('prompts', []) as $key => $slot) {
             if (!is_array($slot)) {
@@ -308,8 +313,15 @@ final class Config
             ];
         }
         uasort($slots, static fn(array $a, array $b): int => $a['order'] <=> $b['order']);
-        return $slots;
+        self::$slotsRevision = self::$revision;
+        return self::$slots = $slots;
     }
+
+    /** @var array<string,array{group:string,order:int,label:string,description:string,placeholders:string[],value:string}>|null */
+    private static ?array $slots = null;
+
+    /** The configuration generation $slots was read out of. */
+    private static int $slotsRevision = -1;
 
     /** @return array<string,array{order:int,label:string,description:string}> */
     public static function promptGroups(): array

@@ -37,6 +37,13 @@ final class PublishFailure extends RuntimeException
         return $this->getPrevious() ?? $this;
     }
 
+    /** How long the wiki asked to be left alone, in seconds. */
+    public function retryAfter(): int
+    {
+        $cause = $this->getPrevious();
+        return $cause instanceof HttpException ? (int)($cause->extra()['retry_after'] ?? 0) : 0;
+    }
+
     /** The HTTP status the cause would have answered with. */
     public function status(): int
     {

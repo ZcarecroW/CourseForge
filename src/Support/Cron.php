@@ -66,6 +66,11 @@ final class Cron
         } catch (Throwable $e) {
             $report['errors'][] = 'recover tasks: ' . $e->getMessage();
         }
+        try {
+            Lock::prune();
+        } catch (Throwable $e) {
+            $report['errors'][] = 'locks: ' . $e->getMessage();
+        }
 
         // 2. Collect finished provider batches, for every user on the install.
         foreach (self::usernames() as $username) {

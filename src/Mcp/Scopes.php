@@ -58,14 +58,15 @@ final class Scopes
                 'key' => self::RESEARCH,
                 'label' => 'Research',
                 'description' => 'Take the research assignment for a course, and store what searching the web '
-                    . 'found - or have CourseForge\'s own model do the searching, which is the one thing here that spends.',
+                    . 'found. The client does the searching, so nothing here spends anything.',
                 'admin' => false,
-                'spends' => true,
+                'spends' => false,
             ],
             [
                 'key' => self::STRUCTURE,
                 'label' => 'Outlines',
-                'description' => 'Read the outline brief, write an outline, and have CourseForge design one itself.',
+                'description' => 'Read the outline brief, write an outline, and have CourseForge research a course and '
+                    . 'design its outline itself.',
                 'admin' => false,
                 'spends' => true,
             ],

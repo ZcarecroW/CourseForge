@@ -9,6 +9,7 @@ use CourseForge\Publish\PublishFailure;
 use CourseForge\Publish\Publisher;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Runtime;
+use CourseForge\Support\Text;
 use Throwable;
 
 /**
@@ -30,6 +31,9 @@ use Throwable;
  */
 final class PublishJob
 {
+    /** The least a wiki that asked for a pause is left alone for. */
+    private const LIMITED_SECONDS = 15;
+
     /**
      * @param array<string,mixed> $task a row summary from Tasks
      * @param callable(string,string,?int):void $log line, level, target id
@@ -60,6 +64,7 @@ final class PublishJob
 
         $paused = false;
         $failed = [];
+        $limited = 0;       // the longest pause a wiki has asked for
 
         // The wikis that failed last time go last. A wiki that fails slowly -
         // a connect timeout, a gateway that answers after a minute - can use up
@@ -67,13 +72,14 @@ final class PublishJob
         // attempt: the slice ran out before the next wiki was reached, the
         // task came back as merely paused, no attempt was counted and nothing
         // backed off, and the healthy wiki behind it was never published to at
-        // all. Last, a failing wiki only gets the time the others leave.
+        // all. Last, a failing wiki only gets the time the others leave. One
+        // that asked to be left alone for a while comes after those that did not.
         $targets = $publisher->targets();
-        usort($targets, static function (array $a, array $b) use ($progress): int {
-            $failedA = (string)($progress['targets'][(int)$a['id']]['status'] ?? '') === 'failed';
-            $failedB = (string)($progress['targets'][(int)$b['id']]['status'] ?? '') === 'failed';
-            return $failedA <=> $failedB;
-        });
+        $rank = static function (array $target) use ($progress): int {
+            $state = $progress['targets'][(int)$target['id']] ?? [];
+            return ($state['status'] ?? '') === 'failed' ? 2 : (empty($state['limited']) ? 0 : 1);
+        };
+        usort($targets, static fn(array $a, array $b): int => $rank($a) <=> $rank($b));
 
         foreach ($targets as $target) {
             $targetId = (int)$target['id'];
@@ -89,7 +95,12 @@ final class PublishJob
             }
 
             $name = $publisher->nameOf($target);
-            $log(self::opening($kind, $state, $name), 'info', $targetId);
+            // Not after a rate limit: a course of many pages meets one every
+            // minute, and the log is about what happened to the pages.
+            if (empty($state['limited'])) {
+                $log(self::opening($kind, $state, $name), 'info', $targetId);
+            }
+            $state['limited'] = false;
 
             $emit = static function (string $line, string $level) use ($log, $targetId): void {
                 $log($line, $level, $targetId);
@@ -118,7 +129,11 @@ final class PublishJob
                 // the next attempt starts at the item that broke rather than
                 // at the book.
                 if ($e instanceof PublishFailure) {
-                    $state['work'] = $e->state;
+                    // Unless what it was writing into is gone - somebody
+                    // deleted the book or the chapter in the wiki meanwhile.
+                    // Then the walk starts at the book again, which puts back
+                    // whatever is missing and leaves alone what is not.
+                    $state['work'] = in_array($e->status(), [404, 422], true) ? [] : $e->state;
                 }
 
                 // A wiki that says "too many requests" has not failed: it has
@@ -128,12 +143,15 @@ final class PublishJob
                 // if the slice had run out of time - counting it as an attempt
                 // would give up on a large course for the crime of being large.
                 if (self::rateLimited($e)) {
+                    $asked = $e instanceof PublishFailure ? $e->retryAfter() : 0;
+                    $limited = max($limited, self::LIMITED_SECONDS, min(600, $asked));
                     $state['status'] = 'partial';
                     $state['error'] = '';
-                    $log($e->getMessage(), 'warn', $targetId);
+                    $state['limited'] = true;
+                    $log(ucfirst($name) . ' asked for a pause: its API allows a fixed number of requests a minute. '
+                        . 'Carrying on in ' . $limited . ' seconds.', 'warn', $targetId);
                     $progress['targets'][$targetId] = $state;
-                    $paused = true;
-                    break;
+                    continue; // the other wikis have not asked for anything
                 }
 
                 Runtime::log('task.publish', $e);
@@ -164,8 +182,11 @@ final class PublishJob
         // attempt whether or not the slice also ran out of time, and it is
         // counted and backed off like one; whatever was part way through keeps
         // its place and carries on at the retry.
-        if ($paused && $failed === []) {
-            return ['status' => 'paused', 'progress' => $progress, 'error' => '', 'delay' => 0];
+        if (($paused || $limited > 0) && $failed === []) {
+            // Out of time means carry on with the next tick. Waiting for a
+            // wiki means leaving it alone for as long as it asked: a task that
+            // came back at once was claimed again hundreds of times a tick.
+            return ['status' => 'paused', 'progress' => $progress, 'error' => '', 'delay' => $paused ? 0 : $limited];
         }
 
         if ($failed !== []) {
@@ -221,10 +242,9 @@ final class PublishJob
         }
         $clean = [];
         foreach ($ids as $id) {
-            if (is_numeric($id) && (int)$id > 0) {
-                $clean[] = (int)$id;
-            }
+            $clean[] = Text::id($id);
         }
+        $clean = array_values(array_filter($clean));
         return $clean === [] ? null : $clean;
     }
 

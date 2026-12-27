@@ -220,9 +220,13 @@ final class BookStackDevTools
     private static function createLook(Actor $actor, Args $args): array
     {
         $name = $args->requiredStr('name');
+        // Checked before anything is created: a refusal that left the look
+        // behind made a second one when the call was repeated.
+        self::refuseUnknownSettings($args->object('settings'));
+        self::refuseUnknownInstances($actor->username, $args->strings('instance_ids'));
         $row = BookStackDev::create($actor->username, $name, $args->object('settings'), $args->strings('origins'));
         if ($args->has('instance_ids')) {
-            self::assign($actor->username, (int)$row['id'], $args->strings('instance_ids'));
+            BookStackDev::assignInstances($actor->username, (int)$row['id'], $args->strings('instance_ids'));
         }
         Audit::record($actor->username, 'bookstackdev.create', $name, 'via MCP', 'mcp');
 
@@ -256,6 +260,7 @@ final class BookStackDevTools
             $changed[] = 'origins';
         }
         if ($args->has('instance_ids')) {
+            self::refuseUnknownInstances($owner, $args->strings('instance_ids'));
             $changed[] = 'instance_ids';
         }
         if ($changed === []) {
@@ -266,7 +271,7 @@ final class BookStackDevTools
 
         $updated = BookStackDev::update($owner, (int)$row['id'], $fields);
         if ($args->has('instance_ids')) {
-            self::assign($owner, (int)$row['id'], $args->strings('instance_ids'));
+            BookStackDev::assignInstances($owner, (int)$row['id'], $args->strings('instance_ids'));
         }
         Audit::record($actor->username, 'bookstackdev.update', (string)$updated['name'], implode(', ', $changed) . ', via MCP', 'mcp');
 
@@ -341,7 +346,7 @@ final class BookStackDevTools
     }
 
     /** The instances named must belong to the owner, and be named by an id that exists. */
-    private static function assign(string $owner, int $id, array $instanceIds): void
+    private static function refuseUnknownInstances(string $owner, array $instanceIds): void
     {
         $known = [];
         foreach (BookStackDev::instancesOf($owner) as $instance) {
@@ -355,7 +360,6 @@ final class BookStackDevTools
                 );
             }
         }
-        BookStackDev::assignInstances($owner, $id, $instanceIds);
     }
 
     /**

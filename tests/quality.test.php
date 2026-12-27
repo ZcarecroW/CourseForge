@@ -31,6 +31,9 @@ use CourseForge\Ai\Run\BatchDriver;
 use CourseForge\Ai\Run\LiveDriver;
 use CourseForge\Ai\Run\RunManager;
 use CourseForge\Ai\StructureGenerator;
+use CourseForge\Ai\Batch\BatchHandle;
+use CourseForge\Ai\Batch\BatchItemRequest;
+use CourseForge\Ai\Batch\BatchItemResult;
 use CourseForge\Ai\Usage;
 use CourseForge\Domain\ChapterPlans;
 use CourseForge\Domain\Chapters;
@@ -42,10 +45,14 @@ use CourseForge\Domain\Projects;
 use CourseForge\Domain\Research;
 use CourseForge\Domain\Runs;
 use CourseForge\Domain\UsageLog;
+use CourseForge\Mcp\Scopes;
 use CourseForge\Mcp\Tools;
 use CourseForge\Security\Actor;
 use CourseForge\Support\Config;
 use CourseForge\Support\Db;
+use CourseForge\Support\HttpException;
+use CourseForge\Support\HttpResult;
+use CourseForge\Support\Lock;
 
 /** A model that writes down what it was asked and answers by what it was asked for. */
 final class QModel extends OpenAiCompatibleProvider implements SearchCapable
@@ -58,6 +65,15 @@ final class QModel extends OpenAiCompatibleProvider implements SearchCapable
 
     public bool $searches = true;
 
+    /** Thrown instead of an answer, as often as there are entries. @var Throwable[] */
+    public array $failures = [];
+
+    /** What a submission does; null leaves the ordinary, unreachable queue. */
+    public ?Closure $onSubmit = null;
+
+    /** @var string[] */
+    public array $withdrawn = [];
+
     public function __construct()
     {
         parent::__construct(['base_url' => 'https://model.test/v1', 'api_key' => 'k']);
@@ -66,6 +82,9 @@ final class QModel extends OpenAiCompatibleProvider implements SearchCapable
     public function chat(AiRequest $request): string
     {
         $this->asked[] = $request;
+        if ($this->failures !== []) {
+            throw array_shift($this->failures);
+        }
         Usage::note(['usage' => ['prompt_tokens' => 1000, 'completion_tokens' => 200,
             'prompt_tokens_details' => ['cached_tokens' => 800], 'completion_tokens_details' => ['reasoning_tokens' => 50]]]);
         $kind = self::purpose($request);
@@ -76,6 +95,23 @@ final class QModel extends OpenAiCompatibleProvider implements SearchCapable
             'outline' => "# T\n\nB.\n\n1. One\n   C.\n   1. P\n      s",
             default => "## Written\n\nPage number " . count($this->asked) . '.',
         };
+    }
+
+    /** @param array<int,BatchItemRequest> $items */
+    public function submitBatch(array $items): BatchHandle
+    {
+        return $this->onSubmit !== null ? ($this->onSubmit)($items) : parent::submitBatch($items);
+    }
+
+    public function canCancel(): bool
+    {
+        return true;
+    }
+
+    public function cancelBatch(BatchHandle $handle): bool
+    {
+        $this->withdrawn[] = $handle->remoteId;
+        return true;
     }
 
     public static function purpose(AiRequest $request): string
@@ -563,7 +599,7 @@ test('what a course used is added up by what it was for', static function (): vo
 /* ----------------------------------------------------------------- batch */
 
 test('a batch whose chapters have no plan is prepared by the worker before it is sent', static function (): void {
-    ['project' => $project, 'profile' => $profile, 'pages' => $pages] = qCourse('q-batch', 'lean');
+    ['project' => $project, 'profile' => $profile, 'pages' => $pages, 'model' => $model] = qCourse('q-batch', 'lean');
     $id = (int)$project['id'];
     same(2, count(RunManager::unplannedChapters($project, array_column($pages, 'id'))), 'two chapters to plan');
 
@@ -580,10 +616,20 @@ test('a batch whose chapters have no plan is prepared by the worker before it is
     BatchDriver::prepareNext();
     same(0, count(RunManager::unplannedChapters($project, array_column($pages, 'id'))), 'then the other');
 
-    // The stand-in has no queue, so sending fails - three times, and is given up.
-    for ($i = 0; $i < 3; $i++) {
+    // The provider refuses it - three times, and is given up.
+    $refusals = 0;
+    $model->onSubmit = static function () use (&$refusals): never {
+        $refusals++;
+        throw HttpException::badRequest('refused (HTTP 400)');
+    };
+    ok(BatchDriver::prepareNext(), 'sending fails');
+    ok(!BatchDriver::prepareNext(), 'and is not tried again in the same breath');
+    for ($i = 0; $i < 2; $i++) {
+        $later = ['retry_at' => 0] + Runs::options(Runs::require('q-batch', $run));
+        Runs::update($run, ['options' => (string)json_encode($later)]);
         BatchDriver::prepareNext();
     }
+    same(3, $refusals, 'three attempts');
     same(Runs::FAILED, Runs::summary(Runs::require('q-batch', $run))['status'], 'a batch that cannot be sent ends');
     same(['pending'], array_values(array_unique(array_column(Pages::outline($id), 'status'))), 'and gives its pages back');
     ok(!BatchDriver::prepareNext(), 'nothing is left to prepare');
@@ -622,6 +668,229 @@ test('the pages of a batch are checked afterwards, and a check never touches a p
     Config::set('app.cron_token', 'q-token');
     same(null, RunManager::startReview('q-after-lean', $lean, [(int)$pages[0]['id']]), 'a course that asks for no check gets none');
     Config::reset('app.cron_token');
+});
+
+/* -------------------------------------------------- a provider that is busy */
+
+test('a failure says whether trying again makes sense, and whether it may have been carried out', static function (): void {
+    $of = static fn(int $status, int $errno = 0, string $raw = '{}', array $headers = []): array =>
+        (new HttpResult($status, $raw, json_decode($raw, true), $errno === 0 ? '' : 'broken', $errno, $headers))->trouble();
+
+    same(['retry_after' => 30], $of(429, 0, '{}', ['retry-after' => '30']), 'a rate limit, with the time it asks for');
+    same(['retry_after' => 0], $of(529), 'an overload without one');
+    same([], $of(429, 0, '{"error":{"code":"insufficient_quota"}}'), 'an empty account is not busy');
+    same([[], [], [], []], [$of(400), $of(401), $of(404), $of(501)], 'an answer is an answer');
+    same([], $of(200, 0, '{"choices":[{"message":{"content":"x"}}]}'), 'a page is not a failure');
+    same(['retry_after' => 0], $of(200, 0, '{"error":{"code":503,"message":"upstream"}}'), 'a gateway that puts it in the body');
+    same(['retry_after' => 0], $of(0, CURLE_COULDNT_CONNECT), 'nobody was reached, so nothing was carried out');
+    same(['retry_after' => 0, 'uncertain' => true], $of(0, CURLE_OPERATION_TIMEOUTED), 'sent, and no answer');
+    same(['retry_after' => 0, 'uncertain' => true], $of(200, CURLE_RECV_ERROR), 'half an answer');
+    same(['retry_after' => 0, 'uncertain' => true], $of(504), 'a gateway that stopped waiting');
+});
+
+/** Queues the pages of a course for the worker. @param array<int,array<string,mixed>> $pages */
+function qRun(string $owner, array $project, array $pages): int
+{
+    Config::set('app.cron_token', 'q-token');
+    try {
+        return (int)RunManager::start($owner, Profiles::data($owner, (int)$project['profile_id']), $project, array_column($pages, 'id'), Runs::MODE_LIVE)['id'];
+    } finally {
+        Config::reset('app.cron_token');
+    }
+}
+
+test('a busy provider costs a page no attempt it needs, and holds back its own run only', static function (): void {
+    ['project' => $project, 'model' => $model, 'pages' => $pages] = qCourse('q-busy', 'classic');
+    $id = (int)$project['id'];
+    $run = qRun('q-busy', $project, $pages);
+    $other = qCourse('q-calm', 'classic');
+    $calm = qRun('q-calm', $other['project'], $other['pages']);
+    Providers::$factory = static fn(array $account): QModel => $model;
+
+    $model->failures = [HttpException::badRequest('rate limited (HTTP 429)', ['retry_after' => 7])];
+    $write = new ReflectionMethod(LiveDriver::class, 'writeOne');
+    $first = Runs::claimNextItem();
+    same('q-busy', $first['username'], 'the run that was started first');
+    same(false, $write->invoke(null, $first), 'does not get its page');
+
+    same('queued', Pages::require($id, (int)$first['page_id'])['status'], 'which goes on waiting');
+    $waits = array_column(Db::rows('SELECT retry_at - ? AS wait FROM batch_items WHERE job_id = ? ORDER BY id', [time(), $run]), 'wait');
+    ok(min($waits) >= 58 && max($waits) <= 60, 'as does every page behind it, for a minute');
+    ok(str_contains((string)Runs::require('q-busy', $run)['error'], 'trying again by itself'), 'and the run says so');
+
+    $next = Runs::claimNextItem();
+    same('q-calm', $next['username'] ?? '', 'somebody else\'s run goes on');
+    Runs::settleItem($calm, (string)$next['custom_id'], Runs::ITEM_DONE);
+    RunManager::cancel('q-calm', $calm);
+    same(null, Runs::claimNextItem(), 'and nothing of this one is handed out before the minute is over');
+
+    // Far more attempts than a page that is at fault gets.
+    Db::run('UPDATE batch_items SET retry_at = 0, attempts = 9 WHERE job_id = ? AND page_id = ?', [$run, (int)$first['page_id']]);
+    $model->failures = [HttpException::badRequest('overloaded', ['retry_after' => 0])];
+    $write->invoke(null, Runs::claimNextItem());
+    same('queued', Pages::require($id, (int)$first['page_id'])['status'], 'the tenth attempt is not the last');
+
+    Db::run('UPDATE batch_items SET retry_at = 0 WHERE job_id = ?', [$run]);
+    same(true, $write->invoke(null, Runs::claimNextItem()), 'then the provider answers');
+    same('', (string)Runs::require('q-busy', $run)['error'], 'and the run stops saying it waits');
+
+    // A failure that is the page's, or CourseForge's own refusal, is treated as before.
+    $model->failures = [HttpException::unprocessable('No model is selected for this request.')];
+    $second = Runs::claimNextItem();
+    $write->invoke(null, $second);
+    same('error', Pages::require($id, (int)$second['page_id'])['status'], 'a request CourseForge itself turns down is not repeated');
+    RunManager::cancel('q-busy', $run);
+});
+
+test('the waits grow, and never undercut what the provider asked for', static function (): void {
+    same([60, 300, 900, 900], [LiveDriver::retryIn(1, null), LiveDriver::retryIn(2, null), LiveDriver::retryIn(3, 0), LiveDriver::retryIn(12, 0)], 'one minute, five, a quarter of an hour');
+    same([1200, 3600], [LiveDriver::retryIn(1, 1200), LiveDriver::retryIn(1, 999999)], 'longer if asked, an hour at most');
+});
+
+test('a page whose check was cut off is not written again', static function (): void {
+    ['project' => $project, 'pages' => $pages] = qCourse('q-cut', 'classic');
+    $id = (int)$project['id'];
+    $run = qRun('q-cut', $project, array_slice($pages, 0, 2));
+    [$a, $b] = [Runs::claimNextItem(), Runs::claimNextItem()];
+    Pages::update((int)$a['page_id'], ['content' => 'Written.', 'status' => 'generated']);
+    Pages::update((int)$b['page_id'], ['status' => 'generating']);
+    Db::run('UPDATE batch_items SET started_at = started_at - 9000 WHERE job_id = ?', [$run]);
+
+    // The heartbeat between two requests is what keeps a page from getting here.
+    Runs::touchItem($run, (string)$b['custom_id'], 'somebody else');
+    same(2, count(Runs::staleItems(1800)), 'only the holder of a page can vouch for it');
+    Runs::touchItem($run, (string)$b['custom_id'], (string)$b['owner']);
+    same(1, count(Runs::staleItems(1800)), 'which it does');
+
+    LiveDriver::recover();
+    $kept = Pages::require($id, (int)$a['page_id']);
+    same(['generated', 'Written.'], [$kept['status'], $kept['content']], 'the page keeps its text');
+    same(1, Runs::summary(Runs::require('q-cut', $run))['pages']['written'], 'and counts as written');
+    RunManager::cancel('q-cut', $run);
+});
+
+test('the worker is told between the requests of a page', static function (): void {
+    ['project' => $project, 'profile' => $profile, 'pages' => $pages] = qCourse('q-alive', 'thorough');
+    $beats = 0;
+    PageGenerator::run($profile, $project, (int)$pages[0]['id'], alive: static function () use (&$beats): void {
+        $beats++;
+    });
+    same(2, $beats, 'after the plan and after the page');
+});
+
+test('a batch that is on its way cannot be dropped, and one that lost its run is taken back', static function (): void {
+    ['project' => $project, 'profile' => $profile, 'model' => $model, 'pages' => $pages] = qCourse('q-way', 'classic');
+    $reserve = static function (array $options) use ($project, $pages): int {
+        return Runs::reserve('q-way', (int)$project['id'], (int)$project['profile_id'], 'page',
+            ['mode' => Runs::MODE_BATCH, 'provider' => 'oai-compat', 'ai_id' => 'q', 'model' => 'm', 'options' => $options],
+            [['page_id' => (int)$pages[0]['id'], 'custom_id' => 'cf-page-' . $pages[0]['id'], 'title' => 'P']]);
+    };
+
+    $run = $reserve(['prepare' => true, 'sending' => true]);
+    $answer = BatchDriver::cancel('q-way', $run);
+    same([false, false], [$answer['canceled'], $answer['terminal']], 'not while it is being sent');
+    ok(Runs::find('q-way', $run) !== null, 'the run is still there to collect it');
+    Runs::discard($run);
+
+    $run = $reserve(['prepare' => true]);
+    $answer = BatchDriver::cancel('q-way', $run);
+    same([true, Runs::CANCELED], [$answer['terminal'], $answer['status']], 'one that has not left is over at once');
+
+    // Stopped in another tab while the request is in flight.
+    $run = $reserve([]);
+    $model->onSubmit = static function () use ($run): BatchHandle {
+        Runs::discard($run);
+        return new BatchHandle('remote-1');
+    };
+    $e = raises(static fn() => BatchDriver::submit($run, $model, $profile, $project, [(int)$pages[0]['id']], 'm'), 'a batch without a run');
+    ok(str_contains($e->getMessage(), 'cancelled at the provider'), 'says so: ' . $e->getMessage());
+    same(['remote-1'], $model->withdrawn, 'the batch does not run on for nobody');
+});
+
+test('a batch that may have arrived is never sent a second time by itself', static function (): void {
+    ['project' => $project, 'model' => $model, 'pages' => $pages] = qCourse('q-once', 'classic');
+    $run = Runs::reserve('q-once', (int)$project['id'], (int)$project['profile_id'], 'page',
+        ['mode' => Runs::MODE_BATCH, 'provider' => 'oai-compat', 'ai_id' => 'q', 'model' => 'm', 'options' => ['prepare' => true]],
+        [['page_id' => (int)$pages[0]['id'], 'custom_id' => 'cf-page-' . $pages[0]['id'], 'title' => 'P']]);
+    $model->onSubmit = static fn(): never => throw HttpException::badRequest('timed out', ['retry_after' => 0, 'uncertain' => true]);
+    BatchDriver::prepareNext();
+    $after = Runs::require('q-once', $run);
+    same(Runs::FAILED, $after['status'], 'the run ends');
+    ok(str_contains((string)$after['error'], 'look at its console'), 'and says why it does not try again');
+});
+
+test('the pages that arrived before a download broke off are checked as well', static function (): void {
+    ['project' => $project, 'pages' => $pages] = qCourse('q-broke', 'thorough');
+    $id = (int)$project['id'];
+    $rows = [];
+    foreach (array_slice($pages, 0, 2) as $page) {
+        ChapterPlans::store($id, (int)$page['chapter_id'], '## Facts', 'client');
+        Pages::update((int)$page['id'], ['status' => 'queued']);
+        $rows[] = ['page_id' => (int)$page['id'], 'custom_id' => 'cf-page-' . $page['id'], 'title' => 'P'];
+    }
+    $run = Runs::reserve('q-broke', $id, (int)$project['profile_id'], 'page',
+        ['mode' => Runs::MODE_BATCH, 'provider' => 'oai-compat', 'ai_id' => 'q', 'model' => 'm'], $rows);
+    $stream = static function () use ($rows): Generator {
+        yield BatchItemResult::ok($rows[0]['custom_id'], "## A\n\nText.");
+        throw new RuntimeException('the connection dropped');
+    };
+    Config::set('app.cron_token', 'q-token');
+    try {
+        raises(static fn() => (new ReflectionMethod(BatchDriver::class, 'apply'))->invoke(null, 'q-broke', Runs::require('q-broke', $run), $stream()), 'a broken download');
+    } finally {
+        Config::reset('app.cron_token');
+    }
+    $checks = Db::rows("SELECT i.page_id FROM batch_items i JOIN batch_jobs j ON j.id = i.job_id WHERE j.username = 'q-broke' AND j.slot = 'review'");
+    same([$rows[0]['page_id']], array_map('intval', array_column($checks, 'page_id')), 'the one that is there');
+    Db::run("DELETE FROM batch_jobs WHERE username = 'q-broke'");
+});
+
+/* --------------------------------------------------------- smaller things */
+
+test('a passage of nothing but numbers does not stop the search', static function (): void {
+    ['project' => $project, 'pages' => $pages] = qCourse('q-numbers', 'classic');
+    $numbers = implode(' ', range(10, 70));
+    foreach ($pages as $i => $page) {
+        Pages::update((int)$page['id'], ['content' => $i === 0 ? $numbers : "## 1\n\n" . $numbers, 'status' => 'generated']);
+    }
+    same([], Overlaps::find((int)$project['id']), 'nothing is found, and nothing breaks');
+});
+
+test('a check without facts asks nobody, and a corrected passage is set like the rest of the page', static function (): void {
+    ['project' => $project, 'profile' => $profile, 'model' => $model, 'pages' => $pages] = qCourse('q-bare', 'classic');
+    $id = (int)$project['id'];
+    Profiles::update('q-bare', (int)$project['profile_id'], 'q', ['language' => 'German'] + $profile);
+    $page = (int)$pages[0]['id'];
+    Pages::update($page, ['content' => "## A\n\nVersion 8 ist aktuell.", 'status' => 'generated']);
+    same([false, []], [PageReviewer::run($profile, $project, $page, true, true)['asked'], $model->asked], 'no briefing and no plan, so there is nothing to compare with');
+
+    ChapterPlans::store($id, (int)$pages[0]['chapter_id'], '## Facts', 'client');
+    $model->answers['review'] = "<<<<<<< FIND\nVersion 8 ist aktuell.\n=======\nVersion 9 heisst \"Neun\".\n>>>>>>> REPLACE\nWHY: 9";
+    PageReviewer::run($profile, $project, $page, true, false);
+    same("## A\n\nVersion 9 heisst „Neun“.", Pages::require($id, $page)['content'], 'with the quotation marks of its language');
+});
+
+test('a level that does not exist leaves no course behind', static function (): void {
+    qCourse('q-none');
+    $before = count(Projects::all('q-none'));
+    raises(static fn() => qCall('q-none', 'create_course', ['name' => 'X', 'topic' => 'Y', 'quality_level' => 'superb']), 'a level nobody has heard of');
+    same($before, count(Projects::all('q-none')), 'none');
+});
+
+test('a connection made for research alone still cannot spend anything', static function (): void {
+    foreach (Tools::registry() as $tool) {
+        ok($tool->scope !== Scopes::RESEARCH || !$tool->spends, $tool->name . ' is in the research group and spends');
+    }
+});
+
+test('leases with a name of their own do not pile up', static function (): void {
+    foreach (['plan:1', 'prepare:2', 'cron.worker.9'] as $name) {
+        Lock::release($name, (string)Lock::acquire($name, 5));
+    }
+    Lock::acquire('plan:3', 500);
+    Lock::prune();
+    same(['cron.worker.9', 'plan:3'], array_column(Db::rows("SELECT name FROM locks WHERE name IN ('plan:1','prepare:2','cron.worker.9','plan:3') ORDER BY name"), 'name'), 'the slots stay, and what is held');
+    Db::run("DELETE FROM locks WHERE name IN ('plan:3','cron.worker.9')");
 });
 
 test('the tidying up after the quality tests', static function (): void {

@@ -38,12 +38,22 @@ final class LinkIndex
      */
     private const PREFIX_MIN_COVERAGE = 0.5;
 
-    /** @param array<int,array{type:string,id:int,title:string,url:string,key:string}> $entries */
+    /** @param array<int,array{type:string,id:int,title:string,url:string,key:string,chapter:int}> $entries */
     private function __construct(
         private readonly array $entries,
-        /** @var array<string,int> normalised title → index into $entries */
+        /** @var array<string,int[]> normalised title → indexes into $entries, in course order */
         private readonly array $byKey,
     ) {
+    }
+
+    /**
+     * A title as it is compared: Text::key(), with the two characters that
+     * tell languages apart spelled out. Without that, C, C++ and C# are one
+     * title, and a link to one of them led to whichever came last.
+     */
+    private static function keyOf(string $title): string
+    {
+        return Text::key((string)preg_replace(['/\+{2}/', '/(?<=\p{L})#/u'], [' plusplus ', ' sharp '], $title));
     }
 
     public static function forProject(int $projectId): self
@@ -69,9 +79,9 @@ final class LinkIndex
         // Either the mirrored columns on the rows themselves, or the row one
         // target holds for each of them. The shape of the answer is identical;
         // only where the URL is read from differs.
-        $select = static fn(string $table, string $column, string $order): string => $targetId === null
-            ? "SELECT r.id, r.title, r.bs_url FROM {$table} r WHERE r.project_id = ? ORDER BY {$order}"
-            : "SELECT r.id, r.title, COALESCE(i.bs_url, '') AS bs_url
+        $select = static fn(string $table, string $column, string $order, string $chapter): string => $targetId === null
+            ? "SELECT r.id, r.title, {$chapter} AS chapter, r.bs_url FROM {$table} r WHERE r.project_id = ? ORDER BY {$order}"
+            : "SELECT r.id, r.title, {$chapter} AS chapter, COALESCE(i.bs_url, '') AS bs_url
                  FROM {$table} r
                  LEFT JOIN publish_items i ON i.{$column} = r.id AND i.target_id = ?
                 WHERE r.project_id = ? ORDER BY {$order}";
@@ -82,44 +92,31 @@ final class LinkIndex
 
         // Chapters first: when a chapter and a page normalise to the same key,
         // the page (added later) wins, which is what a reader expects.
-        foreach (Db::rows($select('chapters', 'chapter_id', 'r.idx'), $args()) as $row) {
-            $entries[] = [
-                'type' => 'chapter',
-                'id' => (int)$row['id'],
-                'title' => (string)$row['title'],
-                'url' => (string)$row['bs_url'],
-                'key' => Text::key((string)$row['title']),
-            ];
-        }
-        foreach (Db::rows($select('pages', 'page_id', 'r.chapter_id, r.idx'), $args()) as $row) {
-            $entries[] = [
-                'type' => 'page',
-                'id' => (int)$row['id'],
-                'title' => (string)$row['title'],
-                'url' => (string)$row['bs_url'],
-                'key' => Text::key((string)$row['title']),
-            ];
-        }
-
-        $byKey = [];
-        foreach ($entries as $i => $entry) {
-            if ($entry['key'] !== '') {
-                $byKey[$entry['key']] = $i;
+        foreach ([['chapter', 'chapters', 'chapter_id', 'r.idx', 'r.id'], ['page', 'pages', 'page_id', 'r.chapter_id, r.idx', 'r.chapter_id']] as [$type, $table, $column, $order, $chapter]) {
+            foreach (Db::rows($select($table, $column, $order, $chapter), $args()) as $row) {
+                $entries[] = [
+                    'type' => $type,
+                    'id' => (int)$row['id'],
+                    'title' => (string)$row['title'],
+                    'url' => (string)$row['bs_url'],
+                    'chapter' => (int)$row['chapter'],
+                ];
             }
         }
-        return new self($entries, $byKey);
+        return self::fromEntries($entries);
     }
 
-    /** @param array<int,array{type:string,id:int,title:string,url:string}> $entries Test seam. */
+    /** @param array<int,array{type:string,id:int,title:string,url:string,chapter?:int}> $entries */
     public static function fromEntries(array $entries): self
     {
         $normalised = [];
         $byKey = [];
         foreach ($entries as $entry) {
-            $entry['key'] = Text::key((string)$entry['title']);
+            $entry['key'] = self::keyOf((string)$entry['title']);
+            $entry['chapter'] ??= 0;
             $normalised[] = $entry;
             if ($entry['key'] !== '') {
-                $byKey[$entry['key']] = count($normalised) - 1;
+                $byKey[$entry['key']][] = count($normalised) - 1;
             }
         }
         return new self($normalised, $byKey);
@@ -133,16 +130,31 @@ final class LinkIndex
     /**
      * Finds the item a marker means.
      *
+     * Every chapter of a course may end with a page called "Exercises". A
+     * marker for it means the one of the chapter it is written in, so
+     * `$fromPageId` says which page is asking; from anywhere else, and when
+     * that chapter has none, it is the last one of the course.
+     *
      * @return array{type:string,id:int,title:string,url:string}|null
      */
-    public function lookup(string $title): ?array
+    public function lookup(string $title, int $fromPageId = 0): ?array
     {
-        $key = Text::key($title);
+        $key = self::keyOf($title);
         if ($key === '') {
             return null;
         }
-        if (isset($this->byKey[$key])) {
-            return $this->entries[$this->byKey[$key]];
+        $same = $this->byKey[$key] ?? [];
+        if (count($same) > 1 && $fromPageId > 0) {
+            $chapter = $this->chapterOf($fromPageId);
+            foreach ($same as $i) {
+                $entry = $this->entries[$i];
+                if ($entry['type'] === 'page' && $entry['chapter'] === $chapter && $entry['id'] !== $fromPageId) {
+                    return $entry;
+                }
+            }
+        }
+        if ($same !== []) {
+            return $this->entries[$same[count($same) - 1]];
         }
 
         // A unique prefix is unambiguous enough: "Reactive state" → "Reactive
@@ -179,9 +191,17 @@ final class LinkIndex
             }
         }
 
+        // Nearly the same words with another number in them are another page:
+        // "Arrays, part 1" is not a misspelling of "Arrays, part 2".
+        $numbers = static fn(string $of): string => trim((string)preg_replace('/\D+/', ' ', $of));
+        $wanted = $numbers($key);
+
         $best = null;
         $bestScore = self::SIMILARITY_FLOOR;
         foreach ($this->entries as $entry) {
+            if ($numbers($entry['key']) !== $wanted) {
+                continue;
+            }
             $score = Text::similarity($key, $entry['key']);
             if ($score > $bestScore) {
                 $bestScore = $score;
@@ -189,5 +209,15 @@ final class LinkIndex
             }
         }
         return $best;
+    }
+
+    private function chapterOf(int $pageId): int
+    {
+        foreach ($this->entries as $entry) {
+            if ($entry['type'] === 'page' && $entry['id'] === $pageId) {
+                return $entry['chapter'];
+            }
+        }
+        return 0;
     }
 }

@@ -140,6 +140,9 @@ final class Runs
      * queued; a run collected after the second has lost all of them, including
      * the ones that were answered and paid for. Neither loss is recoverable,
      * which is the whole reason a provider is not treated as storage.
+     *
+     * @return bool false when the run is gone: stopped while the batch was on
+     *         its way, so there is nothing left that could collect it
      */
     public static function activate(
         int $runId,
@@ -148,13 +151,13 @@ final class Runs
         string $remoteRef,
         int $expiresAt,
         int $resultsExpireAt = 0,
-    ): void {
-        Db::run(
+    ): bool {
+        return Db::run(
             'UPDATE batch_jobs SET remote_id = ?, remote_state = ?, remote_ref = ?, status = ?,
                     expires_at = ?, results_expire_at = ?, updated_at = ?
               WHERE id = ?',
             [$remoteId, $remoteState, $remoteRef, self::SUBMITTED, $expiresAt, $resultsExpireAt, time(), $runId]
-        );
+        )->rowCount() > 0;
     }
 
     /** Opens a live run for the cron worker to pick up. */
@@ -367,12 +370,17 @@ final class Runs
      *
      * So the run's status is part of the condition rather than something checked
      * beforehand and hoped to still be true when the write lands.
+     *
+     * @param int $wait seconds before a worker may take the page again
      */
-    public static function requeueItem(int $runId, string $customId, string $error = '', string $owner = ''): bool
+    public static function requeueItem(int $runId, string $customId, string $error = '', string $owner = '', int $wait = 0): bool
     {
-        $sql = "UPDATE batch_items SET status = ?, error = ?, owner = ''
+        $sql = "UPDATE batch_items SET status = ?, error = ?, owner = '', retry_at = ?
                  WHERE job_id = ? AND custom_id = ? AND status = ?";
-        $args = [self::ITEM_PENDING, mb_substr($error, 0, 500), $runId, $customId, self::ITEM_WORKING];
+        $args = [
+            self::ITEM_PENDING, mb_substr($error, 0, 500), $wait > 0 ? time() + $wait : 0,
+            $runId, $customId, self::ITEM_WORKING,
+        ];
 
         if ($owner !== '') {
             $sql .= ' AND owner = ?';
@@ -383,6 +391,35 @@ final class Runs
         $args = array_merge($args, [$runId], self::TERMINAL);
 
         return Db::run($sql, $args)->rowCount() > 0;
+    }
+
+    /**
+     * Holds back everything a run still has waiting, for a provider that is
+     * not answering anybody right now. A page that is waiting longer than that
+     * already goes on doing so.
+     */
+    public static function pause(int $runId, int $seconds): void
+    {
+        $until = time() + max(1, $seconds);
+        Db::run(
+            'UPDATE batch_items SET retry_at = ? WHERE job_id = ? AND status = ? AND retry_at < ?',
+            [$until, $runId, self::ITEM_PENDING, $until]
+        );
+    }
+
+    /**
+     * Says a claimed page is still being worked on.
+     *
+     * One page can take three requests - the plan of its chapter, the page, the
+     * check - and staleItems() allows the time of one. The worker calls this
+     * between them, so that a page is not handed to somebody else half way.
+     */
+    public static function touchItem(int $runId, string $customId, string $owner): void
+    {
+        Db::run(
+            'UPDATE batch_items SET started_at = ? WHERE job_id = ? AND custom_id = ? AND status = ? AND owner = ?',
+            [time(), $runId, $customId, self::ITEM_WORKING, $owner]
+        );
     }
 
     /* ------------------------------------------------------------ the worker */
@@ -408,6 +445,12 @@ final class Runs
      * a page whose chain has one in hand, or one still waiting ahead of it, is
      * passed over, and the worker takes one of another chapter instead.
      *
+     * A page that failed carries the time it may be tried again (see
+     * LiveDriver::recordFailure()). Without it the page went straight back to
+     * the front of the queue and was claimed again by the same worker, so a
+     * provider that was busy for a minute used up every attempt a page has in
+     * a few seconds, and then the next page's.
+     *
      * @return array<string,mixed>|null
      */
     public static function claimNextItem(): ?array
@@ -417,7 +460,7 @@ final class Runs
                 'SELECT i.*, j.username, j.project_id, j.profile_id, j.slot
                    FROM batch_items i
                    JOIN batch_jobs j ON j.id = i.job_id
-                  WHERE j.mode = ? AND j.status IN (?,?) AND i.status = ?
+                  WHERE j.mode = ? AND j.status IN (?,?) AND i.status = ? AND i.retry_at <= ?
                     AND (i.chain IS NULL OR NOT EXISTS (
                             SELECT 1 FROM batch_items x
                              WHERE x.job_id = i.job_id AND x.chain = i.chain
@@ -426,7 +469,7 @@ final class Runs
                              WHERE wj.username = j.username AND w.status = ?),
                            j.created_at, i.id
                   LIMIT 1',
-                [self::MODE_LIVE, self::SUBMITTED, self::RUNNING, self::ITEM_PENDING,
+                [self::MODE_LIVE, self::SUBMITTED, self::RUNNING, self::ITEM_PENDING, time(),
                     self::ITEM_WORKING, self::ITEM_PENDING, self::ITEM_WORKING]
             );
             if ($row === null) {

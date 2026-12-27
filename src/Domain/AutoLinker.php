@@ -32,7 +32,7 @@ final class AutoLinker
     /**
      * The marker as the prompt contract defines it: ( 🔗 Title ).
      *
-     * The title may hold one level of balanced parentheses of its own. The
+     * The title may hold balanced parentheses of its own, two levels deep. The
      * prompt asks for the title character for character, and "Arrays (Teil 1)"
      * is a perfectly ordinary one - but a title that could hold no parenthesis
      * at all meant its marker never matched, so it was neither resolved nor
@@ -40,7 +40,18 @@ final class AutoLinker
      * title can still not hold a lone one, which keeps "(🔗 Foo) and (bar)" two
      * separate things.
      */
-    private const MARKER = '/\(\s*\x{1F517}\x{FE0F}?\s*((?:[^()\r\n]|\([^()\r\n]*\)){1,200}?)\s*\)/u';
+    private const MARKER = '\(\s*\x{1F517}\x{FE0F}?\s*(?<title>(?:[^()\r\n]|\((?:[^()\r\n]|\([^()\r\n]*\))*\)){1,200}?)\s*\)';
+
+    /**
+     * A code span or a marker, whichever begins first.
+     *
+     * A title may name code - "The `ref()` function" - and its marker then
+     * holds a code span; a code span may quote a marker, and that one is no
+     * marker. Splitting the text on code spans first, as this used to, cut the
+     * first kind in two: it was neither resolved nor reported, and went out to
+     * the wiki as it stood.
+     */
+    private const SPAN_OR_MARKER = '/`+[^`\n]*`+|' . self::MARKER . '/u';
 
     /** Markers that will actually be rewritten – anything inside code is ignored. */
     public static function countMarkers(string $markdown): int
@@ -49,18 +60,36 @@ final class AutoLinker
             return 0;
         }
         $count = 0;
-        foreach (Markdown::segments($markdown) as $segment) {
-            if (!$segment['code']) {
-                $count += preg_match_all(self::MARKER, $segment['text']) ?: 0;
-            }
-        }
+        self::eachMarker($markdown, static function (string $marker) use (&$count): string {
+            $count++;
+            return $marker;
+        });
         return $count;
+    }
+
+    /**
+     * Hands every marker outside code to a callback, which answers with what
+     * is to stand in its place.
+     *
+     * @param callable(string,string):string $replace the marker, its title
+     */
+    private static function eachMarker(string $markdown, callable $replace): string
+    {
+        $out = '';
+        foreach (Markdown::segments($markdown, false) as $segment) {
+            $out .= $segment['code'] ? $segment['text'] : (preg_replace_callback(
+                self::SPAN_OR_MARKER,
+                static fn(array $m): string => $m[0][0] === '`' ? $m[0] : $replace($m[0], trim($m['title'])),
+                $segment['text']
+            ) ?? $segment['text']);
+        }
+        return $out;
     }
 
     /** Cheap pre-check; may still be true when every marker sits inside code. */
     public static function hasMarkers(string $markdown): bool
     {
-        return preg_match(self::MARKER, $markdown) === 1;
+        return preg_match('/' . self::MARKER . '/u', $markdown) === 1;
     }
 
     /**
@@ -88,37 +117,32 @@ final class AutoLinker
         $dropped = 0;
         $unknown = [];
 
-        $result['content'] = Markdown::mapProse($markdown, static function (string $prose) use (
+        $result['content'] = self::eachMarker($markdown, static function (string $marker, string $wanted) use (
             $index, $selfPageId, &$resolved, &$pending, &$dropped, &$unknown
         ): string {
-            return (string)preg_replace_callback(self::MARKER, static function (array $m) use (
-                $index, $selfPageId, &$resolved, &$pending, &$dropped, &$unknown
-            ): string {
-                $wanted = trim($m[1]);
-                if ($wanted === '') {
-                    $dropped++;
-                    return '';
-                }
+            if ($wanted === '') {
+                $dropped++;
+                return '';
+            }
 
-                $target = $index->lookup($wanted);
+            $target = $index->lookup($wanted, $selfPageId);
 
-                if ($target === null) {
-                    $dropped++;
-                    $unknown[] = $wanted;
-                    return '(' . $wanted . ')';
-                }
-                if ($target['type'] === 'page' && $target['id'] === $selfPageId) {
-                    $dropped++; // a page linking to itself helps nobody
-                    return '(' . $target['title'] . ')';
-                }
-                if ($target['url'] === '') {
-                    $pending++; // not published yet – keep the marker for the next push
-                    return $m[0];
-                }
+            if ($target === null) {
+                $dropped++;
+                $unknown[] = $wanted;
+                return '(' . $wanted . ')';
+            }
+            if ($target['type'] === 'page' && $target['id'] === $selfPageId) {
+                $dropped++; // a page linking to itself helps nobody
+                return '(' . $target['title'] . ')';
+            }
+            if ($target['url'] === '') {
+                $pending++; // not published yet – keep the marker for the next push
+                return $marker;
+            }
 
-                $resolved++;
-                return '([🔗 ' . self::escapeLabel($target['title']) . '](' . $target['url'] . '))';
-            }, $prose);
+            $resolved++;
+            return '([🔗 ' . self::escapeLabel($target['title']) . '](' . $target['url'] . '))';
         });
 
         // Every marker sat inside code: hand back the byte-identical original so

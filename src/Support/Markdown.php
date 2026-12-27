@@ -45,9 +45,11 @@ final class Markdown
      * Fenced code blocks and inline code spans must never be rewritten by the
      * auto-linker, so every transformation runs over the prose segments only.
      *
+     * @param bool $spans whether inline code spans are split off as well. Without
+     *        them only fenced blocks count as code.
      * @return array<int,array{code:bool,text:string}>
      */
-    public static function segments(string $markdown): array
+    public static function segments(string $markdown, bool $spans = true): array
     {
         $segments = [];
         $buffer = '';
@@ -82,6 +84,10 @@ final class Markdown
         }
         if ($buffer !== '') {
             $segments[] = ['code' => $fence !== null, 'text' => $buffer];
+        }
+
+        if (!$spans) {
+            return $segments;
         }
 
         // Split the prose segments once more on inline code spans.
@@ -200,6 +206,23 @@ final class Markdown
     }
 
     /**
+     * An answer handed over inside a code fence, without the fence.
+     *
+     * A page can also begin with a code block and end with another one, and
+     * then the first and the last line are not a pair. The fences in between
+     * tell: inside a wrapper the first one opens a block and names its
+     * language, between two blocks it is the bare end of the first.
+     */
+    private static function unwrap(string $markdown): string
+    {
+        if (preg_match('/^\s*```(markdown|md)?[ \t]*\n(.*)\n```\s*$/s', $markdown, $m) !== 1) {
+            return $markdown;
+        }
+        $fences = preg_match_all('/^[ \t]{0,3}`{3,}[ \t]*(\S*)/m', $m[2], $inside) ?: 0;
+        return $fences % 2 === 0 && ($m[1] !== '' || $fences === 0 || $inside[1][0] !== '') ? $m[2] : $markdown;
+    }
+
+    /**
      * Removes a redundant leading heading from a generated page.
      * A level-1 heading always goes (BookStack owns the page title); a level-2
      * heading only when it merely repeats that title.
@@ -207,7 +230,7 @@ final class Markdown
     public static function stripLeadingHeading(string $markdown, string $pageTitle = ''): string
     {
         $markdown = trim(str_replace(["\r\n", "\r"], "\n", $markdown));
-        $markdown = preg_replace('/^\s*```(?:markdown|md)?\s*\n(.*)\n```\s*$/s', '$1', $markdown) ?? $markdown;
+        $markdown = self::unwrap($markdown);
         $markdown = ltrim($markdown, "\n ");
 
         $markdown = preg_replace('/^#\s+[^\n]*\n+/u', '', $markdown, 1) ?? $markdown;       // ATX  H1

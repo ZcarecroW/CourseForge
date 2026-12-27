@@ -689,6 +689,17 @@ final class Db
         // carry the same number here - their chapter's - and are handed out in
         // order. NULL, as on every row before, may be written at any time.
         self::ensureColumn($pdo, 'batch_items', 'chain', 'INTEGER');
+        // When a page that failed may be tried again. Zero, as on every row
+        // before, is "at once".
+        self::ensureColumn($pdo, 'batch_items', 'retry_at', 'INTEGER NOT NULL DEFAULT 0');
+        // When CourseForge last asked a wiki to create an item it has no id
+        // for. A create whose answer got lost may have worked, and the next
+        // push looks for what it left before it creates another.
+        self::ensureColumn($pdo, 'publish_targets', 'creating_at', 'INTEGER NOT NULL DEFAULT 0');
+        self::ensureColumn($pdo, 'publish_items', 'creating_at', 'INTEGER NOT NULL DEFAULT 0');
+        // The shelf a push put the book on, which is the one to take it off
+        // when the course is given another. NULL is "not known".
+        self::ensureColumn($pdo, 'publish_targets', 'pushed_shelf_id', 'INTEGER');
 
         // When somebody other than the account holder last set this password -
         // an administrator creating the account, or resetting it. That is the

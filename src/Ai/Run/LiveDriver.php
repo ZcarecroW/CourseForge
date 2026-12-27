@@ -11,6 +11,7 @@ use CourseForge\Domain\Projects;
 use CourseForge\Domain\Runs;
 use CourseForge\Support\Config;
 use CourseForge\Support\Db;
+use CourseForge\Support\HttpException;
 use CourseForge\Support\Lock;
 use Throwable;
 
@@ -36,6 +37,18 @@ use Throwable;
  */
 final class LiveDriver
 {
+    /**
+     * How often a page is tried while its provider is too busy to answer.
+     *
+     * Such a failure says nothing about the page, so it is not held to
+     * `app.cron_max_attempts`. With the waits of retryIn() these are a little
+     * over four hours, which outlasts the outages a provider has.
+     */
+    public const BUSY_ATTEMPTS = 20;
+
+    /** Renews the slot this worker holds, while it is inside work(). */
+    private static ?\Closure $keepSlot = null;
+
     /**
      * Works the queue until the deadline, or until there is nothing left.
      *
@@ -67,6 +80,7 @@ final class LiveDriver
             return ['claimed' => 0, 'written' => 0, 'failed' => 0, 'slot' => ''];
         }
 
+        self::$keepSlot = static fn(): bool => Lock::renew($slot, $lease, $owner);
         try {
             while (microtime(true) < $deadline) {
                 // Batches waiting for chapter plans first: each step is short,
@@ -97,6 +111,7 @@ final class LiveDriver
                 }
             }
         } finally {
+            self::$keepSlot = null;
             Lock::release($slot, $owner);
         }
 
@@ -106,8 +121,9 @@ final class LiveDriver
     /**
      * How long a worker slot is held for between two renewals.
      *
-     * The slot is renewed after every page, never during one, so the lease has
-     * to outlast the longest page rather than the tick. It used to be the tick
+     * The slot is renewed between the requests of a page and after it, never
+     * during one, so the lease has to outlast the longest request rather than
+     * the tick. It used to be the tick
      * plus a minute - under two minutes - while a page is allowed as long as
      * `app.ai_timeout_seconds`, half an hour by default. A page that took longer
      * than two minutes let its slot lapse while the worker was still inside the
@@ -182,9 +198,12 @@ final class LiveDriver
             // PageGenerator does the whole live path: it marks the page as
             // generating, builds the prompt from the page as it stands right
             // now, sends it, and stores the answer.
-            PageGenerator::run($profile, $project, $pageId);
+            PageGenerator::run($profile, $project, $pageId, alive: self::heartbeat($runId, $customId, $owner));
         } catch (Throwable $e) {
-            self::recordFailure($runId, $customId, $projectId, $pageId, $attempts, $maxAttempts, $e->getMessage(), $owner);
+            self::recordFailure(
+                $runId, $customId, $projectId, $pageId, self::isFinal($e) ? $maxAttempts : $attempts, $maxAttempts,
+                $e->getMessage(), $owner, self::busyFor($e),
+            );
             Runs::closeIfDone($runId);
             return false;
         }
@@ -195,10 +214,60 @@ final class LiveDriver
         // run ended, or the claim was taken over and somebody else has already
         // written the page.
         Runs::settleItem($runId, $customId, Runs::ITEM_DONE, '', Runs::ITEM_WORKING, $owner);
+        self::clearError($runId);
         Projects::touch($projectId);
         Runs::closeIfDone($runId);
 
         return true;
+    }
+
+    /**
+     * Says between the requests of one page that somebody is still at it: the
+     * page stays this worker's, and so does its slot.
+     */
+    private static function heartbeat(int $runId, string $customId, string $owner): \Closure
+    {
+        return static function () use ($runId, $customId, $owner): void {
+            Runs::touchItem($runId, $customId, $owner);
+            if (self::$keepSlot !== null) {
+                (self::$keepSlot)();
+            }
+        };
+    }
+
+    /**
+     * The seconds a provider that is too busy asked to be left alone for, 0
+     * when it named none, and null for a failure that is not of that kind.
+     * See HttpResult::trouble().
+     */
+    public static function busyFor(Throwable $e): ?int
+    {
+        $wait = $e instanceof HttpException ? ($e->extra()['retry_after'] ?? null) : null;
+        return is_int($wait) ? $wait : null;
+    }
+
+    /**
+     * Whether trying again is pointless: CourseForge itself turned the request
+     * down - no model chosen, no key, a page too large - and will do so again.
+     */
+    public static function isFinal(Throwable $e): bool
+    {
+        return $e instanceof HttpException && $e->status() === 422;
+    }
+
+    /**
+     * How long to wait before the next attempt: one minute, five, then a
+     * quarter of an hour each time, or longer if the provider asked for it.
+     */
+    public static function retryIn(int $attempt, ?int $asked): int
+    {
+        return max([1 => 60, 2 => 300][max(1, $attempt)] ?? 900, min(3600, $asked ?? 0));
+    }
+
+    /** Takes back what a run said about a provider that is answering again. */
+    private static function clearError(int $runId): void
+    {
+        Db::run("UPDATE batch_jobs SET error = '' WHERE id = ? AND mode = ? AND error <> ''", [$runId, Runs::MODE_LIVE]);
     }
 
     /**
@@ -223,9 +292,10 @@ final class LiveDriver
                 PageReviewer::run($profile, $project, (int)$item['page_id'], $wanted['facts'], $wanted['overlaps']);
             }
             Runs::settleItem($runId, $customId, Runs::ITEM_DONE, '', Runs::ITEM_WORKING, $owner);
+            self::clearError($runId);
         } catch (Throwable $e) {
-            if ((int)$item['attempts'] >= max(1, Config::int('app.cron_max_attempts', 3))
-                || !Runs::requeueItem($runId, $customId, $e->getMessage(), $owner)) {
+            if (self::isFinal($e)
+                || !self::tryLater($runId, $customId, (int)$item['attempts'], $e->getMessage(), $owner, self::busyFor($e))) {
                 Runs::settleItem($runId, $customId, 'errored', $e->getMessage(), Runs::ITEM_WORKING, $owner);
             }
             Runs::closeIfDone($runId);
@@ -240,8 +310,11 @@ final class LiveDriver
      *
      * Most failures on this path are transient - a rate limit, a gateway hiccup,
      * a provider having a bad minute - and the queue is long enough that coming
-     * back to the page later costs nothing. A page that has failed repeatedly is
-     * a real problem and is left alone with its error showing.
+     * back to the page later costs nothing. Later is a time written on the page
+     * (see retryIn()), not the next turn of the loop. A page that has failed
+     * repeatedly is a real problem and is left alone with its error showing;
+     * a provider that is too busy is not the page's failure, and is given more
+     * patience (see tryLater()).
      *
      * Every write here is conditional on the claim still being this worker's,
      * because by the time a failure is reported the claim may be somebody's
@@ -259,9 +332,10 @@ final class LiveDriver
         int $maxAttempts,
         string $message,
         string $owner = '',
+        ?int $busy = null,
     ): void {
-        if ($attempts < $maxAttempts) {
-            if (Runs::requeueItem($runId, $customId, $message, $owner)) {
+        if ($attempts < ($busy === null ? $maxAttempts : max($maxAttempts, self::BUSY_ATTEMPTS))) {
+            if (self::tryLater($runId, $customId, $attempts, $message, $owner, $busy)) {
                 // PageGenerator::run has already stamped the page as failed;
                 // put it back in the queue so the tab shows it as waiting.
                 self::requeuePage($projectId, $pageId);
@@ -283,6 +357,39 @@ final class LiveDriver
         if (Runs::settleItem($runId, $customId, 'errored', $message, Runs::ITEM_WORKING, $owner)) {
             PageGenerator::fail($pageId, $message);
         }
+    }
+
+    /**
+     * Puts a claimed page back into the queue with the time it may be tried
+     * again. False when it has had its attempts, or is not this worker's.
+     *
+     * A provider that is too busy is too busy for the other pages of the run
+     * as well. They are held back until it is worth asking again, so that one
+     * page a minute finds out rather than all of them, and the run says what
+     * it is waiting for. Other runs, which may go through another provider or
+     * another account, are not touched.
+     */
+    private static function tryLater(
+        int $runId,
+        string $customId,
+        int $attempts,
+        string $message,
+        string $owner,
+        ?int $busy,
+    ): bool {
+        $most = max(1, Config::int('app.cron_max_attempts', 3));
+        if ($attempts >= ($busy === null ? $most : max($most, self::BUSY_ATTEMPTS))) {
+            return false;
+        }
+        $wait = self::retryIn($attempts, $busy);
+        if (!Runs::requeueItem($runId, $customId, $message, $owner, $wait)) {
+            return false;
+        }
+        if ($busy !== null) {
+            Runs::pause($runId, max(60, min(900, $busy)));
+            Runs::update($runId, ['error' => mb_substr('Waiting for the provider and trying again by itself. ' . $message, 0, 500)]);
+        }
+        return true;
     }
 
     /**
@@ -317,6 +424,17 @@ final class LiveDriver
             // been alive after all and settles in the moment between the two
             // statements keeps the answer it paid for.
             $owner = (string)($item['owner'] ?? '');
+
+            // The page itself was written and stored, and what was cut short is
+            // the check after it. Handing it back would write it again from
+            // nothing and pay for it a second time.
+            if ((string)($item['slot'] ?? '') !== Runs::SLOT_REVIEW
+                && (string)(Pages::find($projectId, $pageId)['status'] ?? '') === 'generated') {
+                if (Runs::settleItem($runId, $customId, Runs::ITEM_DONE, '', Runs::ITEM_WORKING, $owner)) {
+                    $released++;
+                }
+                continue;
+            }
 
             if ((int)$item['attempts'] < $maxAttempts) {
                 if (Runs::requeueItem($runId, $customId, '', $owner)) {

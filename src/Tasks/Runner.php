@@ -6,6 +6,7 @@ namespace CourseForge\Tasks;
 use CourseForge\Domain\Tasks;
 use CourseForge\Publish\BookStackClient;
 use CourseForge\Publish\PublishBudget;
+use CourseForge\Publish\PublishLease;
 use CourseForge\Support\Runtime;
 use Throwable;
 
@@ -27,6 +28,9 @@ final class Runner
 
     /** The most often a slice renews its lease, which is a database write. */
     private const RENEW_EVERY_SECONDS = 5;
+
+    /** How long a task waits when its course is being published from somewhere else. */
+    private const BUSY_SECONDS = 15;
 
     /**
      * Works whatever is due until the deadline.
@@ -114,17 +118,58 @@ final class Runner
         $id = (int)$row['id'];
         $task = Tasks::summary($row);
 
+        // A line that cannot be written - the task was stopped and cleared a
+        // moment ago - must not break off what it is about.
         $log = static function (string $line, string $level = 'info', ?int $targetId = null) use ($id): void {
-            Tasks::log($id, $line, $level, $targetId);
+            try {
+                Tasks::log($id, $line, $level, $targetId);
+            } catch (Throwable $e) {
+                Runtime::log('task.log', $e);
+            }
         };
 
+        // The course may be in somebody else's hands: a page being published
+        // from the Content tab, a connected client, or the last slice of a
+        // task that was just stopped and is still finishing its request.
+        $course = PublishLease::take((int)$row['project_id']);
+        if ($course === null) {
+            Tasks::pause($id, $owner, $task['progress'], self::BUSY_SECONDS);
+            return 'paused';
+        }
+        try {
+            return self::publish($task, $row, $deadline, $owner, $lease, $by, $course, $log);
+        } finally {
+            $course->release();
+        }
+    }
+
+    /**
+     * The slice itself, with the task and its course both held.
+     *
+     * @param array<string,mixed> $task Tasks::summary() of the claimed row
+     * @param array<string,mixed> $row
+     * @param callable(string,string,?int):void $log
+     * @return string finished | failed | paused | retried
+     */
+    private static function publish(
+        array $task,
+        array $row,
+        float $deadline,
+        string $owner,
+        int $lease,
+        string $by,
+        PublishLease $course,
+        callable $log,
+    ): string {
+        $id = (int)$row['id'];
+
         if ((int)$row['attempts'] === 0 && $task['progress'] === []) {
-            $log(self::openingLine($task, $by), 'info');
+            $log(self::openingLine($task, $by), 'info', null);
         }
 
         $budget = new PublishBudget(
             $deadline - self::MARGIN_SECONDS,
-            static fn(): bool => Tasks::renew($id, $owner, $lease),
+            static fn(): bool => Tasks::renew($id, $owner, $lease) && $course->keep(),
             (float)self::RENEW_EVERY_SECONDS,
         );
 
@@ -149,24 +194,24 @@ final class Runner
                 'error' => $e->getMessage(),
                 'delay' => Tasks::backoff($attempt),
             ];
-            $log('Stopped by an error in CourseForge: ' . $e->getMessage(), 'error');
+            $log('Stopped by an error in CourseForge: ' . $e->getMessage(), 'error', null);
             if ($exhausted) {
                 $log('Given up after ' . $attempt . ' attempt' . ($attempt === 1 ? '' : 's') . '. '
-                    . 'Everything that succeeded is kept; press Retry to try the rest again.', 'error');
+                    . 'Everything that succeeded is kept; press Retry to try the rest again.', 'error', null);
             }
         }
 
         // Nobody wants this any more: it was stopped, or the lease was taken
         // over. Whatever was written stays; the row is somebody else's now.
         if ($budget->lost()) {
-            $log('Stopped.', 'warn');
+            $log('Stopped.', 'warn', null);
             return 'paused';
         }
 
         switch ($result['status']) {
             case 'done':
                 Tasks::finish($id, $owner, $result['progress'], Tasks::DONE);
-                $log('Done.', 'done');
+                $log('Done.', 'done', null);
                 return 'finished';
             case 'failed':
                 Tasks::finish($id, $owner, $result['progress'], Tasks::FAILED, $result['error']);
@@ -175,7 +220,7 @@ final class Runner
                 Tasks::retryLater($id, $owner, $result['progress'], $result['error'], (int)$result['delay']);
                 return 'retried';
             default:
-                Tasks::pause($id, $owner, $result['progress']);
+                Tasks::pause($id, $owner, $result['progress'], (int)$result['delay']);
                 return 'paused';
         }
     }

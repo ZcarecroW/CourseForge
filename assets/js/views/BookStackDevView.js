@@ -88,7 +88,8 @@ export const BookStackDevView = {
     const isDirty = computed(() => draft.value !== null && JSON.stringify(draft.value) !== pristine.value);
     declareUnsaved(() => (isDirty.value ? 'unsaved changes to this look' : ''));
 
-    const open = (look) => {
+    /** Fills the form from a look as the server describes it. */
+    const fill = (look) => {
       selectedId.value = look.id;
       draft.value = {
         id: look.id,
@@ -98,6 +99,10 @@ export const BookStackDevView = {
         instance_ids: (look.instances ?? []).map((i) => i.instance_id),
       };
       pristine.value = JSON.stringify(draft.value);
+    };
+
+    const open = (look) => {
+      fill(look);
       listOpen.value = false;
     };
 
@@ -121,9 +126,16 @@ export const BookStackDevView = {
     const current = computed(() => looks.value.find((look) => look.id === selectedId.value) ?? null);
 
     // The list arrives after the first render, and again after every write.
-    // Whatever is open stays open; a look that vanished gives way to the first.
+    // Whatever is open stays open, and shows what the list says now unless
+    // something has been typed: a connected client may have put the look on a
+    // wiki meanwhile, and saving the form as it was took it off again. A look
+    // that vanished gives way to the first.
     watch(looks, (list) => {
-      if (draft.value && list.some((look) => look.id === draft.value.id)) return;
+      const fresh = draft.value && list.find((look) => look.id === draft.value.id);
+      if (fresh) {
+        if (!isDirty.value) fill(fresh);
+        return;
+      }
       if (list.length) open(list[0]);
       else { draft.value = null; selectedId.value = null; }
     }, { immediate: true });
@@ -156,7 +168,9 @@ export const BookStackDevView = {
 
     const setNumber = (group, field, raw) => {
       if (!draft.value) return;
-      const n = Number(raw);
+      // An emptied box is Number('') - zero, not "nothing" - and a zoom of zero
+      // came back from the server as a half.
+      const n = String(raw).trim() === '' ? NaN : Number(raw);
       draft.value.settings[group.key][field.key] = Number.isFinite(n) ? n : field.default;
     };
 

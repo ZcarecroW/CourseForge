@@ -209,16 +209,18 @@ final class Tasks
 
     /**
      * Puts a task back in the queue with its place kept, because the slice ran
-     * out of time rather than into trouble. Not an attempt: nothing failed.
+     * out of time rather than into trouble. Not an attempt: nothing failed,
+     * and an error from an earlier one is over.
      *
      * @param array<string,mixed> $progress
+     * @param int $delaySeconds how long to leave it alone, for a wiki that asked for that
      */
-    public static function pause(int $id, string $owner, array $progress): bool
+    public static function pause(int $id, string $owner, array $progress, int $delaySeconds = 0): bool
     {
         return Db::run(
-            'UPDATE tasks SET status = ?, progress = ?, owner = ?, lease_until = 0, next_at = ?, updated_at = ?
-              WHERE id = ? AND owner = ? AND status = ?',
-            [self::QUEUED, self::encode($progress), '', time(), time(), $id, $owner, self::RUNNING]
+            "UPDATE tasks SET status = ?, progress = ?, owner = ?, error = '', lease_until = 0, next_at = ?, updated_at = ?
+              WHERE id = ? AND owner = ? AND status = ?",
+            [self::QUEUED, self::encode($progress), '', time() + max(0, $delaySeconds), time(), $id, $owner, self::RUNNING]
         )->rowCount() > 0;
     }
 

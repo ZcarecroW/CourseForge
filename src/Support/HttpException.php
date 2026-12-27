@@ -32,9 +32,10 @@ final class HttpException extends RuntimeException
         return $this->extra;
     }
 
-    public static function badRequest(string $message): self
+    /** @param array<string,mixed> $extra see HttpResult::trouble() for what a failed call adds */
+    public static function badRequest(string $message, array $extra = []): self
     {
-        return new self($message, 400);
+        return new self($message, 400, $extra);
     }
 
     public static function unauthorized(string $message = 'Not authenticated.'): self

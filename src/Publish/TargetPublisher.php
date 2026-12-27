@@ -13,6 +13,7 @@ use CourseForge\Support\Config;
 use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Markdown;
+use CourseForge\Support\Runtime;
 
 /**
  * Publishes a course into one BookStack instance.
@@ -91,6 +92,8 @@ final class TargetPublisher
 
     /** What a push has to say about where it stands when nothing has been done yet. */
     private const FRESH = [
+        // The address the work was begun at. See walk().
+        'base' => '',
         'phase' => 'book',
         'chapter_id' => null,
         'chapter_bs_id' => null,
@@ -100,6 +103,7 @@ final class TargetPublisher
         'links_unknown' => [],
         'links_pages' => 0,
         'links_unpublished' => 0,
+        'links_gone' => [],
         // How far the walk has got, for a screen watching it.
         'chapters_done' => 0,
         'pages_done' => 0,
@@ -165,6 +169,13 @@ final class TargetPublisher
             $chapterFilter = (int)$page['chapter_id'];
             $pageFilter = (int)$page['id'];
         }
+
+        // The profile can be edited between two slices, and the ids a slice left
+        // behind mean something else in another wiki.
+        if ($state['base'] !== '' && $state['base'] !== $this->client->baseUrl()) {
+            $state = self::FRESH;
+        }
+        $state['base'] = $this->client->baseUrl();
 
         if ($state['phase'] === 'book') {
             $bookId = $this->ensureBook($effectiveTags['project'][$projectId] ?? [], $force);
@@ -261,8 +272,10 @@ final class TargetPublisher
         }
 
         if ($state['phase'] === 'links') {
-            // The whole course is now in BookStack, so every link target has a URL.
-            $this->linkPass($effectiveTags, $force, $state, $budget);
+            // The whole course is now in BookStack, so every link target has a
+            // URL. Never forced: the walk above has just sent every page, and
+            // forcing here sent those with links a second time.
+            $this->linkPass($effectiveTags, false, $state, $budget);
             if ($state['phase'] !== 'done') {
                 return $this->paused($state);
             }
@@ -285,6 +298,7 @@ final class TargetPublisher
         $this->client->within($budget);
 
         try {
+            $this->assertSameWiki();
             $this->linkPass(Tags::resolved($projectId)['effective'], $force, $state, $budget);
         } catch (\Throwable $e) {
             throw PublishFailure::wrap($e, $state);
@@ -308,11 +322,20 @@ final class TargetPublisher
 
     /* --------------------------------------------------------------- steps */
 
+    /**
+     * Never throws. A line is said after the item it is about has been
+     * recorded, and a log that cannot be written - its task was just deleted,
+     * the disk is full - is no reason to stop publishing.
+     */
     private function say(string $line, string $level = 'info'): void
     {
         $this->log[] = $this->prefix . $line;
         if ($this->emit !== null) {
-            ($this->emit)($line, $level);
+            try {
+                ($this->emit)($line, $level);
+            } catch (\Throwable $e) {
+                Runtime::log('publish.log', $e);
+            }
         }
     }
 
@@ -384,9 +407,11 @@ final class TargetPublisher
         }
 
         $short = Markdown::toHtml(implode("\n\n", $kept));
-        $this->say('The description of ' . $what . ' is longer than the ' . $limit
-            . ' characters BookStack accepts, so ' . (count($paragraphs) - count($kept))
-            . ' of its ' . count($paragraphs) . ' paragraphs were left off the cover page. '
+        $dropped = count($paragraphs) - count($kept);
+        $this->say('The description of ' . $what . ' is longer than the ' . $limit . ' characters BookStack accepts, so '
+            . ($dropped > 0
+                ? $dropped . ' of its ' . count($paragraphs) . ' paragraphs were left off the cover page. '
+                : 'the cover page shows the beginning of it. ')
             . 'The full text is unchanged in CourseForge and is still what the pages are written from.', 'warn');
 
         return $short;
@@ -435,12 +460,34 @@ final class TargetPublisher
         $bookId = $this->target['book_id'] !== null ? (int)$this->target['book_id'] : null;
 
         $existing = $bookId !== null ? $this->client->getBook($bookId) : null;
+        if ($bookId !== null && !$this->isSameWiki($existing)) {
+            // The instance was given the address of another wiki. The ids on
+            // record are somebody else's books and pages there, and updating
+            // them would write this course over them.
+            $this->say('This destination used to be ' . self::hostOf((string)$this->target['book_url']) . ' and is now '
+                . $this->client->baseUrl() . ', where this course has not been published yet. It gets a book of its '
+                . 'own there; the one at the old address stays as it is.', 'warn');
+            $this->target = Targets::forgetPublished($this->targetId()) + $this->target;
+            $bookId = null;
+            $existing = null;
+        }
         if ($bookId !== null && $existing === null) {
             $this->say('Book #' . $bookId . ' no longer exists in BookStack – recreating it.', 'warn');
             $bookId = null;
         }
 
+        $hashWas = (string)$this->target['pushed_hash'];
         if ($bookId === null) {
+            $existing = $this->leftBehind('book', null, $title, (int)($this->target['creating_at'] ?? 0), fn(): array => $this->client->booksNamed($title));
+            if ($existing !== null) {
+                $bookId = (int)$existing['id'];
+                $hashWas = '';
+            }
+        }
+
+        $said = null;
+        if ($bookId === null) {
+            Targets::update($this->targetId(), ['creating_at' => time()]);
             $result = $this->client->createBook($title, $this->describe($description, 'the book'), $payloadTags);
 
             // An answer with no id is not a book. Casting it gave 0, which was
@@ -458,14 +505,14 @@ final class TargetPublisher
             }
 
             $bookId = (int)$result['id'];
-            $this->say('Created book "' . $title . '" (#' . $bookId . ').', 'new');
-        } elseif ($force || (string)$this->target['pushed_hash'] !== $hash) {
+            $said = ['Created book "' . $title . '" (#' . $bookId . ').', 'new'];
+        } elseif ($force || $hashWas !== $hash) {
             $result = $this->client->updateBook($bookId, $title, $this->describe($description, 'the book'), $payloadTags);
-            $this->say('Updated book "' . $title . '"'
-                . ($payloadTags !== [] ? ' (' . count($payloadTags) . ' tag(s)).' : '.'));
+            $said = ['Updated book "' . $title . '"'
+                . ($payloadTags !== [] ? ' (' . count($payloadTags) . ' tag(s)).' : '.')];
         } else {
             $result = $existing ?? [];
-            $this->say('Book "' . $title . '" is already up to date.');
+            $said = ['Book "' . $title . '" is already up to date.'];
         }
 
         // The book is written down before anything else is asked of BookStack.
@@ -479,29 +526,133 @@ final class TargetPublisher
         // full next time - against the same book.
         $slug = (string)($result['slug'] ?? $this->target['book_slug']);
         $this->rememberBook($bookId, $slug, null);
+        $this->say(...$said);
 
-        if ($this->target['shelf_id'] !== null) {
-            $this->client->attachBookToShelf((int)$this->target['shelf_id'], $bookId);
+        $shelf = $this->target['shelf_id'] !== null ? (int)$this->target['shelf_id'] : null;
+        $shelfWas = (int)($this->target['pushed_shelf_id'] ?? 0);
+        if ($shelf !== null) {
+            $this->client->attachBookToShelf($shelf, $bookId);
+        }
+        if ($shelfWas > 0 && $shelfWas !== $shelf) {
+            $this->client->detachBookFromShelf($shelfWas, $bookId);
         }
 
-        $this->rememberBook($bookId, $slug, $hash);
+        $this->rememberBook($bookId, $slug, $hash, $shelf);
 
         return $bookId;
     }
 
     /**
-     * Stores which book this target lives in, on the row and on the copy this
-     * publisher is working from. A null hash leaves the stored one alone.
+     * Whether the wiki behind the client is the one the ids on record are from.
+     *
+     * An instance keeps its id in the profile when its address is edited. After
+     * a move to another domain it is the same wiki, and the book is still there
+     * under its slug or its name. When it now points at a different wiki, the
+     * number belongs to somebody else's book, or to none.
+     *
+     * @param array<string,mixed>|null $book what the wiki has under the book's id
      */
-    private function rememberBook(int $bookId, string $slug, ?string $hash): void
+    private function isSameWiki(?array $book): bool
+    {
+        $url = (string)$this->target['book_url'];
+        if ($url === '' || str_starts_with($url, $this->client->baseUrl() . '/')) {
+            return true;
+        }
+        return $book !== null
+            && ((string)($book['slug'] ?? '') === (string)$this->target['book_slug']
+                || trim((string)($book['name'] ?? '')) === Projects::bookTitle($this->project));
+    }
+
+    /** The link pass writes by id and never looks at the book, so it asks first. */
+    private function assertSameWiki(): void
+    {
+        $url = (string)$this->target['book_url'];
+        if ($this->target['book_id'] === null || $url === '' || str_starts_with($url, $this->client->baseUrl() . '/')) {
+            return;
+        }
+        if (!$this->isSameWiki($this->client->getBook((int)$this->target['book_id']))) {
+            throw HttpException::unprocessable(
+                'This destination now points at ' . $this->client->baseUrl() . ', and this course was published to '
+                . self::hostOf($url) . '. Nothing was changed. Publish the course to the new address first.'
+            );
+        }
+    }
+
+    private static function hostOf(string $url): string
+    {
+        return (string)(parse_url($url, PHP_URL_HOST) ?: $url);
+    }
+
+    /**
+     * An item an earlier push created without hearing back.
+     *
+     * A create is the one request that cannot simply be sent again. When a
+     * proxy gives up waiting, the wiki has usually made the page all the same,
+     * and every retry made another. So before a create the time is written
+     * down, and as long as no id has arrived the next push first looks where
+     * the item would be: for one of the same name, no older than the attempt,
+     * that nothing else on record claims.
+     *
+     * @param 'book'|'chapter'|'page' $type
+     * @param int $asked when the create was sent, or 0 for never
+     * @param callable():array<int,array<string,mixed>> $there the items that stand where it would be
+     * @return array<string,mixed>|null
+     */
+    private function leftBehind(string $type, ?int $entityId, string $name, int $asked, callable $there): ?array
+    {
+        if ($asked <= 0) {
+            return null;
+        }
+        // Books of other courses in this very wiki; in another one the same
+        // number means something else.
+        $taken = $type === 'book'
+            ? array_column(array_filter(
+                Db::rows('SELECT book_id, book_url FROM publish_targets WHERE book_id IS NOT NULL AND id <> ?', [$this->targetId()]),
+                fn(array $row): bool => str_starts_with((string)$row['book_url'], $this->client->baseUrl() . '/')
+            ), 'book_id')
+            : array_column(Targets::items($this->targetId())[$type], 'bs_id');
+        foreach ($there() as $item) {
+            $made = strtotime((string)($item['created_at'] ?? ''));
+            if ((int)($item['id'] ?? 0) > 0 && trim((string)($item['name'] ?? '')) === trim($name)
+                && $made !== false && $made >= $asked - 600
+                && !in_array((int)$item['id'], array_map('intval', $taken), true)) {
+                $this->say(ucfirst($type) . ' "' . $name . '" is there already: an earlier attempt created it, but '
+                    . 'its answer never arrived.', 'warn');
+                return $item;
+            }
+        }
+        return null;
+    }
+
+    /** The id of something just created. An answer without one is not a success. @param array<string,mixed> $result */
+    private static function idOf(array $result, string $what): int
+    {
+        $id = (int)($result['id'] ?? 0);
+        if ($id <= 0) {
+            throw HttpException::unprocessable(
+                'BookStack answered the request to create ' . $what . ' without an id, so it was not recorded. That '
+                . 'usually means the base URL is not pointing at a BookStack API - check it under Profiles.'
+            );
+        }
+        return $id;
+    }
+
+    /**
+     * Stores which book this target lives in, on the row and on the copy this
+     * publisher is working from. A null hash leaves the stored one and the
+     * shelf alone.
+     */
+    private function rememberBook(int $bookId, string $slug, ?string $hash, ?int $shelf = null): void
     {
         $fields = [
             'book_id' => $bookId,
             'book_slug' => $slug,
             'book_url' => $this->client->bookUrl($slug),
+            'creating_at' => 0,
         ];
         if ($hash !== null) {
             $fields['pushed_hash'] = $hash;
+            $fields['pushed_shelf_id'] = $shelf ?? 0; // 0 is "none", NULL would be "not known"
         }
         Targets::update($this->targetId(), $fields);
         $this->target = $fields + $this->target;
@@ -529,23 +680,43 @@ final class TargetPublisher
             $bsId = null;
         }
 
+        $hashWas = (string)($stored['pushed_hash'] ?? '');
         if ($bsId === null) {
+            $existing = $this->leftBehind('chapter', $chapterId, $title, (int)($stored['creating_at'] ?? 0), fn(): array => array_filter(
+                (array)($this->client->getBook($bookId)['contents'] ?? []),
+                static fn(mixed $item): bool => is_array($item) && ($item['type'] ?? '') === 'chapter'
+            ));
+            if ($existing !== null) {
+                $bsId = (int)$existing['id'];
+                $hashWas = '';
+            }
+        }
+
+        // Somebody can move a chapter into another book in the wiki. It is
+        // fetched back like a page that stands in the wrong chapter.
+        $elsewhere = self::stale($existing, 'book_id', $bookId);
+
+        if ($bsId === null) {
+            Targets::saveItem($this->targetId(), 'chapter', $chapterId, ['creating_at' => time()]);
             $result = $this->client->createChapter($bookId, $title, $this->describe($description, 'chapter "' . $title . '"'), $priority, $payloadTags);
-            $bsId = (int)$result['id'];
-            $this->say('Created chapter "' . $title . '".', 'new');
-        } elseif ($force || (string)($stored['pushed_hash'] ?? '') !== $hash) {
+            $bsId = self::idOf($result, 'chapter "' . $title . '"');
+            $said = ['Created chapter "' . $title . '".', 'new'];
+        } elseif ($force || $hashWas !== $hash) {
             $result = $this->client->updateChapter($bsId, $title, $this->describe($description, 'chapter "' . $title . '"'), $priority, $payloadTags);
-            $this->say('Updated chapter "' . $title . '".');
-        } elseif (self::stale($existing, 'priority', $priority)) {
+            if ($elsewhere) {
+                $result = $this->client->moveChapter($bsId, $priority, $bookId);
+            }
+            $said = ['Updated chapter "' . $title . '".'];
+        } elseif ($elsewhere || self::stale($existing, 'priority', $priority)) {
             // The text is as it was, but the chapter has moved in the outline.
             // The fingerprint covers what a chapter says, not where it stands,
             // so a reorder alone used to be "already up to date" and never
             // reached the wiki. The answer to the read above says where it is.
-            $result = $this->client->updateChapter($bsId, $title, $this->describe($description, 'chapter "' . $title . '"'), $priority, $payloadTags);
-            $this->say('Moved chapter "' . $title . '" to its place in the outline.');
+            $result = $this->client->moveChapter($bsId, $priority, $elsewhere ? $bookId : null);
+            $said = ['Moved chapter "' . $title . '" ' . ($elsewhere ? 'back into its book.' : 'to its place in the outline.')];
         } else {
             $result = $existing ?? [];
-            $this->say('Chapter "' . $title . '" is already up to date.');
+            $said = ['Chapter "' . $title . '" is already up to date.'];
         }
 
         // With its place in the outline, so that a reorder after this shows as
@@ -558,7 +729,11 @@ final class TargetPublisher
             'bs_slug' => $slug,
             'bs_url' => $this->client->chapterUrl((string)$this->target['book_slug'], $slug),
             'pushed_hash' => $hash,
+            'creating_at' => 0,
         ] + Targets::placement('chapter', $chapter));
+        // Said after it is on record, never before: a log line that failed took
+        // the new chapter with it, and the next push created it again.
+        $this->say(...$said);
 
         return $bsId;
     }
@@ -592,6 +767,18 @@ final class TargetPublisher
             $bsId = null;
         }
 
+        $hashWas = (string)($stored['pushed_hash'] ?? '');
+        if ($bsId === null) {
+            $existing = $this->leftBehind('page', $pageId, $title, (int)($stored['creating_at'] ?? 0), fn(): array => array_filter(
+                (array)($this->client->getChapter($chapterBsId)['pages'] ?? []),
+                'is_array'
+            ));
+            if ($existing !== null) {
+                $bsId = (int)$existing['id'];
+                $hashWas = '';
+            }
+        }
+
         // Where the page stands in the wiki, from the read above. The
         // fingerprint covers what a page says and not where it is, so a page
         // moved to another chapter in the outline - or a chapter renamed there,
@@ -604,17 +791,18 @@ final class TargetPublisher
         $reordered = self::stale($existing, 'priority', $priority);
 
         if ($bsId === null) {
+            Targets::saveItem($this->targetId(), 'page', $pageId, ['creating_at' => time()]);
             $result = $this->client->createPage($chapterBsId, $title, $content, $priority, $payloadTags);
-            $bsId = (int)$result['id'];
-            $this->say('Created page "' . $title . '".', 'new');
-        } elseif ($force || (string)($stored['pushed_hash'] ?? '') !== $hash) {
+            $bsId = self::idOf($result, 'page "' . $title . '"');
+            $said = ['Created page "' . $title . '".', 'new'];
+        } elseif ($force || $hashWas !== $hash) {
             $result = $this->client->updatePage($bsId, $title, $content, $priority, $payloadTags, $moved ? $chapterBsId : null);
-            $this->say('Updated page "' . $title . '"' . ($moved ? ' and moved it to its chapter.' : '.'));
+            $said = ['Updated page "' . $title . '"' . ($moved ? ' and moved it to its chapter.' : '.')];
         } elseif ($moved || $reordered) {
-            $result = $this->client->updatePage($bsId, $title, $content, $priority, $payloadTags, $moved ? $chapterBsId : null);
-            $this->say($moved
+            $result = $this->client->movePage($bsId, $priority, $moved ? $chapterBsId : null);
+            $said = [$moved
                 ? 'Moved page "' . $title . '" to its chapter.'
-                : 'Moved page "' . $title . '" to its place in the chapter.');
+                : 'Moved page "' . $title . '" to its place in the chapter.'];
         } else {
             // Nothing to send - but the record can still be behind the wiki,
             // and is put right without writing anything to BookStack.
@@ -657,7 +845,9 @@ final class TargetPublisher
             'bs_slug' => $slug,
             'bs_url' => $this->client->pageUrl((string)$this->target['book_slug'], $slug),
             'pushed_hash' => $hash,
+            'creating_at' => 0,
         ] + Targets::placement('page', $page));
+        $this->say(...$said);
 
         return true;
     }
@@ -752,13 +942,24 @@ final class TargetPublisher
             $tags = $effectiveTags['page'][$pageId] ?? [];
             $hash = Pages::pushHash((string)$page['title'], $applied['content'], $tags);
             if ($force || (string)$stored['pushed_hash'] !== $hash) {
-                $result = $this->client->updatePage(
-                    (int)$stored['bs_id'],
-                    (string)$page['title'],
-                    $applied['content'],
-                    (int)$page['idx'] + 1,
-                    Tags::apiPayload($tags)
-                );
+                try {
+                    $result = $this->client->updatePage(
+                        (int)$stored['bs_id'],
+                        (string)$page['title'],
+                        $applied['content'],
+                        (int)$page['idx'] + 1,
+                        Tags::apiPayload($tags)
+                    );
+                } catch (HttpException $e) {
+                    // One page deleted in the wiki is one page without links,
+                    // not the end of the pass for all the others.
+                    if ($e->status() !== 404) {
+                        throw $e;
+                    }
+                    $state['links_gone'][] = (string)$page['title'];
+                    $state['links_page_id'] = $pageId;
+                    continue;
+                }
                 // The priority went with the text and is recorded with it. The
                 // chapter did not - this pass never moves a page - so what the
                 // item pass recorded about that stays as it is.
@@ -787,6 +988,13 @@ final class TargetPublisher
         if ($state['links_unpublished'] > 0) {
             $this->say('Auto links: ' . $state['links_unpublished']
                 . ' page(s) with references are not published yet and were left alone.', 'warn');
+        }
+        if ($state['links_gone'] !== []) {
+            $this->say('Auto links: ' . implode(', ', array_map(
+                static fn(string $t): string => '"' . $t . '"',
+                array_slice($state['links_gone'], 0, 10)
+            )) . (count($state['links_gone']) > 10 ? ' and ' . (count($state['links_gone']) - 10) . ' more' : '')
+                . ' no longer exist in BookStack. Publish the course to put them back.', 'warn');
         }
         if ($state['links_unknown'] !== []) {
             $this->say('Auto links: no chapter or page matches ' . implode(', ', array_map(

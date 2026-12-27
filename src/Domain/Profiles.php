@@ -169,6 +169,33 @@ final class Profiles
         return false;
     }
 
+    /**
+     * A document without the secrets this profile holds already, for the
+     * question whether a new one is about to reach the disk. Changing the
+     * language over MCP, or putting a look on a wiki, saves the whole document,
+     * and was refused for the keys that had been in it all along.
+     *
+     * @param array<string,mixed> $stored
+     * @param array<string,mixed> $data as sent
+     * @return array<string,mixed>
+     */
+    private static function withoutStored(array $stored, array $data): array
+    {
+        foreach (self::SECRETS as $group => $field) {
+            $held = [];
+            foreach ((array)($stored[$group] ?? []) as $entry) {
+                $held[(string)($entry['id'] ?? '')] = (string)($entry[$field] ?? '');
+            }
+            foreach ((array)($data[$group] ?? []) as $i => $entry) {
+                if (is_array($entry) && is_scalar($entry['id'] ?? '') && is_scalar($entry[$field] ?? '')
+                    && (string)($entry[$field] ?? '') === ($held[(string)($entry['id'] ?? '')] ?? '')) {
+                    $data[$group][$i][$field] = '';
+                }
+            }
+        }
+        return $data;
+    }
+
     /** @param array<string,mixed> $data @return array<string,mixed> */
     public static function create(string $username, string $name, array $data): array
     {
@@ -188,8 +215,7 @@ final class Profiles
     /** @param array<string,mixed> $data @return array<string,mixed> */
     public static function update(string $username, int $id, string $name, array $data): array
     {
-        self::require($username, $id);
-        if (self::carriesSecret($data)) {
+        if (self::carriesSecret(self::withoutStored(self::require($username, $id)['data'], $data))) {
             Hardening::assertSecretsWritable();
         }
         SafeUrl::assertProfile($data);

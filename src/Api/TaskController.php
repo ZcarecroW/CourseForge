@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace CourseForge\Api;
 
 use CourseForge\Ai\Run\RunManager;
+use CourseForge\Domain\Chapters;
+use CourseForge\Domain\Pages;
 use CourseForge\Domain\Projects;
 use CourseForge\Domain\Tasks;
 use CourseForge\Publish\Publisher;
@@ -13,6 +15,7 @@ use CourseForge\Support\Config;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Request;
 use CourseForge\Support\Runtime;
+use CourseForge\Support\Text;
 use CourseForge\Tasks\Runner;
 
 /**
@@ -72,6 +75,11 @@ final class TaskController
 
         // Opened and thrown away: this is the check, not the push.
         Publisher::open($owner, $projectId, $targetIds);
+        if ($kind === Tasks::KIND_PUBLISH && $scope === 'chapter') {
+            Chapters::require($projectId, (int)$itemId);
+        } elseif ($kind === Tasks::KIND_PUBLISH && $scope === 'page') {
+            Pages::require($projectId, (int)$itemId);
+        }
 
         $params = [
             'scope' => $kind === Tasks::KIND_LINKS ? 'all' : $scope,
@@ -222,10 +230,8 @@ final class TaskController
         }
         $ids = [];
         foreach ($given as $id) {
-            if (!is_numeric($id) || (int)$id <= 0 || (float)$id !== (float)(int)$id) {
-                throw HttpException::unprocessable('target_ids must hold destination ids, as whole numbers.');
-            }
-            $ids[] = (int)$id;
+            $ids[] = Text::id($id)
+                ?? throw HttpException::unprocessable('target_ids must hold destination ids, as whole numbers.');
         }
         return $ids;
     }

@@ -18,6 +18,7 @@ use CourseForge\Publish\Targets;
 use CourseForge\Security\Access;
 use CourseForge\Security\Actor;
 use CourseForge\Support\Audit;
+use CourseForge\Support\Db;
 use CourseForge\Support\HttpException;
 use CourseForge\Support\Request;
 use CourseForge\Support\Runtime;
@@ -73,10 +74,14 @@ final class ProjectController
             Profiles::require($me->username, $profileId); // reject a foreign profile id
         }
         $name = $request->str('name', 'Untitled course');
-        $project = Projects::create($me->username, $name !== '' ? $name : 'Untitled course', $request->str('topic'), $profileId);
-        if ($request->str('quality_level') !== '') {
-            Projects::patchDetails($me->username, (int)$project['id'], [], [Details::LEVEL => $request->str('quality_level')]);
-        }
+        // One transaction, so that a level that does not exist leaves no course behind.
+        $project = Db::transaction(static function () use ($me, $name, $request, $profileId): array {
+            $project = Projects::create($me->username, $name !== '' ? $name : 'Untitled course', $request->str('topic'), $profileId);
+            if ($request->str('quality_level') !== '') {
+                Projects::patchDetails($me->username, (int)$project['id'], [], [Details::LEVEL => $request->str('quality_level')]);
+            }
+            return $project;
+        });
 
         return ['project' => Projects::tree($me->username, (int)$project['id'])];
     }
@@ -135,7 +140,7 @@ final class ProjectController
             );
         }
 
-        Projects::update($owner, $id, $fields);
+        Projects::updateWithProfile($owner, $id, $fields);
 
         if ($named !== []) {
             $shelf = [];
@@ -153,6 +158,7 @@ final class ProjectController
                     ? $request->str('bs_instance_id')
                     : (string)($current['instance_id'] ?? ''),
                 $shelf,
+                $request->has('bs_instance_id'),
             );
         }
 
@@ -262,9 +268,9 @@ final class ProjectController
             ];
         }
 
-        Projects::applyStructure($project, $markdown, $request->bool('confirm_removals'));
+        $result = Projects::applyStructure($project, $markdown, $request->bool('confirm_removals'));
 
-        return ['project' => Projects::tree($owner, $id), 'applied' => true];
+        return ['project' => Projects::tree($owner, $id), 'applied' => true, 'left_in_wiki' => $result['left_in_wiki']];
     }
 
     /**
@@ -320,6 +326,9 @@ final class ProjectController
         return [
             'project' => Projects::tree($owner, $id),
             'removed' => ['pages' => $result['removed_pages'], 'chapters' => $result['removed_chapters']],
+            // Published before and gone from the outline now. The wiki keeps
+            // them until somebody deletes them there.
+            'left_in_wiki' => $result['left_in_wiki'],
         ];
     }
 

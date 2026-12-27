@@ -473,7 +473,8 @@ final class OpenRouterInlineBatch
             // keep. Without one the submission is unrecoverable.
             throw HttpException::badRequest(
                 $this->provider->label() . ' accepted the batch but returned no id, so it could never be polled: '
-                . Text::snippet($res->raw)
+                . Text::snippet($res->raw),
+                ['uncertain' => true],
             );
         }
         $batch['id'] = $id;
@@ -805,12 +806,16 @@ final class OpenRouterInlineBatch
         $label = $this->provider->label();
 
         if ($res->unreachable()) {
-            throw HttpException::badRequest($label . ': could not reach ' . $url . ' - ' . $res->error . '.');
+            throw HttpException::badRequest(
+                $label . ': could not reach ' . $url . ' - ' . $res->error . '.',
+                $res->trouble(),
+            );
         }
         if ($res->truncated()) {
             throw HttpException::badRequest(
                 $label . ': the connection dropped part way through ' . $what . ' (' . $url . ') - '
-                . $res->error . '. Nothing was stored; try again.'
+                . $res->error . '. Nothing was stored; try again.',
+                $res->trouble(),
             );
         }
 
@@ -860,12 +865,14 @@ final class OpenRouterInlineBatch
         if ($res->status === 429) {
             throw HttpException::badRequest(
                 $label . ': rate limited during ' . $what . ' (HTTP 429) - too many submissions in a minute, '
-                . 'or too many batches or requests in progress on this account. ' . $detail
+                . 'or too many batches or requests in progress on this account. ' . $detail,
+                $res->trouble(),
             );
         }
         if (!$res->ok()) {
             throw HttpException::badRequest(
-                $label . ': ' . $what . ' failed (HTTP ' . $res->status . '): ' . $detail
+                $label . ': ' . $what . ' failed (HTTP ' . $res->status . '): ' . $detail,
+                $res->trouble(),
             );
         }
 
@@ -900,6 +907,8 @@ final class OpenRouterInlineBatch
             . 'accepted and are still running (' . implode(', ', $ids) . '). OpenRouter has no way to stop a '
             . 'batch, so they will finish or expire on their own and this run cannot collect them.',
             $error->status(),
+            // Sending the whole submission again would pay for those parts twice.
+            ['uncertain' => true],
         );
         Runtime::log('openrouter.batch.orphaned', $out);
 

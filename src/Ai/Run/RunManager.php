@@ -375,7 +375,10 @@ final class RunManager
      * warning about in advance, so the Content tab can say "the scheduler has
      * never run" before the user waits an hour for nothing.
      *
-     * @return array{configured:bool,last_at:int,seconds_ago:int,healthy:bool}
+     * `now` is this server's clock, for a screen that compares it with a time
+     * the server wrote down: a browser's own may be minutes away from it.
+     *
+     * @return array{configured:bool,last_at:int,seconds_ago:int,healthy:bool,now:int}
      */
     public static function cronStatus(): array
     {
@@ -388,6 +391,7 @@ final class RunManager
             'seconds_ago' => $ago,
             // Asked to run every minute; five is generous enough not to cry wolf.
             'healthy' => $last > 0 && $ago < 300,
+            'now' => time(),
         ];
     }
 

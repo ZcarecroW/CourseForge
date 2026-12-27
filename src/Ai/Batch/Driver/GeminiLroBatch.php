@@ -152,7 +152,8 @@ final class GeminiLroBatch
         if ($name === '') {
             throw HttpException::badRequest(
                 'Google Gemini accepted the batch but returned no operation name, so there is nothing to poll. '
-                . 'The work may still be running: check the AI Studio batch list before submitting it again.'
+                . 'The work may still be running: check the AI Studio batch list before submitting it again.',
+                ['uncertain' => true],
             );
         }
 
@@ -687,7 +688,8 @@ final class GeminiLroBatch
     {
         if (!$res->ok()) {
             throw HttpException::badRequest(
-                GeminiProvider::describeFailure($res, $what, $url, $this->apiKey)
+                GeminiProvider::describeFailure($res, $what, $url, $this->apiKey),
+                $res->trouble(),
             );
         }
     }

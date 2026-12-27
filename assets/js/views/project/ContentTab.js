@@ -254,29 +254,70 @@ export const ContentTab = {
       selectPage(page);
     });
 
+    // The open page is also written elsewhere: by a background run, by a
+    // connected client, in another tab. The tree hears of it with the next
+    // poll, and the editor follows as long as nothing has been typed into it.
+    // It used to go on showing the text from before, and saving it.
+    watch(() => `${selectedPage.value?.id} ${selectedPage.value?.updated_at}`, () => {
+      const page = selectedPage.value;
+      if (!page || loaded.value?.id !== page.id || loaded.value.updated_at === page.updated_at) return;
+      if (dirty.value || loadingPage.value || savingPage.value || regenerating.value) return;
+      attempt(() => loadPage(page.id), 'Load page');
+    });
+
+    // The same for the chapter form: a title or a goal changed elsewhere is
+    // taken over while the box still holds what was stored before.
+    watch(() => (selection.type === 'chapter' && selectedChapter.value
+      ? { id: selectedChapter.value.id, title: selectedChapter.value.title, description: selectedChapter.value.description }
+      : null), (now, before) => {
+      if (!now || now.id !== before?.id) return;
+      if (chapterDraft.title === before.title) chapterDraft.title = now.title;
+      if (chapterDraft.description === before.description) chapterDraft.description = now.description;
+    });
+
     /* -- saving --------------------------------------------------------- */
-    const savePage = () => attempt(async () => {
+
+    /** Up while the server holds a newer text than the one that was edited. */
+    const conflict = ref(false);
+
+    const savePage = ({ overwrite = false } = {}) => attempt(async () => {
       if (!selectedPage.value || !dirty.value) return;
       savingPage.value = true;
-      // A title and a scope are both lines of the outline.
-      const outlineChanged = draft.title !== loaded.value.title || draft.scope !== (loaded.value.scope ?? '');
+      const id = selectedPage.value.id;
+      const before = loaded.value;
+      // Only what was edited is sent. Sending all four put an old text back
+      // whenever somebody corrected a title on a page written since.
+      const body = Object.fromEntries(['title', 'scope', 'content', 'extra_context']
+        .filter((field) => draft[field] !== (before[field] ?? ''))
+        .map((field) => [field, draft[field]]));
+      if ('content' in body && !overwrite) body.content_hash = before.content_hash;
       try {
-        const data = await put(`projects/${project.value.id}/pages/${selectedPage.value.id}`, {
-          title: draft.title,
-          scope: draft.scope,
-          content: draft.content,
-          extra_context: draft.extra_context,
-        });
-        loaded.value = data.page;
-        draft.scope = data.page.scope ?? '';
+        const data = await put(`projects/${project.value.id}/pages/${id}`, body);
         mergePage(data.page);
-        // Either rewrites structure_md server side; pull the whole tree back.
-        if (outlineChanged) await refreshProject();
+        // A title and a scope are both lines of the outline, and either
+        // rewrites it on the server; pull the whole tree back.
+        if ('title' in body || 'scope' in body) await refreshProject();
         toast.success('Page saved.');
+        if (selection.type !== 'page' || selection.id !== id) return;
+        loaded.value = data.page;
+        // The server tidies these two. What was typed while the request was
+        // on its way stays and is unsaved again.
+        for (const field of ['title', 'scope']) {
+          if (field in body && draft[field] === body[field]) draft[field] = data.page[field] ?? '';
+        }
+      } catch (error) {
+        if (error?.payload?.conflict !== true) throw error;
+        conflict.value = true;
       } finally {
         savingPage.value = false;
       }
     }, 'Save page');
+
+    const keepMine = () => { conflict.value = false; savePage({ overwrite: true }); };
+    const takeTheirs = () => {
+      conflict.value = false;
+      attempt(() => loadPage(selection.id), 'Load page');
+    };
 
     const saveChapterEdits = async () => {
       const chapter = selectedChapter.value;
@@ -285,7 +326,10 @@ export const ContentTab = {
     };
 
     /* -- generation ------------------------------------------------------ */
-    const gen = reactive({ running: false, stop: false, done: 0, total: 0, errors: 0, mode: 'missing', limit: 5 });
+    const gen = reactive({ running: false, stop: false, done: 0, total: 0, errors: 0, waiting: 0, mode: 'missing', limit: 5 });
+
+    /** How often a page is tried again in this tab while its provider is too busy to answer. */
+    const BUSY_TRIES = 5;
     const confirmRegenerateAll = ref(false);
 
     async function generateOne(pageId, { extra, feedback, scope } = {}) {
@@ -402,6 +446,20 @@ export const ContentTab = {
       }
 
       const going = () => !gen.stop && !unmounted && project.value.id === course;
+
+      // A provider that is too busy says so, and how long to stay away. That
+      // is no failure of the page: it is tried again, by this worker, after a
+      // wait that grows. Without it a rate limit failed one page after another
+      // until the list was empty.
+      const tries = new Map();
+      const wait = async (seconds) => {
+        gen.waiting += 1;
+        for (let left = seconds; left > 0 && going(); left -= 1) {
+          await new Promise((resolve) => { setTimeout(resolve, 1000); });
+        }
+        gen.waiting -= 1;
+      };
+
       const worker = async () => {
         let line = [];
         while (going() && (line.length || lines.length)) {
@@ -410,6 +468,14 @@ export const ContentTab = {
           try {
             await generateOne(id);
           } catch (error) {
+            const asked = error?.payload?.retry_after;
+            const tried = tries.get(id) ?? 0;
+            if (Number.isFinite(asked) && tried < BUSY_TRIES && going()) {
+              tries.set(id, tried + 1);
+              line.unshift(id);
+              await wait(Math.min(600, Math.max(asked, 20 * 2 ** tried)));
+              if (going()) continue;
+            }
             gen.errors += 1;
             markPageStatus(id, 'error');
             const page = allPages.value.find((p) => p.id === id);
@@ -637,6 +703,7 @@ export const ContentTab = {
       confirmBackground, backgroundAnyway, writeHereInstead,
       onDetailChange, detailTarget, detailEntity, tagAdd, tagRemove, tagInherit, tagToggle, inheritedTags,
       wordCount, pushing, pushPage, pushChapter, typesetPage, typesetChapter, confirmDiscard, discardAndGo,
+      conflict, keepMine, takeTheirs,
       concurrency, compactNumber, checking, checkPage, review, relativeTime, plural,
       editor, previewPane, editorKey,
       syncEnabled: sync.enabled, toggleSync: sync.toggle, claim: sync.claim,
@@ -774,6 +841,7 @@ export const ContentTab = {
             <p class="t-2xs dim mt-1 nums">
               {{ gen.done }}/{{ gen.total }} done<span v-if="gen.errors" class="c-danger"> · {{ gen.errors }} failed</span>
             </p>
+            <p v-if="gen.waiting" class="t-2xs c-warning mt-1">The AI provider is busy. Waiting a moment, then trying again.</p>
           </div>
 
           <!-- One card per run. These outlive the tab, so a course reopened
@@ -832,7 +900,7 @@ export const ContentTab = {
                       @click="toggleSync">
                 <app-icon :name="syncEnabled ? 'arrow-down-up' : 'arrow-down-up-off'" :size="14"/>
               </button>
-              <button class="btn btn--success btn--sm" :disabled="!dirty || savingPage" @click="savePage"
+              <button class="btn btn--success btn--sm" :disabled="!dirty || savingPage" @click="savePage()"
                       title="Ctrl+S">
                 <app-icon name="save" :size="13"/> Save
               </button>
@@ -892,8 +960,8 @@ export const ContentTab = {
                     title="Set the punctuation of this chapter and its pages the way the course language does">
               <app-icon name="quote" :size="13"/> Punctuation
             </button>
-            <button class="btn btn--sm" :disabled="busy || pushing" @click="pushChapter"
-                    title="Publish this chapter and its pages to BookStack">
+            <button class="btn btn--sm" :disabled="busy || pushing || chapterDirty" @click="pushChapter"
+                    :title="chapterDirty ? 'Save your changes first' : 'Publish this chapter and its pages to BookStack'">
               <app-icon name="upload" :size="13"/> Publish chapter
             </button>
             <button class="btn btn--ghost btn--sm btn--icon drawer-toggle" title="Show the inspector" aria-label="Show the inspector"
@@ -1094,7 +1162,8 @@ export const ContentTab = {
 
                 <div class="col gap-2">
                   <span class="eyebrow row gap-2"><app-icon name="upload" :size="12"/> Publish</span>
-                  <button class="btn btn--block" :disabled="!selectedPage.has_content || pushing" @click="pushPage">
+                  <button class="btn btn--block" :disabled="!selectedPage.has_content || pushing || dirty" @click="pushPage"
+                          :title="dirty ? 'Save your changes first' : ''">
                     <app-icon name="upload" :size="14"/> Publish just this page
                   </button>
                   <p class="hint">
@@ -1119,6 +1188,21 @@ export const ContentTab = {
       <template #footer>
         <button class="btn" @click="confirmDiscard = null">Keep editing</button>
         <button class="btn btn--danger" @click="discardAndGo">Discard and switch</button>
+      </template>
+    </app-modal>
+
+    <app-modal v-if="conflict" title="This page was changed somewhere else" icon="alert" @close="conflict = false">
+      <p class="t-sm">
+        After you opened it, the page was written again - by a background run, a connected client or in
+        another tab. Nothing has been overwritten yet.
+      </p>
+      <p class="hint mt-2">
+        To combine the two, cancel, copy your text, and load the other version.
+      </p>
+      <template #footer>
+        <button class="btn" @click="conflict = false">Cancel</button>
+        <button class="btn" @click="takeTheirs">Load the other version</button>
+        <button class="btn btn--danger" @click="keepMine">Save mine over it</button>
       </template>
     </app-modal>
 

@@ -131,7 +131,8 @@ final class OpenAiFileBatch
         $id = (string)($data['id'] ?? '');
         if ($id === '') {
             throw HttpException::badRequest(
-                $this->provider->label() . ' accepted the batch but returned no id: ' . Text::snippet($res->raw)
+                $this->provider->label() . ' accepted the batch but returned no id: ' . Text::snippet($res->raw),
+                ['uncertain' => true],
             );
         }
 

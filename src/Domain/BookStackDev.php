@@ -315,7 +315,8 @@ final class BookStackDev
                 if (!is_numeric($value) || !is_finite((float)$value)) {
                     return (int)$field['default'];
                 }
-                return max((int)($field['min'] ?? PHP_INT_MIN), min((int)($field['max'] ?? PHP_INT_MAX), (int)round((float)$value)));
+                // Clamped before it is cast, for the reason Details::clamp() gives.
+                return (int)max((float)($field['min'] ?? -1e9), min((float)($field['max'] ?? 1e9), round((float)$value)));
 
             case 'float':
                 if (!is_numeric($value) || !is_finite((float)$value)) {
@@ -341,9 +342,11 @@ final class BookStackDev
 
             default:
                 $v = is_scalar($value) ? trim((string)$value) : '';
-                // A URL field that is emptied goes back to the shipped address
-                // rather than to nothing: an empty module URL loads nothing.
-                if ($v === '' && str_ends_with((string)$field['key'], 'rl') && (string)$field['default'] !== '') {
+                // A field that is emptied goes back to what is shipped rather
+                // than to nothing, wherever something is shipped: an empty
+                // module URL loads nothing, and an empty selector is an error
+                // in every page of the wiki.
+                if ($v === '' && (string)$field['default'] !== '') {
                     return (string)$field['default'];
                 }
                 return mb_substr($v, 0, 2000);
@@ -467,7 +470,7 @@ final class BookStackDev
         $now = time();
         Db::run(
             'INSERT INTO bookstackdev_profiles (username, name, key, settings, origins, created_at, updated_at) VALUES (?,?,?,?,?,?,?)',
-            [$username, $name, self::newKey(), self::encode(self::normalise($settings)), self::encode(self::cleanOrigins($origins)), $now, $now]
+            [$username, $name, self::newKey(), self::encode(self::normalise($settings)), self::encode(self::cleanOrigins($origins, true)), $now, $now]
         );
         return self::require($username, Db::lastId());
     }
@@ -488,7 +491,7 @@ final class BookStackDev
         $settings = array_key_exists('settings', $fields)
             ? self::normalise(self::merge($row['settings'], (array)$fields['settings']))
             : $row['settings'];
-        $origins = array_key_exists('origins', $fields) ? self::cleanOrigins((array)$fields['origins']) : $row['origins'];
+        $origins = array_key_exists('origins', $fields) ? self::cleanOrigins((array)$fields['origins'], true) : $row['origins'];
 
         Db::run(
             'UPDATE bookstackdev_profiles SET name = ?, settings = ?, origins = ?, updated_at = ? WHERE username = ? AND id = ?',
@@ -649,6 +652,13 @@ final class BookStackDev
     private const LIBRARY_HOSTS = ['esm.sh', 'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com'];
 
     /**
+     * And from there, only the libraries a look has a use for. A module CDN
+     * serves every package and every repository there is, so a host by itself
+     * says nothing about whose code it is.
+     */
+    private const LIBRARY_PATH = '#^/(?:npm/|ajax/libs/|stable/|v\d+/)?(?:@highlightjs/cdn-assets|highlight\.js|shiki|mermaid|mathjax)(?=[@/]|$)[\w@./^~+-]*$#i';
+
+    /**
      * Refuses a settings document whose addresses point somewhere a look must
      * not send a browser.
      *
@@ -688,6 +698,16 @@ final class BookStackDev
                         . 'A script loaded from anywhere else would run inside every wiki wearing the look.'
                     );
                 }
+                if ($isScript && in_array($host, self::LIBRARY_HOSTS, true)
+                    && (isset($parts['query']) || isset($parts['fragment'])
+                        || str_contains((string)($parts['path'] ?? ''), '..')
+                        || preg_match(self::LIBRARY_PATH, (string)($parts['path'] ?? '')) !== 1)) {
+                    throw HttpException::unprocessable(
+                        'The address in ' . $label . ' is not one of the libraries a look loads: Shiki, highlight.js, '
+                        . 'Mermaid or MathJax, by its own name and without anything after a question mark. ' . $host
+                        . ' serves everybody\'s code, and whatever is named here runs inside every wiki wearing the look.'
+                    );
+                }
             }
         }
     }
@@ -725,8 +745,12 @@ final class BookStackDev
         if (!in_array($scheme, ['http', 'https'], true)) {
             return '';
         }
-        $host = strtolower((string)$parts['host']);
-        if (preg_match('/^[a-z0-9.\-\[\]:]+$/', $host) !== 1) {
+        $host = mb_strtolower((string)$parts['host']);
+        // A browser names an address with an umlaut in it by its ASCII form.
+        if (preg_match('/[^\x00-\x7F]/', $host) === 1 && function_exists('idn_to_ascii')) {
+            $host = (string)idn_to_ascii($host, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
+        }
+        if (preg_match('/^[a-z0-9._\-\[\]:]+$/', $host) !== 1) {
             return '';
         }
         $port = (int)($parts['port'] ?? 0);
@@ -1066,7 +1090,7 @@ final class BookStackDev
                         . $name . '" still sends the shipped MathJax prompt, which asks for \\( ... \\) inline and '
                         . '$$ ... $$ display only. Pages written with it will carry formulas this look does not render.',
                         $recommended, $overridesMath ? 'profile' : 'installation');
-                } elseif (!$conventional && !self::promptMatches($current, $settings)) {
+                } elseif ($current !== $shipped && !self::promptMatches($current, $settings)) {
                     $issues[] = self::issue('info', 'math_prompt_custom', $profileId, $name, self::MATH_SLOT,
                         'The profile "' . $name . '" sends a MathJax prompt of its own. Make sure it asks for '
                         . self::delimiterWords($settings) . ', which is what this look renders; the recommended '
@@ -1155,20 +1179,17 @@ final class BookStackDev
     private static function promptMatches(string $prompt, array $settings): bool
     {
         $m = $settings['math'];
+        // What the prompt forbids is not what it asks for: "Never use \( ... \)"
+        // names the very delimiter it keeps the model from writing.
+        $prompt = (string)preg_replace('/\b(?:never|do not|don\'t) (?:use|write)\b.*$/mi', '', $prompt);
         $has = static fn(string $needle): bool => str_contains($prompt, $needle);
-        if ($m['inlineParens'] && !$has('\\(')) {
-            return false;
-        }
-        if ($m['inlineDollar'] && !preg_match('/(?<!\$)\$(?!\$)/', $prompt)) {
-            return false;
-        }
-        if ($m['displayDollars'] && !$has('$$')) {
-            return false;
-        }
-        if ($m['displayBrackets'] && !$has('\\[')) {
-            return false;
-        }
-        return true;
+        // Any one of the delimiters of a kind will do: a prompt that asks for
+        // $$ ... $$ is right for a look that would take \[ ... \] as well.
+        $inline = ($m['inlineParens'] && $has('\\('))
+            || ($m['inlineDollar'] && preg_match('/(?<!\$)\$(?!\$)/', $prompt) === 1);
+        $display = ($m['displayDollars'] && $has('$$')) || ($m['displayBrackets'] && $has('\\['));
+        return ($inline || (!$m['inlineParens'] && !$m['inlineDollar']))
+            && ($display || (!$m['displayDollars'] && !$m['displayBrackets']));
     }
 
     /**
@@ -1266,11 +1287,18 @@ final class BookStackDev
     }
 
     /** @param array<int,mixed> $origins @return string[] */
-    public static function cleanOrigins(array $origins): array
+    public static function cleanOrigins(array $origins, bool $refuse = false): array
     {
         $out = [];
         foreach ($origins as $origin) {
             $clean = is_scalar($origin) ? self::originOf((string)$origin) : '';
+            if ($refuse && $clean === '' && is_scalar($origin) && trim((string)$origin) !== '') {
+                throw HttpException::unprocessable(
+                    '"' . mb_substr(trim((string)$origin), 0, 200) . '" is not an address a wiki can have. Write it the way '
+                    . 'the browser does, for example https://wiki.example.com - with an umlaut in it, in its ASCII form '
+                    . '(https://wiki.xn--mller-kva.de).'
+                );
+            }
             if ($clean !== '' && !in_array($clean, $out, true)) {
                 $out[] = $clean;
             }

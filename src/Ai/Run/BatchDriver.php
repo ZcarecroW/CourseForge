@@ -109,9 +109,21 @@ final class BatchDriver
             $items[] = new BatchItemRequest(RunManager::customId($pageId), $request->withModel($model));
         }
 
-        $handle = $provider->submitBatch($items);
         try {
-            Runs::activate(
+            $handle = $provider->submitBatch($items);
+        } catch (HttpException $e) {
+            // Sent, and no answer came back: the provider may be running it.
+            throw self::isUncertain($e)
+                ? new HttpException(
+                    $e->getMessage() . ' The provider may have the batch all the same, so look at its console before '
+                        . 'you send these pages again.',
+                    $e->status(),
+                    $e->extra(),
+                )
+                : $e;
+        }
+        try {
+            $recorded = Runs::activate(
                 $runId,
                 $handle->remoteId,
                 $handle->remoteState,
@@ -119,6 +131,9 @@ final class BatchDriver
                 $handle->expiresAt ?? 0,
                 $handle->resultsExpireAt ?? 0,
             );
+            if (!$recorded) {
+                throw new RuntimeException('the run was stopped while the batch was on its way');
+            }
         } catch (Throwable $e) {
             // The provider has the batch and the database does not. The
             // caller is about to discard the reservation, which is right for a
@@ -257,11 +272,21 @@ final class BatchDriver
     {
         $run = Runs::require($username, $runId);
         if ((string)$run['remote_id'] === '') {
+            // On its way to the provider this very moment. Dropping the run now
+            // would leave a batch nobody collects; in a minute it can be
+            // stopped like any other.
+            if ((Runs::options($run)['sending'] ?? false) === true) {
+                return Runs::summary($run) + [
+                    'canceled' => false,
+                    'message' => 'This batch is being sent to the provider right now. Stop it again in a minute.',
+                ];
+            }
+            $summary = Runs::summary($run);
             foreach (Runs::pendingItems($runId) as $item) {
                 self::release((int)$run['project_id'], (int)$item['page_id']);
             }
             Runs::discard($runId);
-            return Runs::summary($run) + ['terminal' => true];
+            return ['terminal' => true, 'status' => Runs::CANCELED] + $summary;
         }
 
         try {
@@ -458,6 +483,35 @@ final class BatchDriver
         }
 
         $written = [];
+        try {
+            self::applyAll($run, $project, $results, $outstanding, $written);
+        } finally {
+            // A batch cannot check its own pages: its answers arrive together,
+            // and the check is a request of its own. The worker does it
+            // afterwards - for the pages that arrived before a download broke
+            // off as well, because the next poll does not see them again.
+            if ($written !== []) {
+                try {
+                    RunManager::startReview($username, $project, $written);
+                } catch (Throwable $e) {
+                    Runtime::log('batch.review', $e);
+                }
+            }
+        }
+    }
+
+    /**
+     * @param array<string,mixed> $run
+     * @param array<string,mixed> $project
+     * @param iterable<string,BatchItemResult> $results
+     * @param array<string,int> $outstanding custom id => page id
+     * @param int[] $written the pages stored so far
+     */
+    private static function applyAll(array $run, array $project, iterable $results, array $outstanding, array &$written): void
+    {
+        $runId = (int)$run['id'];
+        $projectId = (int)$run['project_id'];
+
         foreach ($results as $result) {
             $customId = $result->customId;
             if (!isset($outstanding[$customId])) {
@@ -533,16 +587,12 @@ final class BatchDriver
                 PageGenerator::fail($pageId, $e->getMessage());
             }
         }
+    }
 
-        // A batch cannot check its own pages: its answers arrive together, and
-        // the check is a request of its own. The worker does it afterwards.
-        if ($written !== []) {
-            try {
-                RunManager::startReview($username, $project, $written);
-            } catch (Throwable $e) {
-                Runtime::log('batch.review', $e);
-            }
-        }
+    /** Whether a failed request may have been carried out. See HttpResult::trouble(). */
+    private static function isUncertain(Throwable $e): bool
+    {
+        return $e instanceof HttpException && ($e->extra()['uncertain'] ?? false) === true;
     }
 
     /**
@@ -557,6 +607,9 @@ final class BatchDriver
     public static function prepareNext(): bool
     {
         foreach (Runs::preparing() as $run) {
+            if ((int)(Runs::options($run)['retry_at'] ?? 0) > time()) {
+                continue; // the last step failed, and it is too early for another
+            }
             $runId = (int)$run['id'];
             $lock = 'prepare:' . $runId;
             $owner = Lock::acquire($lock, max(60, Config::int('app.ai_timeout_seconds', 1800)) + 60);
@@ -568,7 +621,7 @@ final class BatchDriver
                 return true;
             } catch (Throwable $e) {
                 Runtime::log('batch.prepare', $e);
-                self::prepareFailed($run, $e->getMessage());
+                self::prepareFailed($run, $e);
                 return true;
             } finally {
                 Lock::release($lock, $owner);
@@ -601,8 +654,11 @@ final class BatchDriver
         if ($missing !== []) {
             ChapterPlanner::ensure($profile, $project, $missing[0]);
             $total = max((int)($options['plans'] ?? 0), count($missing));
+            // Failures are counted per step: a chapter that took three attempts
+            // must not leave the next one with none.
             Runs::update($runId, [
                 'counts' => json_encode(['plans' => $total, 'planned' => $total - count($missing) + 1]) ?: '{}',
+                'options' => json_encode(['failures' => 0, 'retry_at' => 0] + $options) ?: '{}',
                 'error' => '',
             ]);
             return;
@@ -618,18 +674,33 @@ final class BatchDriver
         self::submit($runId, $provider, $profile, $project, $pageIds, (string)$run['model']);
     }
 
-    /** @param array<string,mixed> $run */
-    private static function prepareFailed(array $run, string $why): void
+    /**
+     * A step that failed is taken again later, as a page is (see
+     * LiveDriver::recordFailure()) - except when the batch may have reached
+     * the provider. Sending it a second time could pay for a whole course
+     * twice, which is for a person to decide.
+     *
+     * @param array<string,mixed> $run
+     */
+    private static function prepareFailed(array $run, Throwable $e): void
     {
         $options = Runs::options($run);
         $failures = (int)($options['failures'] ?? 0) + 1;
-        if ($failures >= max(1, Config::int('app.cron_max_attempts', 3))) {
-            self::giveUp($run, $why);
+        $busy = LiveDriver::busyFor($e);
+        $most = max(1, Config::int('app.cron_max_attempts', 3));
+        $now = Runs::options(Runs::find((string)$run['username'], (int)$run['id']) ?? []);
+        $maybeSent = self::isUncertain($e) && ($now['sending'] ?? false) === true;
+        if ($maybeSent || LiveDriver::isFinal($e) || $failures >= ($busy === null ? $most : max($most, LiveDriver::BUSY_ATTEMPTS))) {
+            self::giveUp($run, $e->getMessage());
             return;
         }
         Runs::update((int)$run['id'], [
-            'options' => json_encode(['failures' => $failures, 'sending' => false] + $options) ?: '{}',
-            'error' => mb_substr($why, 0, 500),
+            'options' => json_encode([
+                'failures' => $failures,
+                'sending' => false,
+                'retry_at' => time() + LiveDriver::retryIn($failures, $busy),
+            ] + $options) ?: '{}',
+            'error' => mb_substr($e->getMessage(), 0, 500),
         ]);
     }
 

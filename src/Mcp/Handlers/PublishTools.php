@@ -346,6 +346,7 @@ final class PublishTools
         $counts = [
             'created' => count($items['created']),
             'updated' => count($items['updated']),
+            'moved' => count($items['moved']),
             'unchanged' => count($items['unchanged']),
             'skipped' => count($items['skipped']),
             'recreated' => count($items['recreated']),
@@ -356,12 +357,13 @@ final class PublishTools
             'course.publish',
             (string)$project['name'],
             sprintf(
-                'part=%s%s to %d instance(s): %d created, %d updated, %d unchanged, %d skipped%s',
+                'part=%s%s to %d instance(s): %d created, %d updated, %d moved, %d unchanged, %d skipped%s',
                 $part . ($target === null ? '' : ' "' . $target . '"'),
                 $force ? ', forced' : '',
                 count($result['targets']),
                 $counts['created'],
                 $counts['updated'],
+                $counts['moved'],
                 $counts['unchanged'],
                 $counts['skipped'],
                 $result['failed'] > 0 ? ', ' . $result['failed'] . ' instance(s) failed' : ''
@@ -389,6 +391,7 @@ final class PublishTools
             'counts' => $counts,
             'created' => $items['created'],
             'updated' => $items['updated'],
+            'moved' => $items['moved'],
             'unchanged' => $items['unchanged'],
             'skipped' => $items['skipped'],
             'recreated' => $items['recreated'],
@@ -465,8 +468,22 @@ final class PublishTools
             $known[$instanceId] ??= ['name' => '', 'base_url' => ''];
         }
 
+        // An empty list means "publish nowhere" and forgets every book, which is
+        // far too much for a call that left the argument out or misspelt it.
+        if (!$args->has('targets')) {
+            throw HttpException::unprocessable(
+                'set_publish_targets needs "targets": the whole list of destinations, because it replaces the list '
+                . 'the course has. Nothing was changed. An empty list means the course publishes nowhere.'
+            );
+        }
+
         $incoming = [];
         foreach ($args->objects('targets') as $entry) {
+            foreach ($entry as $field => $value) {
+                if (!is_scalar($value) && $value !== null) {
+                    throw HttpException::unprocessable('"' . $field . '" in targets must be a single value.');
+                }
+            }
             $instanceId = trim((string)($entry['instance'] ?? $entry['instance_id'] ?? ''));
             if ($instanceId === '') {
                 throw HttpException::unprocessable('Every entry in targets needs an "instance" - the BookStack '
@@ -620,9 +637,11 @@ final class PublishTools
         // rather than at the door. Saying which one is the whole difference
         // between a fixable answer and a 400 from somebody else's server.
         $known = Targets::instancesOf($owner, $project['profile_id'] === null ? null : (int)$project['profile_id']);
+        // Only the ones a push would reach. A destination that is switched off
+        // is not published to, so there is nothing it could fail on.
         $orphans = [];
         foreach ($targets as $target) {
-            if (!isset($known[(string)$target['instance_id']])) {
+            if ((int)$target['enabled'] === 1 && !isset($known[(string)$target['instance_id']])) {
                 $orphans[] = (string)$target['instance_id'];
             }
         }
@@ -728,6 +747,7 @@ final class PublishTools
                 'counts' => [
                     'created' => count($items['created']),
                     'updated' => count($items['updated']),
+                    'moved' => count($items['moved']),
                     'unchanged' => count($items['unchanged']),
                     'skipped' => count($items['skipped']),
                     'recreated' => count($items['recreated']),
@@ -822,7 +842,7 @@ final class PublishTools
      */
     private static function classify(array $log): array
     {
-        $items = ['created' => [], 'updated' => [], 'unchanged' => [], 'skipped' => [], 'recreated' => [], 'other' => []];
+        $items = ['created' => [], 'updated' => [], 'moved' => [], 'unchanged' => [], 'skipped' => [], 'recreated' => [], 'other' => []];
 
         foreach ($log as $line) {
             // A push to more than one wiki names the wiki in front of every
@@ -834,6 +854,7 @@ final class PublishTools
             $bucket = match (true) {
                 str_starts_with($verb, 'Created ') => 'created',
                 str_starts_with($verb, 'Updated ') => 'updated',
+                str_starts_with($verb, 'Moved ') => 'moved',
                 str_starts_with($verb, 'Skipped ') => 'skipped',
                 str_contains($verb, 'no longer exists in BookStack') => 'recreated',
                 str_contains($verb, 'is already up to date') => 'unchanged',

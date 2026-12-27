@@ -174,6 +174,22 @@ final class Projects
         Db::run('DELETE FROM projects WHERE username = ? AND id = ?', [$username, $id]);
     }
 
+    /**
+     * Gives a course a profile, and finds its wikis in it.
+     *
+     * @param array<string,mixed> $fields the other columns that change with it
+     * @return array<string,mixed>
+     */
+    public static function updateWithProfile(string $username, int $id, array $fields): array
+    {
+        $project = self::update($username, $id, $fields);
+        if (($fields['profile_id'] ?? null) !== null
+            && Targets::reconnect($username, $id, (int)$fields['profile_id']) > 0) {
+            $project = self::require($username, $id);
+        }
+        return $project;
+    }
+
     public static function touch(int $id): void
     {
         Db::run('UPDATE projects SET updated_at = ? WHERE id = ?', [time(), $id]);
@@ -240,7 +256,7 @@ final class Projects
      * written work that the other would have refused to touch.
      *
      * @param array<string,mixed> $project
-     * @return array{removed_pages:int,removed_chapters:int}
+     * @return array{removed_pages:int,removed_chapters:int,left_in_wiki:array<int,array{type:string,title:string,url:string}>}
      */
     public static function applyStructure(array $project, string $structureMd, bool $confirmRemovals = false): array
     {
@@ -313,6 +329,7 @@ final class Projects
 
             // Pages before chapters: a chapter row takes its pages with it, and
             // every page worth keeping has already been moved off it.
+            $left = Targets::stillPublished(self::rowIds($plan['removed_pages']), self::rowIds($plan['removed_chapters']));
             $removedPages = self::deleteRows('pages', $projectId, self::rowIds($plan['removed_pages']));
             $removedChapters = self::deleteRows('chapters', $projectId, self::rowIds($plan['removed_chapters']));
             Tags::prune($projectId);
@@ -339,7 +356,7 @@ final class Projects
             }
             self::update($username, $projectId, $fields);
 
-            return ['removed_pages' => $removedPages, 'removed_chapters' => $removedChapters];
+            return ['removed_pages' => $removedPages, 'removed_chapters' => $removedChapters, 'left_in_wiki' => $left];
         });
     }
 
@@ -764,7 +781,8 @@ final class Projects
         foreach ($targetRows as $target) {
             $targetId = (int)$target['id'];
             $described = Targets::describe($target, $instances);
-            $described['dirty'] = $described['book_id'] !== null && $described['pushed_hash'] !== $bookHash;
+            $described['dirty'] = $described['book_id'] !== null
+                && ($described['pushed_hash'] !== $bookHash || Targets::shelfMoved($target));
             $described['stats'] = $targetStats[$targetId] ?? [
                 'chapters' => 0, 'chapters_dirty' => 0, 'chapters_missing' => 0,
                 'pages' => 0, 'pages_dirty' => 0, 'pages_missing' => 0,
@@ -785,7 +803,7 @@ final class Projects
         // to. With one target that is exactly the old expression.
         $bookDirty = $bookId !== null && (string)$project['pushed_hash'] !== $bookHash;
         foreach ($enabledTargets as $target) {
-            if ($target['book_id'] !== null && (string)$target['pushed_hash'] !== $bookHash) {
+            if ($target['book_id'] !== null && ((string)$target['pushed_hash'] !== $bookHash || Targets::shelfMoved($target))) {
                 $bookDirty = true;
             }
         }

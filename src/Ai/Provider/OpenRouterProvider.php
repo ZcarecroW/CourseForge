@@ -755,7 +755,10 @@ final class OpenRouterProvider extends OpenAiCompatibleProvider implements Searc
 
         $failure = self::completionFailure($res->data);
         if ($failure !== null) {
-            throw HttpException::badRequest($this->label() . ' reported an error: ' . self::failureText($failure));
+            throw HttpException::badRequest(
+                $this->label() . ' reported an error: ' . self::failureText($failure),
+                $res->trouble(),
+            );
         }
     }
 

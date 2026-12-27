@@ -18,7 +18,10 @@ final class Response
     public static function send(array $payload, int $status = 200, array $headers = []): never
     {
         if (!headers_sent()) {
-            http_response_code($status);
+            // 419 is nobody's official status, and Apache's own PHP module turns
+            // a code it has no name for into a 500 - unless it is handed the
+            // whole line. The browser repeats a request on 419 and not on 500.
+            $status === 419 ? header('HTTP/1.1 419 Token Expired', true, 419) : http_response_code($status);
             header('Content-Type: application/json; charset=utf-8');
             header('X-Content-Type-Options: nosniff');
             header('Cache-Control: no-store');

@@ -380,8 +380,8 @@ final class StructureTools
         }
 
         $before = self::snapshot($project);
-        Projects::applyStructure($project, $markdown, $confirmed);
-        $diff = self::diff($before, self::snapshot($project));
+        $left = Projects::applyStructure($project, $markdown, $confirmed)['left_in_wiki'];
+        $diff = self::diff($before, self::snapshot($project)) + ['left_in_wiki' => $left];
 
         Audit::record(
             $actor->username,
@@ -460,8 +460,8 @@ final class StructureTools
         }
 
         $before = self::snapshot($project);
-        Projects::applyStructure($project, $markdown, $args->bool('confirm_removals'));
-        $diff = self::diff($before, self::snapshot($project));
+        $left = Projects::applyStructure($project, $markdown, $args->bool('confirm_removals'))['left_in_wiki'];
+        $diff = self::diff($before, self::snapshot($project)) + ['left_in_wiki' => $left];
 
         Audit::record(
             $actor->username,
@@ -944,6 +944,12 @@ final class StructureTools
             'kept' => $diff['kept'],
             'removed' => $diff['removed'],
         ];
+        if (($diff['left_in_wiki'] ?? []) !== []) {
+            $result['left_in_wiki'] = $diff['left_in_wiki'];
+            $result['left_in_wiki_note'] = 'These were published and are no longer in the outline. CourseForge never '
+                . 'deletes anything in a wiki, so readers still find them until somebody deletes them there. Tell '
+                . 'the person you are working for.';
+        }
 
         if ($lost !== []) {
             // The removal is already committed. Saying so plainly is the only

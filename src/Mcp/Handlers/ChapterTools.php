@@ -174,7 +174,9 @@ final class ChapterTools
 
             new Tool(
                 name: 'generate_research',
-                scope: Scopes::RESEARCH,
+                // Not in the research group: that one has never spent anything,
+                // and connections were made with it on that understanding.
+                scope: Scopes::STRUCTURE,
                 title: 'Have CourseForge research a course',
                 description: 'CourseForge calls the course\'s outline model, lets it search the web, and stores the '
                     . 'course briefing. The opposite of get_research_brief, which hands the research to you. Needs a '
