@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installation - CourseForge docs</title>
+<meta name="description" content="Putting CourseForge on your web space step by step - what you need, which files go where, the first account, and the three things to do afterwards.">
+<link rel="canonical" href="https://zcarecrow.github.io/CourseForge/installation/">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0a0e17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef1f7" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CourseForge">
+<meta property="og:title" content="Installation">
+<meta property="og:description" content="Putting CourseForge on your web space step by step - what you need, which files go where, the first account, and the three things to do afterwards.">
+<meta property="og:url" content="https://zcarecrow.github.io/CourseForge/installation/">
+<meta property="og:image" content="https://zcarecrow.github.io/CourseForge/images/content-light.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css?v=9336ec371d">
+<script>try{var t=localStorage.getItem('cf-docs-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="../assets/site.js?v=16e7a974b6" defer></script>
+<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".nav a, .pager a, .cards a"},"eagerness":"moderate"}]}</script>
+</head>
+<body data-root="../">
+<a class="skip" href="#main">Skip to the content</a>
+<header class="topbar">
+<button class="topbar__menu" type="button" aria-label="Open the navigation" aria-controls="sidebar" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="5" x2="22" y2="5"/><line x1="2" y1="19" x2="22" y2="19"/></svg></button>
+<a class="brand" href="../"><img src="../favicon.svg" alt="" width="26" height="26"><span>CourseForge</span><span class="brand__docs">Docs</span></a>
+<span class="version" title="The release these pages describe">v5.7.0</span>
+<button class="search-button" type="button" aria-label="Search the documentation" aria-keyshortcuts="Control+K"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20.5" y1="20.5" x2="15" y2="15"/><circle cx="10" cy="10" r="7"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+<nav class="topbar__links" aria-label="Elsewhere"><a href="https://github.com/ZcarecroW/CourseForge" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21L21 17L17 13"/><path d="M11.5 11L15.5 7L11.5 3"/><path d="M3 17H21H20.5"/><path d="M3 12L6.39951 7.75061C6.77906 7.27618 7.35368 7 7.96125 7H15.5H15"/></svg><span>GitHub</span></a><a href="https://github.com/ZcarecroW/CourseForge/releases/latest" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V16.5V16"/><path d="M8.5 13L12 16.5L15.5 13"/><path d="M7 10H4L2 20H22L20 10H17"/></svg><span>Download</span></a></nav>
+<div class="theme" role="group" aria-label="Colour theme"><button type="button" data-theme-set="light" aria-label="Light theme" title="Light"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18C15.3137 18 18 15.3137 18 12C18 8.68629 15.3137 6 12 6C8.68629 6 6 8.68629 6 12C6 15.3137 8.68629 18 12 18Z"/><path d="M12 1V2"/><path d="M12 22V23"/><path d="M23 12L22 12"/><path d="M2 12L1 12"/><path d="M19.7782 4.2218L19.0711 4.92891"/><path d="M4.92893 19.071L4.22183 19.7782"/><path d="M19.7782 19.7782L19.0711 19.0711"/><path d="M4.92893 4.92896L4.22183 4.22185"/></svg></button><button type="button" data-theme-set="auto" aria-label="Follow the system" title="Auto"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17V21"/><path d="M7 21H17"/><path d="M2 6L2 15C2 16.1046 2.89543 17 4 17L20 17C21.1046 17 22 16.1046 22 15L22 6C22 4.89543 21.1046 4 20 4L19 4L4 4C2.89543 4 2 4.89543 2 6Z"/></svg></button><button type="button" data-theme-set="dark" aria-label="Dark theme" title="Dark"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.9309C4 16.9396 8.0596 21 13.0674 21C16.4803 21 19.4528 19.1141 21 16.3273C20.4852 16.4181 19.9554 16.4655 19.4145 16.4655C14.4068 16.4655 10.3472 12.4051 10.3472 7.39637C10.3472 5.80122 10.7589 4.30225 11.4819 3C7.23006 3.74996 4 7.46316 4 11.9309Z"/></svg></button></div>
+</header>
+<div class="shell">
+<nav class="nav" id="sidebar" aria-label="Documentation"><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.001,7h-3.038c-.608,0-1.183.277-1.563.752l-3.602,4.51,4.553,1.089"/><path d="m17,13.999v3.038c0,.608-.277,1.183-.752,1.563l-4.51,3.602-1.089-4.553"/><circle cx="15.5" cy="8.5" r=".5" fill="currentColor" stroke="none"/><path d="m4.402,16.95c-.31.153-.62.372-.918.67-1.161,1.161-1.484,4.38-1.484,4.38,0,0,3.22-.324,4.38-1.484.297-.297.516-.608.67-.918"/><path d="m10.649,17.649c5.762-1.583,10.564-6.504,11.351-15.649-9.145.786-14.067,5.588-15.649,11.351l4.299,4.299Z"/></svg>Start here</p><ul><li><a href="../introduction/">What it is</a></li><li><a href="../quick-start/">Your first course</a></li><li><a href="../how-to/">How do I…?</a></li><li><a href="../costs/">What it costs</a></li><li><a href="../questions/">Questions and answers</a></li><li><a href="../glossary/">Words explained</a></li><li><a href="../troubleshooting/">Something does not work</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V21"/><path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z"/><path d="M7 7H8"/><path d="M7 15H8"/><path d="M7 11H8"/><path d="M16 7H17"/><path d="M16 15H17"/><path d="M16 11H17"/></svg>Set it up</p><ul><li><a href="../installation/" aria-current="page">Installing CourseForge</a></li><li><a href="../ai-account/">Your AI account</a></li><li><a href="../connect-bookstack/">Your BookStack</a></li><li><a href="../scheduler/">The scheduler</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2V18"/><path d="M18 18V22"/><path d="M4 20L4 4C4 2.89543 4.89543 2 6 2L20 2L20 18"/><path d="M20 22H6C4.89543 22 4 21.1046 4 20V20C4 18.8954 4.89543 18 6 18H20"/><path d="M16 7H12V11H16V7Z"/></svg>Make a course</p><ul><li><a href="../interface/">The screens</a></li><li><a href="../outline/">The outline (Structure)</a></li><li><a href="../writing-pages/">Writing pages (Content)</a></li><li><a href="../runs/">Runs and batches</a></li><li><a href="../quality-levels/">Quality levels</a></li><li><a href="../content-details/">What a page contains (Details)</a></li><li><a href="../research/">Research</a></li><li><a href="../profiles/">Profiles</a></li><li><a href="../tags/">Tags</a></li><li><a href="../typography/">Punctuation</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3V3.5"/><path d="M8.5 6.5L12 3L15.5 6.5"/><path d="M7 10H4L2 20H22L20 10H17"/></svg>Publish it</p><ul><li><a href="../publishing/">Publishing</a></li><li><a href="../export/">Export</a></li><li><a href="../auto-links/">Links between pages</a></li><li><a href="../bookstackdev/">Better-looking pages (BookStackDev)</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V23"/><path d="M4 6V10.6667C4.00137 12.1131 4.4636 13.5237 5.32314 14.7043C6.18267 15.885 7.3973 16.7777 8.8 17.2599V20H15.2V17.2599C16.6027 16.7777 17.8173 15.885 18.6769 14.7043C19.5364 13.5237 19.9986 12.1131 20 10.6667V6"/><path d="M2 6H22"/><path d="M16 1V6"/><path d="M8 1V6"/></svg>Use an AI app</p><ul><li><a href="../mcp/">Working from an AI app</a></li><li><a href="../mcp-tools/">MCP tool reference</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.25C21 19 12 22 12 22C12 22 3 19 3 12.25V4.75L12 2.5L21 4.75V12.25Z"/><path d="M12 15.5L8 11.5L12 7.5L16 11.5L12 15.5Z"/></svg>Look after it</p><ul><li><a href="../accounts/">Accounts</a></li><li><a href="../security/">Security</a></li><li><a href="../updates/">Updates</a></li><li><a href="../settings/">Settings</a></li><li><a href="../upgrading/">Coming from an older version</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 17.5L2 12L7.5 6.5"/><path d="M16.5 17.5L22 12L16.5 6.5"/></svg>Behind the scenes</p><ul><li><a href="../changelog/">What is new</a></li><li><a href="../providers/">AI providers</a></li><li><a href="../token-economy/">Tokens and caching</a></li><li><a href="../prompt-library/">The prompt library</a></li><li><a href="../architecture/">Architecture and contributing</a></li></ul></div></nav>
+<div class="nav-scrim" hidden></div>
+<main id="main" class="main">
+<article class="doc">
+<p class="crumbs"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V21"/><path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z"/><path d="M7 7H8"/><path d="M7 15H8"/><path d="M7 11H8"/><path d="M16 7H17"/><path d="M16 15H17"/><path d="M16 11H17"/></svg>Set it up</p>
+<h1>Installation</h1>
+<p class="reader"><span class="reader__for reader__for--administrator"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.25C21 19 12 22 12 22C12 22 3 19 3 12.25V4.75L12 2.5L21 4.75V12.25Z"/><path d="M12 15.5L8 11.5L12 7.5L16 11.5L12 15.5Z"/></svg>For whoever runs the server</span><span>5 min to read</span></p>
+<p class="lead">Putting CourseForge on your web space step by step - what you need, which files go where, the first account, and the three things to do afterwards.</p>
+<div class="callout callout--short" role="note"><p class="callout__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5128 2H8.15898L5.46667 14H10.9231L10.4667 20.7059L19.5 9.5H12.9667L14.5128 2Z"/></svg>In short</p><p>Download a zip file, copy its content to your web space, open the address, type in a code. No database has to be created and no program installed. If you have ever put a website online, you can do this in half an hour; if not, ask somebody who has.</p>
+</div>
+<h2 id="what-you-need">What you need<a class="anchor" href="#what-you-need" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>Web space with PHP 8.5 or newer</strong>, as most hosting companies offer. You choose the <a class="term" href="../glossary/#php" data-tip="The programming language CourseForge is written in. Your web host has to offer it in version 8.5 or newer; you do not have to know anything about it.">PHP</a> version in your web host&#39;s customer area. 8.5.13 is the oldest that is <a href="../security/#the-php-floor">safe</a>.</li>
+<li><strong>A way to copy files there</strong>: the file manager of your web host, or a program such as FileZilla.</li>
+<li><strong>An address</strong> for it, for example <code>courses.your-website.com</code> or <code>your-website.com/courses</code>, with <strong>https</strong>.</li>
+</ul>
+<details>
+<summary>The exact requirements</summary><div class="table-wrap"><table>
+<thead>
+<tr>
+<td></td>
+<th>Needed</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>PHP</strong></td>
+<td>8.5.13 or newer, or any 8.6</td>
+<td>An older PHP is reported by the installation check.</td>
+</tr>
+<tr>
+<td><strong>PHP extensions</strong></td>
+<td>cURL, PDO SQLite, mbstring, json, session</td>
+<td>Nearly every web host has them switched on.</td>
+</tr>
+<tr>
+<td><strong>Web server</strong></td>
+<td>any that runs PHP</td>
+<td>Apache and LiteSpeed work as they are. nginx, Caddy and IIS need <a href="../security/#serving-it-somewhere-other-than-apache">a few lines of configuration</a>.</td>
+</tr>
+<tr>
+<td><strong>Network</strong></td>
+<td>outgoing https</td>
+<td>To your AI provider and your BookStack.</td>
+</tr>
+<tr>
+<td><strong>Browser</strong></td>
+<td>Chrome or Edge 89, Firefox 108, Safari 16.4 or newer</td>
+<td>Diagrams in the preview need Safari 17.4.</td>
+</tr>
+<tr>
+<td><strong>Space</strong></td>
+<td>about 60 MB, plus your courses</td>
+<td>An update needs as much again while it runs.</td>
+</tr>
+</tbody></table>
+</div>
+<p>Optional: something that calls an address every minute (<a href="../scheduler/">the scheduler</a>), the extension <code>zip</code> for installing updates with a click, and <code>proc_open</code>, with which an update can test the new version in a process of its own.</p>
+<p>There is no Composer, no npm and no build step. Deploying CourseForge is copying files.</p>
+</details><h2 id="step-by-step">Step by step<a class="anchor" href="#step-by-step" aria-label="Link to this section">#</a></h2>
+<div class="steps"><ol>
+<li><p><strong>Download.</strong> Open the <a href="https://github.com/ZcarecroW/CourseForge/releases/latest" rel="noopener">latest version on GitHub</a> and click <strong>Source code (zip)</strong> at the bottom. Unpack the file on your computer. It contains one folder, and in it a file <code>index.html</code> and folders such as <code>api</code> and <code>assets</code>.</p>
+</li>
+<li><p><strong>Copy.</strong> Create a folder on your web space, such as <code>courses</code>, and copy the <strong>content</strong> of the unpacked folder into it. Files whose name begins with a dot, such as <code>.htaccess</code>, have to come along; some programs hide them.</p>
+</li>
+<li><p><strong>Allow writing.</strong> CourseForge stores everything in the folder <code>data</code>. On most web hosts that works at once. If CourseForge says that it cannot write there, set the permissions of <code>data</code> to 775 in your file manager.</p>
+</li>
+<li><p><strong>Open the address</strong> in your browser. This screen appears:</p>
+</li>
+</ol>
+</div><figure class="shot"><div class="shot__frame"><a href="../images/setup-light.webp" class="shot__link only-light"><img src="../images/setup-light.webp" alt="The first screen of a new installation: a form with fields for the invite code, a user name, a name and a password" width="936" height="1674" loading="lazy" decoding="async"></a><a href="../images/setup-dark.webp" class="shot__link only-dark"><img src="../images/setup-dark.webp" alt="The first screen of a new installation: a form with fields for the invite code, a user name, a name and a password" width="936" height="1674" loading="lazy" decoding="async"></a><div class="shot__marks" aria-hidden="true"><span class="shot__mark" style="left:11.9%;top:16%">1</span><span class="shot__mark" style="left:92.6%;top:46.3%">2</span><span class="shot__mark" style="left:92.6%;top:56.5%">3</span><span class="shot__mark" style="left:86.7%;top:75.5%">4</span><span class="shot__mark" style="left:92.6%;top:92.4%">5</span></div></div><figcaption>The first screen. Only somebody who can read files on the server gets past it.</figcaption></figure><ol>
+<li>CourseForge has written a code into a file on your web space, <code>INVITE-CODE.txt</code>, and shows where it is. Open that file.</li>
+<li>Type the code in, or copy it.</li>
+<li>Choose a user name. It cannot be changed later.</li>
+<li>Choose a password with at least ten characters, and keep it well. Nobody can reset it for you while you are the only administrator.</li>
+<li><strong>Create account and start.</strong> You are signed in, and the file with the code is deleted.</li>
+</ol>
+<div class="callout callout--tip" role="note"><p class="callout__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 17.7131L8.49996 23H15.5L16 17.7131"/><path d="M12 19C15.866 19 19 15.866 19 12C19 8.13401 15.866 5 12 5C8.13401 5 5 8.13401 5 12C5 15.866 8.13401 19 12 19Z"/><path d="M12 1V1.01"/><path d="M23.005 12.005L22.995 12.005"/><path d="M0.994995 12.005L1.005 12.005"/><path d="M19.7817 4.2233L19.7747 4.23037"/><path d="M4.21826 4.22327L4.22533 4.23034"/></svg>Tip</p><p><strong>Why a code in a file?</strong> A new installation has no accounts, so whoever comes first could take it over. Programs search the internet for exactly that. Only you can read files on your web space, so only you can begin.</p>
+</div>
+<h2 id="the-three-things-to-do-next">The three things to do next<a class="anchor" href="#the-three-things-to-do-next" aria-label="Link to this section">#</a></h2>
+<p>A guided tour begins by itself and shows you around. Then:</p>
+<div class="steps"><ol>
+<li><strong>The security check.</strong> Open <strong>Security</strong>. On most web hosts it says at once that private files stay private. If not, it tells you what to do. Before that, no key can be stored. See <a href="../security/">Security</a>.</li>
+<li><strong>The scheduler.</strong> It lets CourseForge write and publish while your browser is closed. Setting it up is copying one address: <a href="../scheduler/">The scheduler</a>.</li>
+<li><strong>The first profile</strong>, with your <a href="../ai-account/">AI account</a> and your <a href="../connect-bookstack/">BookStack</a>. Then you are ready for <a href="../quick-start/">your first course</a>.</li>
+</ol>
+</div><h2 id="if-something-goes-wrong">If something goes wrong<a class="anchor" href="#if-something-goes-wrong" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A white page, or <em>500 Internal Server Error</em></td>
+<td>Nearly always an old PHP version. Choose 8.5 or newer in your web host&#39;s customer area, for exactly this address</td>
+</tr>
+<tr>
+<td><em>The server is not configured correctly</em></td>
+<td>Files are missing. Copy everything again, above all the folder <code>config</code></td>
+</tr>
+<tr>
+<td><em>Cannot write</em></td>
+<td>Set the permissions of the folder <code>data</code> to 775</td>
+</tr>
+<tr>
+<td>A list of files instead of the first screen</td>
+<td>The address points to the wrong folder. It has to be the one that contains <code>index.html</code></td>
+</tr>
+<tr>
+<td>The code is not accepted</td>
+<td>It is six groups of four characters. Capitals and hyphens do not matter. Reload the page, and compare it with the file once more</td>
+</tr>
+</tbody></table>
+</div>
+<p>More under <a href="../troubleshooting/">Troubleshooting</a>. <strong>Settings › Installation check</strong> also names what is missing.</p>
+<h2 id="php-limits-set-up-php">PHP limits: Set up PHP<a class="anchor" href="#php-limits-set-up-php" aria-label="Link to this section">#</a></h2>
+<p>Web hosts limit how long a program may run and how much memory it gets. These limits are made for blogs, not for writing courses. <strong>Settings › PHP on this host</strong> measures them and raises the ones that are too low, by writing a small file called <code>.user.ini</code>. It does so by itself the first time an administrator signs in.</p>
+<p>Where your web host does not allow it, the screen says <em>host decides</em>. CourseForge copes with that in most cases: if a connection is cut off while a page is being written, the server goes on, and your browser fetches the finished page a moment later. For long courses, <a href="../runs/">the background</a> is the better way in any case.</p>
+<details>
+<summary>Which limits, and why</summary><p>Every number is a minimum. What is already higher is left alone.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Directive</th>
+<th>At least</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>memory_limit</code></td>
+<td>256M</td>
+<td>A course, its pages and an update archive are held at once.</td>
+</tr>
+<tr>
+<td><code>max_execution_time</code></td>
+<td>300</td>
+<td>Writing a page, publishing a book and installing an update take longer than a minute.</td>
+</tr>
+<tr>
+<td><code>default_socket_timeout</code></td>
+<td>300</td>
+<td>A model can take minutes to answer.</td>
+</tr>
+<tr>
+<td><code>max_input_time</code></td>
+<td>300</td>
+<td>How long PHP spends reading a request.</td>
+</tr>
+<tr>
+<td><code>post_max_size</code></td>
+<td>32M</td>
+<td>A finished page, its outline and its tags arrive in one request.</td>
+</tr>
+<tr>
+<td><code>upload_max_filesize</code></td>
+<td>32M</td>
+<td>Restoring a backup means uploading an archive.</td>
+</tr>
+<tr>
+<td><code>max_input_vars</code></td>
+<td>5000</td>
+<td>A course with hundreds of pages sends many fields.</td>
+</tr>
+<tr>
+<td><code>display_errors</code></td>
+<td>Off</td>
+<td>An error page that prints a path tells a stranger where the database is.</td>
+</tr>
+<tr>
+<td><code>log_errors</code></td>
+<td>On</td>
+<td>What is not shown still has to go somewhere.</td>
+</tr>
+<tr>
+<td><code>output_buffering</code></td>
+<td>Off</td>
+<td>A long answer in a buffer is held in memory twice.</td>
+</tr>
+</tbody></table>
+</div>
+<p><code>.user.ini</code> is read by CGI, FastCGI and FPM. Under <strong>mod_php</strong> it is ignored; CourseForge then shows the <code>php_value</code> lines for <code>.htaccess</code> and leaves adding them to you, because one wrong line there takes the whole site down. What you have written outside the marked block is never touched.</p>
+<p>The web server has a limit of its own: <code>fastcgi_read_timeout</code> on nginx, a proxy&#39;s timeout, a setting in the hosting panel. Where a server not only cuts the connection but ends PHP with it, pages can only be written in the background.</p>
+</details><h2 id="keep-the-data-directory-out-of-the-web-root">Keep the data directory out of the web root<a class="anchor" href="#keep-the-data-directory-out-of-the-web-root" aria-label="Link to this section">#</a></h2>
+<p>For whoever looks after the server: the folder <code>data</code> holds every password hash and, in readable form, every key. CourseForge protects it, but the arrangement that is safe on every server is to put it where the web server does not serve anything. How to do that is described under <a href="../security/#the-safest-arrangement">Security</a>. The first code is then written into that folder too.</p>
+<h2 id="trying-it-on-your-own-machine">Trying it on your own machine<a class="anchor" href="#trying-it-on-your-own-machine" aria-label="Link to this section">#</a></h2>
+<p>PHP&#39;s built-in server is enough to evaluate CourseForge on a laptop:</p>
+<div class="code"><div class="code__bar"><span class="code__lang">bash</span><button class="code__copy" type="button" aria-label="Copy to clipboard"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 1H19"/><path d="M21 5H3V22H21V5Z"/></svg><span>Copy</span></button></div><pre class="shiki" tabindex="0"><code><span class="line"><span class="k0">cd</span><span class="k1"> courseforge</span></span>
+<span class="line"><span class="k2">php</span><span class="k3"> -S</span><span class="k1"> 127.0.0.1:8080</span><span class="k3"> -t</span><span class="k1"> .</span><span class="k1"> tools/router-dev.php</span></span></code></pre></div>
+<p>Then open <code>http://127.0.0.1:8080/</code>. PHP has to be installed on your computer for that; on Windows, download it from <a href="https://www.php.net/downloads" rel="noopener">php.net</a>. <code>tools/router-dev.php</code> refuses the same private files a real server does. It is meant for trying things out, not for serving CourseForge to anybody else.</p>
+<p>To keep the database away from the code while you try things, point the data directory elsewhere:</p>
+<div class="code"><div class="code__bar"><span class="code__lang">bash</span><button class="code__copy" type="button" aria-label="Copy to clipboard"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 1H19"/><path d="M21 5H3V22H21V5Z"/></svg><span>Copy</span></button></div><pre class="shiki" tabindex="0"><code><span class="line"><span class="k4">COURSEFORGE_DATA_DIR</span><span class="k5">=</span><span class="k1">/tmp/cf-data</span><span class="k2"> php</span><span class="k3"> -S</span><span class="k1"> 127.0.0.1:8080</span><span class="k3"> -t</span><span class="k1"> .</span><span class="k1"> tools/router-dev.php</span></span></code></pre></div>
+<h2 id="where-things-live">Where things live<a class="anchor" href="#where-things-live" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Path</th>
+<th>What it is</th>
+<th>Who writes it</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>index.html</code>, <code>assets/</code></td>
+<td>The single-page application and its vendored libraries</td>
+<td>the release</td>
+</tr>
+<tr>
+<td><code>api/index.php</code></td>
+<td>The JSON API the browser talks to</td>
+<td>the release</td>
+</tr>
+<tr>
+<td><code>api/mcp.php</code></td>
+<td>The MCP endpoint AI clients connect to</td>
+<td>the release</td>
+</tr>
+<tr>
+<td><code>cron.php</code></td>
+<td>The scheduler endpoint a control-panel cron calls</td>
+<td>the release</td>
+</tr>
+<tr>
+<td><code>bs.php</code></td>
+<td>Serves BookStackDev looks to your wikis</td>
+<td>the release</td>
+</tr>
+<tr>
+<td><code>config/defaults.json</code></td>
+<td>Shipped settings, content details and the whole prompt library</td>
+<td>the release, replaced by every update</td>
+</tr>
+<tr>
+<td><code>src/</code></td>
+<td>The PHP application</td>
+<td>the release</td>
+</tr>
+<tr>
+<td><code>tools/</code></td>
+<td>Command-line helpers: <code>diagnose.php</code>, <code>cron.php</code>, <code>update.php</code></td>
+<td>the release</td>
+</tr>
+<tr>
+<td><code>data/</code></td>
+<td><code>app.sqlite</code>, <code>config.json</code> (your overrides), backups, staged updates</td>
+<td>this installation, never an update</td>
+</tr>
+</tbody></table>
+</div>
+<p>Updates replace everything except <code>data/</code>, <code>INVITE-CODE.txt</code>, <code>.git</code> and <code>.github</code>. See <a href="../updates/">Updates</a>.</p>
+<h2 id="upgrading-an-existing-installation">Upgrading an existing installation<a class="anchor" href="#upgrading-an-existing-installation" aria-label="Link to this section">#</a></h2>
+<p>From any 5.x, use <strong>Updates</strong> or <code>php tools/update.php --install</code>. The database adapts itself. Coming from 4.x, 3.x or 2.x? See <a href="../upgrading/">Coming from an older version</a>.</p>
+
+</article>
+<footer class="doc-foot"><a href="https://github.com/ZcarecroW/CourseForge/edit/main/docs/pages/installation.md" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="14" y1="5" x2="19" y2="10"/><path d="m9,20l-6,1,1-6L15.464,3.536c1.381-1.381,3.619-1.381,5,0h0c1.381,1.381,1.381,3.619,0,5l-11.464,11.464Z"/><line x1="16.5" y1="7.5" x2="8" y2="16"/></svg>Edit this page on GitHub</a><span>CourseForge 5.7.0 · MIT licence</span></footer>
+<nav class="pager" aria-label="Previous and next"><a class="pager__prev" href="../troubleshooting/"><span><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12L3 12L3.5 12"/><path d="M10 19L3 12L10 5"/></svg>Previous</span><strong>Troubleshooting</strong></a><a class="pager__next" href="../ai-account/"><span>Next<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12L21 12L20.5 12"/><path d="M14 19L21 12L14 5"/></svg></span><strong>Your AI account</strong></a></nav>
+</main>
+<aside class="toc" aria-label="On this page"><p class="toc__title">On this page</p><ul><li class="toc--2"><a href="#what-you-need">What you need</a></li><li class="toc--2"><a href="#step-by-step">Step by step</a></li><li class="toc--2"><a href="#the-three-things-to-do-next">The three things to do next</a></li><li class="toc--2"><a href="#if-something-goes-wrong">If something goes wrong</a></li><li class="toc--2"><a href="#php-limits-set-up-php">PHP limits: Set up PHP</a></li><li class="toc--2"><a href="#keep-the-data-directory-out-of-the-web-root">Keep the data directory out of the web root</a></li><li class="toc--2"><a href="#trying-it-on-your-own-machine">Trying it on your own machine</a></li><li class="toc--2"><a href="#where-things-live">Where things live</a></li><li class="toc--2"><a href="#upgrading-an-existing-installation">Upgrading an existing installation</a></li></ul></aside>
+</div>
+<dialog class="search" aria-label="Search the documentation"><form method="dialog" class="search__box" role="search"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20.5" y1="20.5" x2="15" y2="15"/><circle cx="10" cy="10" r="7"/></svg><input type="search" placeholder="Search the documentation" aria-label="Search" autocomplete="off" spellcheck="false"><button class="search__close" value="close" aria-label="Close search">Esc</button></form><ul class="search__results" role="listbox"></ul><p class="search__hint">Type to search every page. <kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to open.</p></dialog>
+</body>
+</html>

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Troubleshooting - CourseForge docs</title>
+<meta name="description" content="The problems people really run into, sorted by where they happen, and what to do about each.">
+<link rel="canonical" href="https://zcarecrow.github.io/CourseForge/troubleshooting/">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0a0e17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef1f7" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CourseForge">
+<meta property="og:title" content="Troubleshooting">
+<meta property="og:description" content="The problems people really run into, sorted by where they happen, and what to do about each.">
+<meta property="og:url" content="https://zcarecrow.github.io/CourseForge/troubleshooting/">
+<meta property="og:image" content="https://zcarecrow.github.io/CourseForge/images/content-light.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css?v=9336ec371d">
+<script>try{var t=localStorage.getItem('cf-docs-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="../assets/site.js?v=16e7a974b6" defer></script>
+<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".nav a, .pager a, .cards a"},"eagerness":"moderate"}]}</script>
+</head>
+<body data-root="../">
+<a class="skip" href="#main">Skip to the content</a>
+<header class="topbar">
+<button class="topbar__menu" type="button" aria-label="Open the navigation" aria-controls="sidebar" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="5" x2="22" y2="5"/><line x1="2" y1="19" x2="22" y2="19"/></svg></button>
+<a class="brand" href="../"><img src="../favicon.svg" alt="" width="26" height="26"><span>CourseForge</span><span class="brand__docs">Docs</span></a>
+<span class="version" title="The release these pages describe">v5.7.0</span>
+<button class="search-button" type="button" aria-label="Search the documentation" aria-keyshortcuts="Control+K"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20.5" y1="20.5" x2="15" y2="15"/><circle cx="10" cy="10" r="7"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+<nav class="topbar__links" aria-label="Elsewhere"><a href="https://github.com/ZcarecroW/CourseForge" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21L21 17L17 13"/><path d="M11.5 11L15.5 7L11.5 3"/><path d="M3 17H21H20.5"/><path d="M3 12L6.39951 7.75061C6.77906 7.27618 7.35368 7 7.96125 7H15.5H15"/></svg><span>GitHub</span></a><a href="https://github.com/ZcarecroW/CourseForge/releases/latest" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V16.5V16"/><path d="M8.5 13L12 16.5L15.5 13"/><path d="M7 10H4L2 20H22L20 10H17"/></svg><span>Download</span></a></nav>
+<div class="theme" role="group" aria-label="Colour theme"><button type="button" data-theme-set="light" aria-label="Light theme" title="Light"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18C15.3137 18 18 15.3137 18 12C18 8.68629 15.3137 6 12 6C8.68629 6 6 8.68629 6 12C6 15.3137 8.68629 18 12 18Z"/><path d="M12 1V2"/><path d="M12 22V23"/><path d="M23 12L22 12"/><path d="M2 12L1 12"/><path d="M19.7782 4.2218L19.0711 4.92891"/><path d="M4.92893 19.071L4.22183 19.7782"/><path d="M19.7782 19.7782L19.0711 19.0711"/><path d="M4.92893 4.92896L4.22183 4.22185"/></svg></button><button type="button" data-theme-set="auto" aria-label="Follow the system" title="Auto"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17V21"/><path d="M7 21H17"/><path d="M2 6L2 15C2 16.1046 2.89543 17 4 17L20 17C21.1046 17 22 16.1046 22 15L22 6C22 4.89543 21.1046 4 20 4L19 4L4 4C2.89543 4 2 4.89543 2 6Z"/></svg></button><button type="button" data-theme-set="dark" aria-label="Dark theme" title="Dark"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.9309C4 16.9396 8.0596 21 13.0674 21C16.4803 21 19.4528 19.1141 21 16.3273C20.4852 16.4181 19.9554 16.4655 19.4145 16.4655C14.4068 16.4655 10.3472 12.4051 10.3472 7.39637C10.3472 5.80122 10.7589 4.30225 11.4819 3C7.23006 3.74996 4 7.46316 4 11.9309Z"/></svg></button></div>
+</header>
+<div class="shell">
+<nav class="nav" id="sidebar" aria-label="Documentation"><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.001,7h-3.038c-.608,0-1.183.277-1.563.752l-3.602,4.51,4.553,1.089"/><path d="m17,13.999v3.038c0,.608-.277,1.183-.752,1.563l-4.51,3.602-1.089-4.553"/><circle cx="15.5" cy="8.5" r=".5" fill="currentColor" stroke="none"/><path d="m4.402,16.95c-.31.153-.62.372-.918.67-1.161,1.161-1.484,4.38-1.484,4.38,0,0,3.22-.324,4.38-1.484.297-.297.516-.608.67-.918"/><path d="m10.649,17.649c5.762-1.583,10.564-6.504,11.351-15.649-9.145.786-14.067,5.588-15.649,11.351l4.299,4.299Z"/></svg>Start here</p><ul><li><a href="../introduction/">What it is</a></li><li><a href="../quick-start/">Your first course</a></li><li><a href="../how-to/">How do I…?</a></li><li><a href="../costs/">What it costs</a></li><li><a href="../questions/">Questions and answers</a></li><li><a href="../glossary/">Words explained</a></li><li><a href="../troubleshooting/" aria-current="page">Something does not work</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V21"/><path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z"/><path d="M7 7H8"/><path d="M7 15H8"/><path d="M7 11H8"/><path d="M16 7H17"/><path d="M16 15H17"/><path d="M16 11H17"/></svg>Set it up</p><ul><li><a href="../installation/">Installing CourseForge</a></li><li><a href="../ai-account/">Your AI account</a></li><li><a href="../connect-bookstack/">Your BookStack</a></li><li><a href="../scheduler/">The scheduler</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2V18"/><path d="M18 18V22"/><path d="M4 20L4 4C4 2.89543 4.89543 2 6 2L20 2L20 18"/><path d="M20 22H6C4.89543 22 4 21.1046 4 20V20C4 18.8954 4.89543 18 6 18H20"/><path d="M16 7H12V11H16V7Z"/></svg>Make a course</p><ul><li><a href="../interface/">The screens</a></li><li><a href="../outline/">The outline (Structure)</a></li><li><a href="../writing-pages/">Writing pages (Content)</a></li><li><a href="../runs/">Runs and batches</a></li><li><a href="../quality-levels/">Quality levels</a></li><li><a href="../content-details/">What a page contains (Details)</a></li><li><a href="../research/">Research</a></li><li><a href="../profiles/">Profiles</a></li><li><a href="../tags/">Tags</a></li><li><a href="../typography/">Punctuation</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3V3.5"/><path d="M8.5 6.5L12 3L15.5 6.5"/><path d="M7 10H4L2 20H22L20 10H17"/></svg>Publish it</p><ul><li><a href="../publishing/">Publishing</a></li><li><a href="../export/">Export</a></li><li><a href="../auto-links/">Links between pages</a></li><li><a href="../bookstackdev/">Better-looking pages (BookStackDev)</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V23"/><path d="M4 6V10.6667C4.00137 12.1131 4.4636 13.5237 5.32314 14.7043C6.18267 15.885 7.3973 16.7777 8.8 17.2599V20H15.2V17.2599C16.6027 16.7777 17.8173 15.885 18.6769 14.7043C19.5364 13.5237 19.9986 12.1131 20 10.6667V6"/><path d="M2 6H22"/><path d="M16 1V6"/><path d="M8 1V6"/></svg>Use an AI app</p><ul><li><a href="../mcp/">Working from an AI app</a></li><li><a href="../mcp-tools/">MCP tool reference</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.25C21 19 12 22 12 22C12 22 3 19 3 12.25V4.75L12 2.5L21 4.75V12.25Z"/><path d="M12 15.5L8 11.5L12 7.5L16 11.5L12 15.5Z"/></svg>Look after it</p><ul><li><a href="../accounts/">Accounts</a></li><li><a href="../security/">Security</a></li><li><a href="../updates/">Updates</a></li><li><a href="../settings/">Settings</a></li><li><a href="../upgrading/">Coming from an older version</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 17.5L2 12L7.5 6.5"/><path d="M16.5 17.5L22 12L16.5 6.5"/></svg>Behind the scenes</p><ul><li><a href="../changelog/">What is new</a></li><li><a href="../providers/">AI providers</a></li><li><a href="../token-economy/">Tokens and caching</a></li><li><a href="../prompt-library/">The prompt library</a></li><li><a href="../architecture/">Architecture and contributing</a></li></ul></div></nav>
+<div class="nav-scrim" hidden></div>
+<main id="main" class="main">
+<article class="doc">
+<p class="crumbs"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.001,7h-3.038c-.608,0-1.183.277-1.563.752l-3.602,4.51,4.553,1.089"/><path d="m17,13.999v3.038c0,.608-.277,1.183-.752,1.563l-4.51,3.602-1.089-4.553"/><circle cx="15.5" cy="8.5" r=".5" fill="currentColor" stroke="none"/><path d="m4.402,16.95c-.31.153-.62.372-.918.67-1.161,1.161-1.484,4.38-1.484,4.38,0,0,3.22-.324,4.38-1.484.297-.297.516-.608.67-.918"/><path d="m10.649,17.649c5.762-1.583,10.564-6.504,11.351-15.649-9.145.786-14.067,5.588-15.649,11.351l4.299,4.299Z"/></svg>Start here</p>
+<h1>Troubleshooting</h1>
+<p class="reader"><span class="reader__for reader__for--everyone"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16.5" cy="4.75" r="2.75"/><path d="m15.553,16.5h6.422c.015-.165.025-.331.025-.5,0-3.038-2.462-5.5-5.5-5.5-.825,0-1.604.187-2.306.512"/><circle cx="7.5" cy="10.25" r="2.75"/><path d="m12.975,22c.015-.165.025-.331.025-.5,0-3.038-2.462-5.5-5.5-5.5s-5.5,2.462-5.5,5.5c0,.169.01.335.025.5h10.95Z"/></svg>For everyone</span><span>8 min to read</span></p>
+<p class="lead">The problems people really run into, sorted by where they happen, and what to do about each.</p>
+<div class="callout callout--short" role="note"><p class="callout__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5128 2H8.15898L5.46667 14H10.9231L10.4667 20.7059L19.5 9.5H12.9667L14.5128 2Z"/></svg>In short</p><p>Read the message first; CourseForge tries to say what is wrong and what helps. Then look for it on this page. Administrators: <strong>Settings › Installation check</strong> and <strong>Security</strong> name most causes by themselves.</p>
+</div>
+<h2 id="writing-pages">Writing pages<a class="anchor" href="#writing-pages" aria-label="Link to this section">#</a></h2>
+<h3 id="nothing-happens-when-i-press-the-button">Nothing happens when I press the button<a class="anchor" href="#nothing-happens-when-i-press-the-button" aria-label="Link to this section">#</a></h3>
+<p>Look at the small text below it. Most often, the course has no profile, or the profile has no AI account. Open the course › <strong>Settings</strong> › <strong>Profile</strong>.</p>
+<h3 id="a-page-turned-red">A page turned red<a class="anchor" href="#a-page-turned-red" aria-label="Link to this section">#</a></h3>
+<p>Point at the red dot: the reason is shown there, in the AI company&#39;s own words. The most common ones:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Reason</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><em>credit balance is too low</em>, <em>insufficient quota</em></td>
+<td>Buy credit with your AI company, then <strong>Retry the failed pages</strong></td>
+</tr>
+<tr>
+<td><em>invalid key</em>, <em>401</em></td>
+<td>The key was deleted or is not complete. Enter a new one in the profile</td>
+</tr>
+<tr>
+<td><em>overloaded</em>, <em>rate limit</em>, <em>429</em></td>
+<td>The company is busy, or limits you. CourseForge waits and tries again by itself. If it happens often, lower <strong>Pages generated in parallel</strong> in the profile</td>
+</tr>
+<tr>
+<td><em>cut off by the output limit</em></td>
+<td>The page got too long for the model. Set <strong>Max tokens</strong> in the profile to 0, or lower the maximum length under <strong>Details</strong></td>
+</tr>
+<tr>
+<td><em>refused</em>, <em>declined</em></td>
+<td>The model does not want to write about this. Word the page&#39;s title and scope more matter-of-factly, or use another model for this page</td>
+</tr>
+<tr>
+<td><em>model not found</em></td>
+<td>Click <strong>fetch list</strong> in the profile and choose a model from it</td>
+</tr>
+</tbody></table>
+</div>
+<h3 id="the-connection-was-lost-while-a-page-was-being-written">The connection was lost while a page was being written<a class="anchor" href="#the-connection-was-lost-while-a-page-was-being-written" aria-label="Link to this section">#</a></h3>
+<p>Just wait. Many web servers cut a connection after a minute or two, while the AI is still writing. CourseForge goes on, and your browser fetches the finished page as soon as it is there.</p>
+<p>If pages fail with this message again and again, your web host ends the program together with the connection. Then have the pages written <a href="../runs/">in the background</a>, which works in short steps.</p>
+<h3 id="run-in-the-background-is-missing">&quot;Run in the background&quot; is missing<a class="anchor" href="#run-in-the-background-is-missing" aria-label="Link to this section">#</a></h3>
+<p>No <a href="../scheduler/">scheduler</a> is calling CourseForge, or it has stopped. The pages can still be written in the window. An administrator sees the reason under <strong>Settings › Scheduler</strong>.</p>
+<h3 id="a-run-does-not-get-any-further">A run does not get any further<a class="anchor" href="#a-run-does-not-get-any-further" aria-label="Link to this section">#</a></h3>
+<p>Click <strong>Check now</strong> on its card. If it is waiting for a busy provider, it says so and goes on by itself. If it says that the scheduler has stopped, an administrator has to look at the cron job at the web host.</p>
+<p>In the <a href="../runs/#batch-runs-half-price-within-a-day">batch queue</a>, several hours without a change are normal.</p>
+<h3 id="this-page-is-already-being-written">&quot;This page is already being written&quot;<a class="anchor" href="#this-page-is-already-being-written" aria-label="Link to this section">#</a></h3>
+<p>A run, another window or a connected AI app is working on it. Wait until it is finished. If something broke off, the page becomes free again after three minutes.</p>
+<h3 id="there-are-two-versions-of-this-page-now">&quot;There are two versions of this page now&quot;<a class="anchor" href="#there-are-two-versions-of-this-page-now" aria-label="Link to this section">#</a></h3>
+<p>The page was written again while you were changing it - by a run, an AI app or in a second window. Nothing is lost: your text is in the editor, the other one is stored. If you need parts of both, choose <strong>Go on editing</strong>, copy your text into a document of your own, and then load the other version.</p>
+<h3 id="stopped-page-after-page-failed-for-the-same-reason">&quot;Stopped: page after page failed for the same reason&quot;<a class="anchor" href="#stopped-page-after-page-failed-for-the-same-reason" aria-label="Link to this section">#</a></h3>
+<p>Whatever stopped these pages would have stopped all the others as well, so CourseForge did not even try them. The reason stands behind it; it is usually the key, the credit or the model. Put it right, and choose <strong>Write all missing pages</strong> again.</p>
+<h3 id="pages-repeat-each-other">Pages repeat each other<a class="anchor" href="#pages-repeat-each-other" aria-label="Link to this section">#</a></h3>
+<p><strong>Details › Repeated passages</strong> finds the places and shortens them. For the future: choose a <a href="../quality-levels/">quality level</a> that plans the chapters, set a lower maximum length, and check that every page in the outline has a line saying what it teaches (<strong>Plan missing scopes</strong>).</p>
+<h3 id="a-page-ignores-what-i-told-it">A page ignores what I told it<a class="anchor" href="#a-page-ignores-what-i-told-it" aria-label="Link to this section">#</a></h3>
+<p>Write facts about one page under <strong>Extra context for this page</strong>, and facts about the whole course into the <strong>course briefing</strong>. Both count more than what the AI believes. Then have the page rewritten; pages do not change by themselves.</p>
+<h3 id="the-facts-are-out-of-date">The facts are out of date<a class="anchor" href="#the-facts-are-out-of-date" aria-label="Link to this section">#</a></h3>
+<p>Choose a quality level with research, renew the course briefing, and have the page rewritten. Research needs an AI account that can search the web: Anthropic, OpenAI, Google or OpenRouter.</p>
+<h3 id="the-temperature-has-no-effect">The temperature has no effect<a class="anchor" href="#the-temperature-has-no-effect" aria-label="Link to this section">#</a></h3>
+<p>Claude, Gemini and the thinking models of OpenAI do not take it any more. That is normal.</p>
+<h2 id="the-outline">The outline<a class="anchor" href="#the-outline" aria-label="Link to this section">#</a></h2>
+<h3 id="courseforge-wants-to-delete-pages">CourseForge wants to delete pages<a class="anchor" href="#courseforge-wants-to-delete-pages" aria-label="Link to this section">#</a></h3>
+<p>You have renamed or removed them in the outline. Click <strong>Cancel</strong> and put the old title back. To rename a page and keep its text, do it on the tab <strong>Content</strong>.</p>
+<h3 id="a-page-is-taken-for-a-description">A page is taken for a description<a class="anchor" href="#a-page-is-taken-for-a-description" aria-label="Link to this section">#</a></h3>
+<p>Its title looks like a sentence. Put it in bold: <code>1. **What is yeast? And what does it do.**</code></p>
+<h3 id="the-new-outline-is-in-the-editor-but-not-applied">The new outline is in the editor but not applied<a class="anchor" href="#the-new-outline-is-in-the-editor-but-not-applied" aria-label="Link to this section">#</a></h3>
+<p>It would have removed pages that have text, or somebody changed the outline in the meantime. Read it, change what you want to keep, and click <strong>Apply</strong>.</p>
+<h2 id="publishing">Publishing<a class="anchor" href="#publishing" aria-label="Link to this section">#</a></h2>
+<h3 id="there-is-no-wiki-to-choose-from">There is no wiki to choose from<a class="anchor" href="#there-is-no-wiki-to-choose-from" aria-label="Link to this section">#</a></h3>
+<p>The course&#39;s profile has none. Add it under <strong>Profiles › Accounts</strong>, as shown in <a href="../connect-bookstack/#put-it-into-courseforge">Your BookStack</a>.</p>
+<h3 id="publishing-fails">Publishing fails<a class="anchor" href="#publishing-fails" aria-label="Link to this section">#</a></h3>
+<p>The card of the wiki quotes the message. <a href="../connect-bookstack/#try-it">Your BookStack</a> and <a href="../publishing/#when-it-does-not-work">Publishing</a> explain the usual ones. CourseForge tries again by itself, longer apart each time; <strong>Retry</strong> starts at once.</p>
+<h3 id="there-are-two-books-now">There are two books now<a class="anchor" href="#there-are-two-books-now" aria-label="Link to this section">#</a></h3>
+<p>The destination was removed and added again, so CourseForge had forgotten its first book. Delete one of them in BookStack. To pause a wiki, use its switch.</p>
+<h3 id="somebody-changed-a-page-in-bookstack">Somebody changed a page in BookStack<a class="anchor" href="#somebody-changed-a-page-in-bookstack" aria-label="Link to this section">#</a></h3>
+<p>CourseForge does not notice, and overwrites it the next time it sends that page. If you want your version back now, tick <strong>Force overwrite</strong> and publish.</p>
+<h3 id="diagrams-formulas-and-code-look-raw">Diagrams, formulas and code look raw<a class="anchor" href="#diagrams-formulas-and-code-look-raw" aria-label="Link to this section">#</a></h3>
+<p>BookStack needs a <a href="../bookstackdev/">look</a> for that. If you have one: is the wiki switched on in it, with exactly the address the browser shows?</p>
+<h3 id="typora-does-not-open-the-exported-file">Typora does not open the exported file<a class="anchor" href="#typora-does-not-open-the-exported-file" aria-label="Link to this section">#</a></h3>
+<p><em>The file is too large to render in Typora</em> means that it is larger than 2 MB. On the tab <strong>Export</strong>, choose <strong>Typora</strong> instead of <strong>One single file</strong>: the course then comes in files Typora can handle. See <a href="../export/#in-typora">Taking a course with you</a>.</p>
+<h3 id="formulas-show-dollar-signs-in-typora">Formulas show dollar signs in Typora<a class="anchor" href="#formulas-show-dollar-signs-in-typora" aria-label="Link to this section">#</a></h3>
+<p>Typora has them switched off at first. <strong>File</strong> › <strong>Preferences</strong> › <strong>Markdown</strong> › <strong>Inline Math</strong>, then restart Typora.</p>
+<h3 id="a-link-is-only-text">A link is only text<a class="anchor" href="#a-link-is-only-text" aria-label="Link to this section">#</a></h3>
+<p>The page it leads to is not published yet, or has another title. Publish everything; the log names what it could not find. See <a href="../auto-links/">Links between pages</a>.</p>
+<h2 id="signing-in-keys-and-security">Signing in, keys and security<a class="anchor" href="#signing-in-keys-and-security" aria-label="Link to this section">#</a></h2>
+<h3 id="your-session-has-ended">&quot;Your session has ended&quot;<a class="anchor" href="#your-session-has-ended" aria-label="Link to this section">#</a></h3>
+<p>For safety, you are signed out after eight hours without doing anything; an administrator can change that time. Enter your password, and you go on where you were. What you had not saved yet is still there.</p>
+<h3 id="i-have-forgotten-my-password">I have forgotten my password<a class="anchor" href="#i-have-forgotten-my-password" aria-label="Link to this section">#</a></h3>
+<p>An administrator sets a new one. If you are the only administrator: <a href="../accounts/#if-nobody-can-get-in-any-more">If nobody can get in any more</a>.</p>
+<h3 id="too-many-failed-attempts">&quot;Too many failed attempts&quot;<a class="anchor" href="#too-many-failed-attempts" aria-label="Link to this section">#</a></h3>
+<p>Wait fifteen minutes.</p>
+<h3 id="the-fields-for-keys-are-grey">The fields for keys are grey<a class="anchor" href="#the-fields-for-keys-are-grey" aria-label="Link to this section">#</a></h3>
+<p>The server has not passed its security check. An administrator opens <strong>Security</strong> and follows the instructions.</p>
+<h3 id="the-security-check-says-could-not-be-taken">The security check says &quot;could not be taken&quot;<a class="anchor" href="#the-security-check-says-could-not-be-taken" aria-label="Link to this section">#</a></h3>
+<p>The server cannot reach its own address. Enter the right one under <strong>Settings › General › Public address</strong>. If your web host does not allow a server to call itself, make sure by hand that <code>https://your-address/data/app.sqlite</code> gives an error, and accept the risk at the bottom of the screen.</p>
+<h3 id="the-security-check-says-hands-out-its-private-files">The security check says &quot;hands out its private files&quot;<a class="anchor" href="#the-security-check-says-hands-out-its-private-files" aria-label="Link to this section">#</a></h3>
+<p>Put the server right first, as described there. Then create new keys with your AI company and in BookStack, and enter them: the old ones may have been read.</p>
+<h2 id="installing-and-updating">Installing and updating<a class="anchor" href="#installing-and-updating" aria-label="Link to this section">#</a></h2>
+<h3 id="the-page-stays-white">The page stays white<a class="anchor" href="#the-page-stays-white" aria-label="Link to this section">#</a></h3>
+<p>Nearly always an old PHP version. CourseForge needs 8.5.13 or newer. Web hosts often leave old websites on an old PHP; you can change it for each address.</p>
+<h3 id="the-server-is-not-configured-correctly">&quot;The server is not configured correctly&quot;<a class="anchor" href="#the-server-is-not-configured-correctly" aria-label="Link to this section">#</a></h3>
+<p><code>config/defaults.json</code> is missing. Copy all files of the release again.</p>
+<h3 id="the-first-screen-cannot-write-the-code">The first screen cannot write the code<a class="anchor" href="#the-first-screen-cannot-write-the-code" aria-label="Link to this section">#</a></h3>
+<p>Allow PHP to write to the folder <code>data</code> (permissions 775), and reload.</p>
+<h3 id="i-have-lost-the-first-code">I have lost the first code<a class="anchor" href="#i-have-lost-the-first-code" aria-label="Link to this section">#</a></h3>
+<p>Open the file again; the screen says where it is. If the file is gone as well: delete the open row in the table <code>invites</code> of <code>data/app.sqlite</code> and reload the page. A new code is written.</p>
+<h3 id="the-check-for-updates-fails-with-403">The check for updates fails with 403<a class="anchor" href="#the-check-for-updates-fails-with-403" aria-label="Link to this section">#</a></h3>
+<p>GitHub answers only 60 questions an hour for all websites on your server together. The screen says when it will answer again. A GitHub token under <strong>Settings › Updates</strong> raises the limit.</p>
+<h3 id="an-update-was-undone">An update was undone<a class="anchor" href="#an-update-was-undone" aria-label="Link to this section">#</a></h3>
+<p>The log under <strong>Updates</strong> says which test failed. The version before is running again, unchanged. Common causes: the web server may not write to some of the files, or the space ran out.</p>
+<h3 id="after-an-update-something-looks-wrong">After an update something looks wrong<a class="anchor" href="#after-an-update-something-looks-wrong" aria-label="Link to this section">#</a></h3>
+<p>Reload the page with <code>Ctrl</code> <code>F5</code>.</p>
+<h2 id="ai-apps">AI apps<a class="anchor" href="#ai-apps" aria-label="Link to this section">#</a></h2>
+<h3 id="every-request-is-refused-401">Every request is refused (401)<a class="anchor" href="#every-request-is-refused-401" aria-label="Link to this section">#</a></h3>
+<p>The key is not complete, or the connection was revoked. On some Apache servers the key gets lost on the way; make sure that the file <code>.htaccess</code> was copied along, or use the address that contains the key.</p>
+<h3 id="claude-cannot-reach-courseforge">Claude cannot reach CourseForge<a class="anchor" href="#claude-cannot-reach-courseforge" aria-label="Link to this section">#</a></h3>
+<p>A custom connector is called from the internet, not from your computer. So CourseForge has to be on a public address with https. An installation on your own computer or in a company network can be used with Claude Code instead.</p>
+<h3 id="the-app-stops-in-the-middle-of-a-long-course">The app stops in the middle of a long course<a class="anchor" href="#the-app-stops-in-the-middle-of-a-long-course" aria-label="Link to this section">#</a></h3>
+<p>That is its own limit. Start a new chat and say <em>&quot;Go on with the course …&quot;</em>. Everything written so far is stored. Best have it write one chapter per chat.</p>
+<h3 id="the-app-does-not-see-all-tools">The app does not see all tools<a class="anchor" href="#the-app-does-not-see-all-tools" aria-label="Link to this section">#</a></h3>
+<p>The connection is limited to certain groups, or your account is not an administrator. Rights cannot be added later; create a new connection.</p>
+<h2 id="special-cases">Special cases<a class="anchor" href="#special-cases" aria-label="Link to this section">#</a></h2>
+<h3 id="a-model-on-my-own-computer-forgets-half-of-the-instructions">A model on my own computer forgets half of the instructions<a class="anchor" href="#a-model-on-my-own-computer-forgets-half-of-the-instructions" aria-label="Link to this section">#</a></h3>
+<p>Ollama cuts long instructions off without saying so. Raise <code>OLLAMA_CONTEXT_LENGTH</code> there. Other programs have a similar setting.</p>
+<h3 id="gemini-answers-access_token_type_unsupported">Gemini answers &quot;ACCESS_TOKEN_TYPE_UNSUPPORTED&quot;<a class="anchor" href="#gemini-answers-access_token_type_unsupported" aria-label="Link to this section">#</a></h3>
+<p>Google has two kinds of keys, and not every one works everywhere. Create another one, or use Gemini through OpenRouter. See <a href="../providers/#google-gemini">AI providers</a>.</p>
+<h3 id="a-gemini-batch-came-back-empty">A Gemini batch came back empty<a class="anchor" href="#a-gemini-batch-came-back-empty" aria-label="Link to this section">#</a></h3>
+<p>Google throws away what is not finished after 48 hours. Hand the pages in again, in smaller portions.</p>
+<h3 id="a-stopped-batch-stays-open">A stopped batch stays open<a class="anchor" href="#a-stopped-batch-stays-open" aria-label="Link to this section">#</a></h3>
+<p>The company has to confirm first, and what it has finished is still collected. At OpenRouter some batches cannot be stopped at all; the run closes when the pages are back.</p>
+<h3 id="diagrams-do-not-appear-in-safari">Diagrams do not appear in Safari<a class="anchor" href="#diagrams-do-not-appear-in-safari" aria-label="Link to this section">#</a></h3>
+<p>They need Safari 17.4 or newer.</p>
+<h2 id="still-no-answer">Still no answer?<a class="anchor" href="#still-no-answer" aria-label="Link to this section">#</a></h2>
+<p>Ask on <a href="https://github.com/ZcarecroW/CourseForge/issues" rel="noopener">GitHub</a>. Say what you did, what you expected and what happened, with the message word for word, and your version, which stands at the bottom left. Leave out keys and passwords.</p>
+
+</article>
+<footer class="doc-foot"><a href="https://github.com/ZcarecroW/CourseForge/edit/main/docs/pages/troubleshooting.md" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="14" y1="5" x2="19" y2="10"/><path d="m9,20l-6,1,1-6L15.464,3.536c1.381-1.381,3.619-1.381,5,0h0c1.381,1.381,1.381,3.619,0,5l-11.464,11.464Z"/><line x1="16.5" y1="7.5" x2="8" y2="16"/></svg>Edit this page on GitHub</a><span>CourseForge 5.7.0 · MIT licence</span></footer>
+<nav class="pager" aria-label="Previous and next"><a class="pager__prev" href="../glossary/"><span><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12L3 12L3.5 12"/><path d="M10 19L3 12L10 5"/></svg>Previous</span><strong>The words, explained</strong></a><a class="pager__next" href="../installation/"><span>Next<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12L21 12L20.5 12"/><path d="M14 19L21 12L14 5"/></svg></span><strong>Installation</strong></a></nav>
+</main>
+<aside class="toc" aria-label="On this page"><p class="toc__title">On this page</p><ul><li class="toc--2"><a href="#writing-pages">Writing pages</a></li><li class="toc--2"><a href="#the-outline">The outline</a></li><li class="toc--2"><a href="#publishing">Publishing</a></li><li class="toc--2"><a href="#signing-in-keys-and-security">Signing in, keys and security</a></li><li class="toc--2"><a href="#installing-and-updating">Installing and updating</a></li><li class="toc--2"><a href="#ai-apps">AI apps</a></li><li class="toc--2"><a href="#special-cases">Special cases</a></li><li class="toc--2"><a href="#still-no-answer">Still no answer?</a></li></ul></aside>
+</div>
+<dialog class="search" aria-label="Search the documentation"><form method="dialog" class="search__box" role="search"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20.5" y1="20.5" x2="15" y2="15"/><circle cx="10" cy="10" r="7"/></svg><input type="search" placeholder="Search the documentation" aria-label="Search" autocomplete="off" spellcheck="false"><button class="search__close" value="close" aria-label="Close search">Esc</button></form><ul class="search__results" role="listbox"></ul><p class="search__hint">Type to search every page. <kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to open.</p></dialog>
+</body>
+</html>

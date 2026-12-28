@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Publishing - CourseForge docs</title>
+<meta name="description" content="Sending a course to your wiki, sending changes later, publishing to several wikis, and what to do when something goes wrong.">
+<link rel="canonical" href="https://zcarecrow.github.io/CourseForge/publishing/">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0a0e17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef1f7" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CourseForge">
+<meta property="og:title" content="Publishing">
+<meta property="og:description" content="Sending a course to your wiki, sending changes later, publishing to several wikis, and what to do when something goes wrong.">
+<meta property="og:url" content="https://zcarecrow.github.io/CourseForge/publishing/">
+<meta property="og:image" content="https://zcarecrow.github.io/CourseForge/images/content-light.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css?v=9336ec371d">
+<script>try{var t=localStorage.getItem('cf-docs-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="../assets/site.js?v=16e7a974b6" defer></script>
+<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".nav a, .pager a, .cards a"},"eagerness":"moderate"}]}</script>
+</head>
+<body data-root="../">
+<a class="skip" href="#main">Skip to the content</a>
+<header class="topbar">
+<button class="topbar__menu" type="button" aria-label="Open the navigation" aria-controls="sidebar" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="5" x2="22" y2="5"/><line x1="2" y1="19" x2="22" y2="19"/></svg></button>
+<a class="brand" href="../"><img src="../favicon.svg" alt="" width="26" height="26"><span>CourseForge</span><span class="brand__docs">Docs</span></a>
+<span class="version" title="The release these pages describe">v5.7.0</span>
+<button class="search-button" type="button" aria-label="Search the documentation" aria-keyshortcuts="Control+K"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20.5" y1="20.5" x2="15" y2="15"/><circle cx="10" cy="10" r="7"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+<nav class="topbar__links" aria-label="Elsewhere"><a href="https://github.com/ZcarecroW/CourseForge" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21L21 17L17 13"/><path d="M11.5 11L15.5 7L11.5 3"/><path d="M3 17H21H20.5"/><path d="M3 12L6.39951 7.75061C6.77906 7.27618 7.35368 7 7.96125 7H15.5H15"/></svg><span>GitHub</span></a><a href="https://github.com/ZcarecroW/CourseForge/releases/latest" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V16.5V16"/><path d="M8.5 13L12 16.5L15.5 13"/><path d="M7 10H4L2 20H22L20 10H17"/></svg><span>Download</span></a></nav>
+<div class="theme" role="group" aria-label="Colour theme"><button type="button" data-theme-set="light" aria-label="Light theme" title="Light"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18C15.3137 18 18 15.3137 18 12C18 8.68629 15.3137 6 12 6C8.68629 6 6 8.68629 6 12C6 15.3137 8.68629 18 12 18Z"/><path d="M12 1V2"/><path d="M12 22V23"/><path d="M23 12L22 12"/><path d="M2 12L1 12"/><path d="M19.7782 4.2218L19.0711 4.92891"/><path d="M4.92893 19.071L4.22183 19.7782"/><path d="M19.7782 19.7782L19.0711 19.0711"/><path d="M4.92893 4.92896L4.22183 4.22185"/></svg></button><button type="button" data-theme-set="auto" aria-label="Follow the system" title="Auto"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17V21"/><path d="M7 21H17"/><path d="M2 6L2 15C2 16.1046 2.89543 17 4 17L20 17C21.1046 17 22 16.1046 22 15L22 6C22 4.89543 21.1046 4 20 4L19 4L4 4C2.89543 4 2 4.89543 2 6Z"/></svg></button><button type="button" data-theme-set="dark" aria-label="Dark theme" title="Dark"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.9309C4 16.9396 8.0596 21 13.0674 21C16.4803 21 19.4528 19.1141 21 16.3273C20.4852 16.4181 19.9554 16.4655 19.4145 16.4655C14.4068 16.4655 10.3472 12.4051 10.3472 7.39637C10.3472 5.80122 10.7589 4.30225 11.4819 3C7.23006 3.74996 4 7.46316 4 11.9309Z"/></svg></button></div>
+</header>
+<div class="shell">
+<nav class="nav" id="sidebar" aria-label="Documentation"><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.001,7h-3.038c-.608,0-1.183.277-1.563.752l-3.602,4.51,4.553,1.089"/><path d="m17,13.999v3.038c0,.608-.277,1.183-.752,1.563l-4.51,3.602-1.089-4.553"/><circle cx="15.5" cy="8.5" r=".5" fill="currentColor" stroke="none"/><path d="m4.402,16.95c-.31.153-.62.372-.918.67-1.161,1.161-1.484,4.38-1.484,4.38,0,0,3.22-.324,4.38-1.484.297-.297.516-.608.67-.918"/><path d="m10.649,17.649c5.762-1.583,10.564-6.504,11.351-15.649-9.145.786-14.067,5.588-15.649,11.351l4.299,4.299Z"/></svg>Start here</p><ul><li><a href="../introduction/">What it is</a></li><li><a href="../quick-start/">Your first course</a></li><li><a href="../how-to/">How do I…?</a></li><li><a href="../costs/">What it costs</a></li><li><a href="../questions/">Questions and answers</a></li><li><a href="../glossary/">Words explained</a></li><li><a href="../troubleshooting/">Something does not work</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V21"/><path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z"/><path d="M7 7H8"/><path d="M7 15H8"/><path d="M7 11H8"/><path d="M16 7H17"/><path d="M16 15H17"/><path d="M16 11H17"/></svg>Set it up</p><ul><li><a href="../installation/">Installing CourseForge</a></li><li><a href="../ai-account/">Your AI account</a></li><li><a href="../connect-bookstack/">Your BookStack</a></li><li><a href="../scheduler/">The scheduler</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2V18"/><path d="M18 18V22"/><path d="M4 20L4 4C4 2.89543 4.89543 2 6 2L20 2L20 18"/><path d="M20 22H6C4.89543 22 4 21.1046 4 20V20C4 18.8954 4.89543 18 6 18H20"/><path d="M16 7H12V11H16V7Z"/></svg>Make a course</p><ul><li><a href="../interface/">The screens</a></li><li><a href="../outline/">The outline (Structure)</a></li><li><a href="../writing-pages/">Writing pages (Content)</a></li><li><a href="../runs/">Runs and batches</a></li><li><a href="../quality-levels/">Quality levels</a></li><li><a href="../content-details/">What a page contains (Details)</a></li><li><a href="../research/">Research</a></li><li><a href="../profiles/">Profiles</a></li><li><a href="../tags/">Tags</a></li><li><a href="../typography/">Punctuation</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3V3.5"/><path d="M8.5 6.5L12 3L15.5 6.5"/><path d="M7 10H4L2 20H22L20 10H17"/></svg>Publish it</p><ul><li><a href="../publishing/" aria-current="page">Publishing</a></li><li><a href="../export/">Export</a></li><li><a href="../auto-links/">Links between pages</a></li><li><a href="../bookstackdev/">Better-looking pages (BookStackDev)</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V23"/><path d="M4 6V10.6667C4.00137 12.1131 4.4636 13.5237 5.32314 14.7043C6.18267 15.885 7.3973 16.7777 8.8 17.2599V20H15.2V17.2599C16.6027 16.7777 17.8173 15.885 18.6769 14.7043C19.5364 13.5237 19.9986 12.1131 20 10.6667V6"/><path d="M2 6H22"/><path d="M16 1V6"/><path d="M8 1V6"/></svg>Use an AI app</p><ul><li><a href="../mcp/">Working from an AI app</a></li><li><a href="../mcp-tools/">MCP tool reference</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.25C21 19 12 22 12 22C12 22 3 19 3 12.25V4.75L12 2.5L21 4.75V12.25Z"/><path d="M12 15.5L8 11.5L12 7.5L16 11.5L12 15.5Z"/></svg>Look after it</p><ul><li><a href="../accounts/">Accounts</a></li><li><a href="../security/">Security</a></li><li><a href="../updates/">Updates</a></li><li><a href="../settings/">Settings</a></li><li><a href="../upgrading/">Coming from an older version</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 17.5L2 12L7.5 6.5"/><path d="M16.5 17.5L22 12L16.5 6.5"/></svg>Behind the scenes</p><ul><li><a href="../changelog/">What is new</a></li><li><a href="../providers/">AI providers</a></li><li><a href="../token-economy/">Tokens and caching</a></li><li><a href="../prompt-library/">The prompt library</a></li><li><a href="../architecture/">Architecture and contributing</a></li></ul></div></nav>
+<div class="nav-scrim" hidden></div>
+<main id="main" class="main">
+<article class="doc">
+<p class="crumbs"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3V3.5"/><path d="M8.5 6.5L12 3L15.5 6.5"/><path d="M7 10H4L2 20H22L20 10H17"/></svg>Publish it</p>
+<h1>Publishing</h1>
+<p class="reader"><span class="reader__for reader__for--everyone"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16.5" cy="4.75" r="2.75"/><path d="m15.553,16.5h6.422c.015-.165.025-.331.025-.5,0-3.038-2.462-5.5-5.5-5.5-.825,0-1.604.187-2.306.512"/><circle cx="7.5" cy="10.25" r="2.75"/><path d="m12.975,22c.015-.165.025-.331.025-.5,0-3.038-2.462-5.5-5.5-5.5s-5.5,2.462-5.5,5.5c0,.169.01.335.025.5h10.95Z"/></svg>For everyone</span><span>3 min to read</span></p>
+<p class="lead">Sending a course to your wiki, sending changes later, publishing to several wikis, and what to do when something goes wrong.</p>
+<div class="callout callout--short" role="note"><p class="callout__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5128 2H8.15898L5.46667 14H10.9231L10.4667 20.7059L19.5 9.5H12.9667L14.5128 2Z"/></svg>In short</p><p>Choose a wiki once, then press <strong>Publish everything</strong> - now, and again after every change. CourseForge creates the book, keeps it up to date, and never creates anything twice.</p>
+</div>
+<p>This needs a BookStack that is entered in your profile. If you have none yet: <a href="../connect-bookstack/">Your BookStack</a>.</p>
+<figure class="shot"><div class="shot__frame"><a href="../images/publish-light.webp" class="shot__link only-light"><img src="../images/publish-light.webp" alt="The Publish tab: one button for everything, the wiki with its numbers, and the log" width="1566" height="1290" loading="lazy" decoding="async"></a><a href="../images/publish-dark.webp" class="shot__link only-dark"><img src="../images/publish-dark.webp" alt="The Publish tab: one button for everything, the wiki with its numbers, and the log" width="1566" height="1290" loading="lazy" decoding="async"></a><div class="shot__marks" aria-hidden="true"><span class="shot__mark" style="left:4%;top:46.8%">1</span><span class="shot__mark" style="left:35.3%;top:72.5%">2</span><span class="shot__mark" style="left:46.4%;top:16.6%">3</span></div></div><figcaption>The tab Publish.</figcaption></figure><ol>
+<li><strong>Publish everything</strong> sends the course to every wiki that is switched on.</li>
+<li><strong>A wiki</strong> the course goes to. The switch leaves it out for a while.</li>
+<li><strong>The log</strong> says what was done, line by line. It is kept on the server.</li>
+</ol>
+<h2 id="choosing-where-the-course-goes">Choosing where the course goes<a class="anchor" href="#choosing-where-the-course-goes" aria-label="Link to this section">#</a></h2>
+<div class="steps"><ol>
+<li>Click <strong>Add destination</strong> and pick a wiki from your profile.</li>
+<li>If the book should stand on a shelf, click <strong>fetch list</strong> beside <em>Shelf</em> and choose one.</li>
+<li>Click <strong>Save destinations</strong>.</li>
+</ol>
+</div><p>A course can have several destinations: one wiki for trying things out and the real one, for example, or one for each department. Each gets its own book, its own shelf and its own links.</p>
+<div class="callout callout--important" role="note"><p class="callout__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V2"/><path d="M21 16.5V4.5L18.9348 5.11956C17.0654 5.68038 15.0462 5.42773 13.3726 4.42358C11.8492 3.50954 10.0332 3.21484 8.29895 3.60023L8 3.66667V15.6667L8.29895 15.6002C10.0332 15.2148 11.8492 15.5095 13.3726 16.4236C15.0462 17.4277 17.0654 17.6804 18.9348 17.1196L21 16.5Z"/></svg>Important</p><p>To pause a wiki, use its <strong>switch</strong>. If you <strong>remove</strong> a destination, CourseForge forgets which book it made there, and publishing to it again creates a second one.</p>
+</div>
+<h2 id="publishing">Publishing<a class="anchor" href="#publishing" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Button</th>
+<th>What it sends</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Publish everything</strong></td>
+<td>The book and every chapter and page that is new or has changed</td>
+</tr>
+<tr>
+<td><strong>Book metadata only</strong></td>
+<td>Only the book&#39;s title, description, tags and shelf</td>
+</tr>
+<tr>
+<td><strong>Resolve auto links</strong></td>
+<td>Only pages whose <a href="../auto-links/">links</a> can be completed now</td>
+</tr>
+<tr>
+<td><strong>Force overwrite</strong> (a tick)</td>
+<td>Everything, even what has not changed. It also repairs pages that somebody edited in the wiki</td>
+</tr>
+<tr>
+<td><strong>Publish here</strong>, on one wiki&#39;s card</td>
+<td>The same as the first, for this wiki alone</td>
+</tr>
+</tbody></table>
+</div>
+<p>On the tab <strong>Content</strong> you can publish a single page or chapter.</p>
+<p>Publishing goes on in the background, so you may close the window. Pages without text are left out.</p>
+<h2 id="what-the-numbers-mean">What the numbers mean<a class="anchor" href="#what-the-numbers-mean" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>Published everywhere</strong>: pages that are in every wiki of this course.</li>
+<li><strong>Out of sync</strong>: pages that have changed since they were published. Publish again, and the number goes to zero.</li>
+<li><strong>Never published</strong>: written, but not yet in this wiki.</li>
+</ul>
+<h2 id="good-to-know">Good to know<a class="anchor" href="#good-to-know" aria-label="Link to this section">#</a></h2>
+<p><strong>Publishing again never creates anything twice.</strong> Every book, chapter and page is created once and then updated, so links from outside keep working. If your wiki loses its answer in the middle of creating a page, CourseForge looks for that page before it tries again.</p>
+<p><strong>If something breaks off</strong> - the wiki does not answer, the server restarts - publishing carries on where it stopped, by itself, waiting longer each time. One wiki that is down does not hold up the others.</p>
+<p><strong>Changes made in the wiki are overwritten</strong> the next time that page is sent. Make your changes in CourseForge.</p>
+<p><strong>CourseForge never deletes anything in your wiki.</strong> If you take a published page out of the course, you are shown what is still there, with links, so that you can delete it yourself.</p>
+<p><strong>A page somebody deleted in the wiki</strong> is created again when you publish the next time.</p>
+<div class="callout callout--tip" role="note"><p class="callout__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 17.7131L8.49996 23H15.5L16 17.7131"/><path d="M12 19C15.866 19 19 15.866 19 12C19 8.13401 15.866 5 12 5C8.13401 5 5 8.13401 5 12C5 15.866 8.13401 19 12 19Z"/><path d="M12 1V1.01"/><path d="M23.005 12.005L22.995 12.005"/><path d="M0.994995 12.005L1.005 12.005"/><path d="M19.7817 4.2233L19.7747 4.23037"/><path d="M4.21826 4.22327L4.22533 4.23034"/></svg>Tip</p><p>No wiki, or a reader who prefers files? The tab beside this one gives you the course as <a href="../export/">files to download</a>.</p>
+</div>
+<h2 id="when-it-does-not-work">When it does not work<a class="anchor" href="#when-it-does-not-work" aria-label="Link to this section">#</a></h2>
+<p>The card of the wiki and the log quote the wiki&#39;s own words.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><em>BookStack&#39;s address answered, but not as BookStack&#39;s API does</em></td>
+<td>The address is not quite right, or something in front of the wiki asks for a sign-in. It has to let the server of CourseForge through</td>
+</tr>
+<tr>
+<td>A message about a token or permissions</td>
+<td><a href="../connect-bookstack/#try-it">Your BookStack</a> explains which permission is missing</td>
+</tr>
+<tr>
+<td><em>This course is being published right now</em></td>
+<td>It has already been started - by the scheduler, in another window or by an AI app. Wait until that is done</td>
+</tr>
+<tr>
+<td>It was given up after many tries</td>
+<td>Put the cause right and click <strong>Retry</strong>. It goes on where it stopped</td>
+</tr>
+<tr>
+<td>Diagrams and formulas are shown as text</td>
+<td>Your wiki needs a <a href="../bookstackdev/">look</a></td>
+</tr>
+</tbody></table>
+</div>
+<div class="callout callout--note" role="note"><p class="callout__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m12,17v-5.5c0-.276-.224-.5-.5-.5h-1.5"/><circle cx="12" cy="7.25" r="1.25" fill="currentColor" stroke="none"/></svg>Note</p><p>Without a <a href="../scheduler/">scheduler</a>, publishing is done by the open window, and a yellow note says so. Leave the window open until the log says <em>done</em>.</p>
+</div>
+<h2 id="what-arrives-in-bookstack">What arrives in BookStack<a class="anchor" href="#what-arrives-in-bookstack" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>In CourseForge</th>
+<th>In BookStack</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Title and description of the course</td>
+<td>A book, on the shelf you chose</td>
+</tr>
+<tr>
+<td>A chapter and its goal</td>
+<td>A chapter with a description</td>
+</tr>
+<tr>
+<td>A written page</td>
+<td>A page</td>
+</tr>
+<tr>
+<td>Tags, including inherited ones</td>
+<td>Tags</td>
+</tr>
+<tr>
+<td>References to other pages</td>
+<td>Links</td>
+</tr>
+</tbody></table>
+</div>
+<p>The scopes, the plans, the briefing and what you told the AI stay in CourseForge. They are notes for the writer, not for the reader.</p>
+<details>
+<summary>What happens inside</summary><p>Every item has a fingerprint of exactly what was sent, separately for each wiki. An item whose fingerprint has not changed is skipped. Moving a page to another chapter, or changing the order, sends the new place and not the text.</p>
+<p>Pressing a button writes a <strong>task</strong> down on the server. The scheduler works through it in slices, and every item is recorded before the next one is looked at. Between failed attempts it waits half a minute, one, two, five, ten and then fifteen minutes; after <code>app.task_max_attempts</code> (20) it is given up until you press <strong>Retry</strong>. Two tasks for the same course never run at the same time.</p>
+<p>The <strong>Settings</strong> tab of a course and the tool <code>update_course</code> know only one wiki, because most courses have only one. They change the first destination.</p>
+</details><h2 id="from-an-ai-app">From an AI app<a class="anchor" href="#from-an-ai-app" aria-label="Link to this section">#</a></h2>
+<p><code>set_publish_targets</code>, <code>publish_course</code> (with <code>part: &quot;book&quot;</code> for the book alone), <code>resolve_links</code>, <code>get_publish_status</code> and <code>list_unresolved_links</code>. See the <a href="../mcp-tools/#publishing">list of tools</a>.</p>
+
+</article>
+<footer class="doc-foot"><a href="https://github.com/ZcarecroW/CourseForge/edit/main/docs/pages/publishing.md" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="14" y1="5" x2="19" y2="10"/><path d="m9,20l-6,1,1-6L15.464,3.536c1.381-1.381,3.619-1.381,5,0h0c1.381,1.381,1.381,3.619,0,5l-11.464,11.464Z"/><line x1="16.5" y1="7.5" x2="8" y2="16"/></svg>Edit this page on GitHub</a><span>CourseForge 5.7.0 · MIT licence</span></footer>
+<nav class="pager" aria-label="Previous and next"><a class="pager__prev" href="../typography/"><span><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12L3 12L3.5 12"/><path d="M10 19L3 12L10 5"/></svg>Previous</span><strong>Punctuation</strong></a><a class="pager__next" href="../export/"><span>Next<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12L21 12L20.5 12"/><path d="M14 19L21 12L14 5"/></svg></span><strong>Taking a course with you</strong></a></nav>
+</main>
+<aside class="toc" aria-label="On this page"><p class="toc__title">On this page</p><ul><li class="toc--2"><a href="#choosing-where-the-course-goes">Choosing where the course goes</a></li><li class="toc--2"><a href="#publishing">Publishing</a></li><li class="toc--2"><a href="#what-the-numbers-mean">What the numbers mean</a></li><li class="toc--2"><a href="#good-to-know">Good to know</a></li><li class="toc--2"><a href="#when-it-does-not-work">When it does not work</a></li><li class="toc--2"><a href="#what-arrives-in-bookstack">What arrives in BookStack</a></li><li class="toc--2"><a href="#from-an-ai-app">From an AI app</a></li></ul></aside>
+</div>
+<dialog class="search" aria-label="Search the documentation"><form method="dialog" class="search__box" role="search"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20.5" y1="20.5" x2="15" y2="15"/><circle cx="10" cy="10" r="7"/></svg><input type="search" placeholder="Search the documentation" aria-label="Search" autocomplete="off" spellcheck="false"><button class="search__close" value="close" aria-label="Close search">Esc</button></form><ul class="search__results" role="listbox"></ul><p class="search__hint">Type to search every page. <kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to open.</p></dialog>
+</body>
+</html>

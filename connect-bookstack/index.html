@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your BookStack - CourseForge docs</title>
+<meta name="description" content="What BookStack is, how to get one, and how to give CourseForge permission to publish into it - with every click.">
+<link rel="canonical" href="https://zcarecrow.github.io/CourseForge/connect-bookstack/">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0a0e17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef1f7" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CourseForge">
+<meta property="og:title" content="Your BookStack">
+<meta property="og:description" content="What BookStack is, how to get one, and how to give CourseForge permission to publish into it - with every click.">
+<meta property="og:url" content="https://zcarecrow.github.io/CourseForge/connect-bookstack/">
+<meta property="og:image" content="https://zcarecrow.github.io/CourseForge/images/content-light.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css?v=9336ec371d">
+<script>try{var t=localStorage.getItem('cf-docs-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="../assets/site.js?v=16e7a974b6" defer></script>
+<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".nav a, .pager a, .cards a"},"eagerness":"moderate"}]}</script>
+</head>
+<body data-root="../">
+<a class="skip" href="#main">Skip to the content</a>
+<header class="topbar">
+<button class="topbar__menu" type="button" aria-label="Open the navigation" aria-controls="sidebar" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="5" x2="22" y2="5"/><line x1="2" y1="19" x2="22" y2="19"/></svg></button>
+<a class="brand" href="../"><img src="../favicon.svg" alt="" width="26" height="26"><span>CourseForge</span><span class="brand__docs">Docs</span></a>
+<span class="version" title="The release these pages describe">v5.7.0</span>
+<button class="search-button" type="button" aria-label="Search the documentation" aria-keyshortcuts="Control+K"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20.5" y1="20.5" x2="15" y2="15"/><circle cx="10" cy="10" r="7"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+<nav class="topbar__links" aria-label="Elsewhere"><a href="https://github.com/ZcarecroW/CourseForge" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21L21 17L17 13"/><path d="M11.5 11L15.5 7L11.5 3"/><path d="M3 17H21H20.5"/><path d="M3 12L6.39951 7.75061C6.77906 7.27618 7.35368 7 7.96125 7H15.5H15"/></svg><span>GitHub</span></a><a href="https://github.com/ZcarecroW/CourseForge/releases/latest" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V16.5V16"/><path d="M8.5 13L12 16.5L15.5 13"/><path d="M7 10H4L2 20H22L20 10H17"/></svg><span>Download</span></a></nav>
+<div class="theme" role="group" aria-label="Colour theme"><button type="button" data-theme-set="light" aria-label="Light theme" title="Light"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18C15.3137 18 18 15.3137 18 12C18 8.68629 15.3137 6 12 6C8.68629 6 6 8.68629 6 12C6 15.3137 8.68629 18 12 18Z"/><path d="M12 1V2"/><path d="M12 22V23"/><path d="M23 12L22 12"/><path d="M2 12L1 12"/><path d="M19.7782 4.2218L19.0711 4.92891"/><path d="M4.92893 19.071L4.22183 19.7782"/><path d="M19.7782 19.7782L19.0711 19.0711"/><path d="M4.92893 4.92896L4.22183 4.22185"/></svg></button><button type="button" data-theme-set="auto" aria-label="Follow the system" title="Auto"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17V21"/><path d="M7 21H17"/><path d="M2 6L2 15C2 16.1046 2.89543 17 4 17L20 17C21.1046 17 22 16.1046 22 15L22 6C22 4.89543 21.1046 4 20 4L19 4L4 4C2.89543 4 2 4.89543 2 6Z"/></svg></button><button type="button" data-theme-set="dark" aria-label="Dark theme" title="Dark"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.9309C4 16.9396 8.0596 21 13.0674 21C16.4803 21 19.4528 19.1141 21 16.3273C20.4852 16.4181 19.9554 16.4655 19.4145 16.4655C14.4068 16.4655 10.3472 12.4051 10.3472 7.39637C10.3472 5.80122 10.7589 4.30225 11.4819 3C7.23006 3.74996 4 7.46316 4 11.9309Z"/></svg></button></div>
+</header>
+<div class="shell">
+<nav class="nav" id="sidebar" aria-label="Documentation"><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.001,7h-3.038c-.608,0-1.183.277-1.563.752l-3.602,4.51,4.553,1.089"/><path d="m17,13.999v3.038c0,.608-.277,1.183-.752,1.563l-4.51,3.602-1.089-4.553"/><circle cx="15.5" cy="8.5" r=".5" fill="currentColor" stroke="none"/><path d="m4.402,16.95c-.31.153-.62.372-.918.67-1.161,1.161-1.484,4.38-1.484,4.38,0,0,3.22-.324,4.38-1.484.297-.297.516-.608.67-.918"/><path d="m10.649,17.649c5.762-1.583,10.564-6.504,11.351-15.649-9.145.786-14.067,5.588-15.649,11.351l4.299,4.299Z"/></svg>Start here</p><ul><li><a href="../introduction/">What it is</a></li><li><a href="../quick-start/">Your first course</a></li><li><a href="../how-to/">How do I…?</a></li><li><a href="../costs/">What it costs</a></li><li><a href="../questions/">Questions and answers</a></li><li><a href="../glossary/">Words explained</a></li><li><a href="../troubleshooting/">Something does not work</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V21"/><path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z"/><path d="M7 7H8"/><path d="M7 15H8"/><path d="M7 11H8"/><path d="M16 7H17"/><path d="M16 15H17"/><path d="M16 11H17"/></svg>Set it up</p><ul><li><a href="../installation/">Installing CourseForge</a></li><li><a href="../ai-account/">Your AI account</a></li><li><a href="../connect-bookstack/" aria-current="page">Your BookStack</a></li><li><a href="../scheduler/">The scheduler</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2V18"/><path d="M18 18V22"/><path d="M4 20L4 4C4 2.89543 4.89543 2 6 2L20 2L20 18"/><path d="M20 22H6C4.89543 22 4 21.1046 4 20V20C4 18.8954 4.89543 18 6 18H20"/><path d="M16 7H12V11H16V7Z"/></svg>Make a course</p><ul><li><a href="../interface/">The screens</a></li><li><a href="../outline/">The outline (Structure)</a></li><li><a href="../writing-pages/">Writing pages (Content)</a></li><li><a href="../runs/">Runs and batches</a></li><li><a href="../quality-levels/">Quality levels</a></li><li><a href="../content-details/">What a page contains (Details)</a></li><li><a href="../research/">Research</a></li><li><a href="../profiles/">Profiles</a></li><li><a href="../tags/">Tags</a></li><li><a href="../typography/">Punctuation</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3V3.5"/><path d="M8.5 6.5L12 3L15.5 6.5"/><path d="M7 10H4L2 20H22L20 10H17"/></svg>Publish it</p><ul><li><a href="../publishing/">Publishing</a></li><li><a href="../export/">Export</a></li><li><a href="../auto-links/">Links between pages</a></li><li><a href="../bookstackdev/">Better-looking pages (BookStackDev)</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V23"/><path d="M4 6V10.6667C4.00137 12.1131 4.4636 13.5237 5.32314 14.7043C6.18267 15.885 7.3973 16.7777 8.8 17.2599V20H15.2V17.2599C16.6027 16.7777 17.8173 15.885 18.6769 14.7043C19.5364 13.5237 19.9986 12.1131 20 10.6667V6"/><path d="M2 6H22"/><path d="M16 1V6"/><path d="M8 1V6"/></svg>Use an AI app</p><ul><li><a href="../mcp/">Working from an AI app</a></li><li><a href="../mcp-tools/">MCP tool reference</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.25C21 19 12 22 12 22C12 22 3 19 3 12.25V4.75L12 2.5L21 4.75V12.25Z"/><path d="M12 15.5L8 11.5L12 7.5L16 11.5L12 15.5Z"/></svg>Look after it</p><ul><li><a href="../accounts/">Accounts</a></li><li><a href="../security/">Security</a></li><li><a href="../updates/">Updates</a></li><li><a href="../settings/">Settings</a></li><li><a href="../upgrading/">Coming from an older version</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 17.5L2 12L7.5 6.5"/><path d="M16.5 17.5L22 12L16.5 6.5"/></svg>Behind the scenes</p><ul><li><a href="../changelog/">What is new</a></li><li><a href="../providers/">AI providers</a></li><li><a href="../token-economy/">Tokens and caching</a></li><li><a href="../prompt-library/">The prompt library</a></li><li><a href="../architecture/">Architecture and contributing</a></li></ul></div></nav>
+<div class="nav-scrim" hidden></div>
+<main id="main" class="main">
+<article class="doc">
+<p class="crumbs"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V21"/><path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z"/><path d="M7 7H8"/><path d="M7 15H8"/><path d="M7 11H8"/><path d="M16 7H17"/><path d="M16 15H17"/><path d="M16 11H17"/></svg>Set it up</p>
+<h1>Your BookStack</h1>
+<p class="reader"><span class="reader__for reader__for--everyone"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16.5" cy="4.75" r="2.75"/><path d="m15.553,16.5h6.422c.015-.165.025-.331.025-.5,0-3.038-2.462-5.5-5.5-5.5-.825,0-1.604.187-2.306.512"/><circle cx="7.5" cy="10.25" r="2.75"/><path d="m12.975,22c.015-.165.025-.331.025-.5,0-3.038-2.462-5.5-5.5-5.5s-5.5,2.462-5.5,5.5c0,.169.01.335.025.5h10.95Z"/></svg>For everyone</span><span>4 min to read</span></p>
+<p class="lead">What BookStack is, how to get one, and how to give CourseForge permission to publish into it - with every click.</p>
+<div class="callout callout--short" role="note"><p class="callout__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5128 2H8.15898L5.46667 14H10.9231L10.4667 20.7059L19.5 9.5H12.9667L14.5128 2Z"/></svg>In short</p><p>BookStack is the free program that shows your finished courses to your readers. CourseForge needs three things to publish into it: its address, and an ID and a secret that you create in BookStack once.</p>
+</div>
+<h2 id="what-bookstack-is">What BookStack is<a class="anchor" href="#what-bookstack-is" aria-label="Link to this section">#</a></h2>
+<p><a href="https://www.bookstackapp.com/" rel="noopener">BookStack</a> is a website for reading and writing books, a little like a Wikipedia of your own. It sorts everything into <strong>shelves</strong>, <strong>books</strong>, <strong>chapters</strong> and <strong>pages</strong>, has a search, and lets you decide who may read what.</p>
+<p>CourseForge is the workshop where a course is made. BookStack is the library where people read it.</p>
+<figure class="shot"><div class="shot__frame"><a href="../images/bookstack-light.webp" class="shot__link only-light"><img src="../images/bookstack-light.webp" alt="The finished course as a book in BookStack" width="2040" height="1350" loading="lazy" decoding="async"></a><a href="../images/bookstack-dark.webp" class="shot__link only-dark"><img src="../images/bookstack-dark.webp" alt="The finished course as a book in BookStack" width="2040" height="1350" loading="lazy" decoding="async"></a></div><figcaption>A course that CourseForge has published: one book, five chapters.</figcaption></figure><p>Your readers never see CourseForge, and they need no account there.</p>
+<h2 id="getting-one">Getting one<a class="anchor" href="#getting-one" aria-label="Link to this section">#</a></h2>
+<p><strong>Your organisation may already have one.</strong> Ask whoever looks after your website or your internal documentation.</p>
+<p>If not, there are three ways, from easy to technical:</p>
+<ul>
+<li><strong>Let somebody host it.</strong> Several hosting companies offer BookStack ready to use; search for <em>BookStack hosting</em>.</li>
+<li><strong>Many hosting packages install it with a click</strong>, from a list called <em>Apps</em>, <em>Installatron</em> or <em>Softaculous</em>.</li>
+<li><strong>Install it yourself</strong>, on the same server as CourseForge or on another one. The <a href="https://www.bookstackapp.com/docs/admin/installation/" rel="noopener">BookStack instructions</a> explain how. Besides PHP it needs a MySQL or MariaDB database, which nearly every hosting package includes.</li>
+</ul>
+<p>You can also begin without one. Write the course now and publish it when the BookStack is ready.</p>
+<h2 id="give-courseforge-permission">Give CourseForge permission<a class="anchor" href="#give-courseforge-permission" aria-label="Link to this section">#</a></h2>
+<p>This happens in <strong>BookStack</strong>, not in CourseForge. You need an account there that may create books.</p>
+<div class="steps"><ol>
+<li><p><strong>Open your account settings.</strong> Click your name at the top right, then <strong>My Account</strong>, then <strong>Access &amp; Security</strong> on the left.</p>
+</li>
+<li><p><strong>Create a token.</strong> Find the part called <strong>API Tokens</strong> and click <strong>Create Token</strong>. Give it a name you will recognise, such as <em>CourseForge</em>. The expiry date is optional; after it, CourseForge can no longer publish. Click <strong>Save</strong>.</p>
+</li>
+<li><p><strong>Copy both values.</strong> BookStack now shows a <strong>Token ID</strong> and a <strong>Token Secret</strong>. The secret is shown only this once, so leave the window open until you have pasted it.</p>
+</li>
+</ol>
+</div><div class="callout callout--tip" role="note"><p class="callout__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 17.7131L8.49996 23H15.5L16 17.7131"/><path d="M12 19C15.866 19 19 15.866 19 12C19 8.13401 15.866 5 12 5C8.13401 5 5 8.13401 5 12C5 15.866 8.13401 19 12 19Z"/><path d="M12 1V1.01"/><path d="M23.005 12.005L22.995 12.005"/><path d="M0.994995 12.005L1.005 12.005"/><path d="M19.7817 4.2233L19.7747 4.23037"/><path d="M4.21826 4.22327L4.22533 4.23034"/></svg>Tip</p><p>No part called <em>API Tokens</em>? Then your account is not allowed to use this. An administrator of the BookStack switches it on under <strong>Settings › Roles</strong>: open your role and tick <strong>Access system API</strong>.</p>
+</div>
+<p>For a wiki with many readers, it is cleaner to create a user of its own for this, called <em>CourseForge</em> for example. Its name then appears as the author of the pages. It needs a role that may:</p>
+<ul>
+<li><strong>access the system API</strong>,</li>
+<li><strong>create and edit</strong> books, chapters and pages,</li>
+<li><strong>edit</strong> shelves, if the book is to stand on one.</li>
+</ul>
+<p>It does not have to be an administrator, and it does not need permission to delete anything: CourseForge never deletes in your wiki.</p>
+<h2 id="put-it-into-courseforge">Put it into CourseForge<a class="anchor" href="#put-it-into-courseforge" aria-label="Link to this section">#</a></h2>
+<p>Open <strong>Profiles</strong>, choose your profile, and stay on the tab <strong>Accounts</strong>.</p>
+<figure class="shot shot--narrow"><div class="shot__frame"><a href="../images/bookstack-account-light.webp" class="shot__link only-light"><img src="../images/bookstack-account-light.webp" alt="The BookStack instances part of a profile, with one wiki" width="618" height="846" loading="lazy" decoding="async"></a><a href="../images/bookstack-account-dark.webp" class="shot__link only-dark"><img src="../images/bookstack-account-dark.webp" alt="The BookStack instances part of a profile, with one wiki" width="618" height="846" loading="lazy" decoding="async"></a><div class="shot__marks" aria-hidden="true"><span class="shot__mark" style="left:81.4%;top:4.3%">1</span><span class="shot__mark" style="left:91.7%;top:25.7%">2</span><span class="shot__mark" style="left:49.3%;top:34.4%">3</span><span class="shot__mark" style="left:91.7%;top:34.4%">4</span><span class="shot__mark" style="left:91.7%;top:52.4%">5</span></div></div><figcaption>The BookStack part of a profile.</figcaption></figure><ol>
+<li>Click <strong>Add</strong>.</li>
+<li>The address of your BookStack, as you see it in the browser: <code>https://wiki.example.com</code>.</li>
+<li>The <strong>Token ID</strong>.</li>
+<li>The <strong>Token Secret</strong>.</li>
+<li>An optional extra: a <a class="term" href="../glossary/#look" data-tip="A set of extras that makes a wiki show coloured code, diagrams and formulas. You switch it on with one line of text. See Better-looking pages.">look</a> that shows diagrams and program code nicely. You can choose it later.</li>
+</ol>
+<p>Give the entry a name, so that you can tell several wikis apart, and click <strong>Save</strong> at the top.</p>
+<h2 id="try-it">Try it<a class="anchor" href="#try-it" aria-label="Link to this section">#</a></h2>
+<p>Open a course and go to the tab <strong>Publish</strong>. Click <strong>Add destination</strong> and choose your wiki. Then click <strong>fetch list</strong> beside <em>Shelf</em>.</p>
+<ul>
+<li><strong>You can pick one of your shelves</strong>, or none if there are none: the connection works. Click <strong>Save destinations</strong>.</li>
+<li><strong>An error appears</strong> instead: look it up here.</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><em>The owner of the used API token does not have permission</em></td>
+<td>The user in BookStack may not use the API. Tick <strong>Access system API</strong> for the role</td>
+</tr>
+<tr>
+<td><em>No matching API token was found</em>, <em>the secret provided is incorrect</em></td>
+<td>The Token ID or the secret is not complete. Create a new token and paste both again</td>
+</tr>
+<tr>
+<td><em>Could not resolve host</em>, <em>not found</em></td>
+<td>The address is misspelt. Copy it from the browser&#39;s address bar, up to the end of the domain</td>
+</tr>
+<tr>
+<td>It takes a long time, then <em>timed out</em></td>
+<td>A firewall is in between. The server of CourseForge must be able to reach the server of BookStack</td>
+</tr>
+<tr>
+<td><em>certificate</em></td>
+<td>The wiki&#39;s https certificate is out of date or was made by yourself. The <a href="../troubleshooting/">troubleshooting page</a> has the details</td>
+</tr>
+</tbody></table>
+</div>
+<h2 id="good-to-know">Good to know<a class="anchor" href="#good-to-know" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>Publishing again updates</strong> the same book. Nothing is created twice.</li>
+<li><strong>Changes made by hand in BookStack</strong> are overwritten the next time that page is sent. Change pages in CourseForge, or in BookStack, but not both.</li>
+<li><strong>Deleting stays with you.</strong> If you remove a page from a course, CourseForge tells you that it is still in the wiki and gives you the link.</li>
+<li><strong>Several wikis</strong> are no problem: add each one here, and choose in every course where it goes.</li>
+</ul>
+
+</article>
+<footer class="doc-foot"><a href="https://github.com/ZcarecroW/CourseForge/edit/main/docs/pages/connect-bookstack.md" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="14" y1="5" x2="19" y2="10"/><path d="m9,20l-6,1,1-6L15.464,3.536c1.381-1.381,3.619-1.381,5,0h0c1.381,1.381,1.381,3.619,0,5l-11.464,11.464Z"/><line x1="16.5" y1="7.5" x2="8" y2="16"/></svg>Edit this page on GitHub</a><span>CourseForge 5.7.0 · MIT licence</span></footer>
+<nav class="pager" aria-label="Previous and next"><a class="pager__prev" href="../ai-account/"><span><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12L3 12L3.5 12"/><path d="M10 19L3 12L10 5"/></svg>Previous</span><strong>Your AI account</strong></a><a class="pager__next" href="../scheduler/"><span>Next<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12L21 12L20.5 12"/><path d="M14 19L21 12L14 5"/></svg></span><strong>The scheduler</strong></a></nav>
+</main>
+<aside class="toc" aria-label="On this page"><p class="toc__title">On this page</p><ul><li class="toc--2"><a href="#what-bookstack-is">What BookStack is</a></li><li class="toc--2"><a href="#getting-one">Getting one</a></li><li class="toc--2"><a href="#give-courseforge-permission">Give CourseForge permission</a></li><li class="toc--2"><a href="#put-it-into-courseforge">Put it into CourseForge</a></li><li class="toc--2"><a href="#try-it">Try it</a></li><li class="toc--2"><a href="#good-to-know">Good to know</a></li></ul></aside>
+</div>
+<dialog class="search" aria-label="Search the documentation"><form method="dialog" class="search__box" role="search"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20.5" y1="20.5" x2="15" y2="15"/><circle cx="10" cy="10" r="7"/></svg><input type="search" placeholder="Search the documentation" aria-label="Search" autocomplete="off" spellcheck="false"><button class="search__close" value="close" aria-label="Close search">Esc</button></form><ul class="search__results" role="listbox"></ul><p class="search__hint">Type to search every page. <kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to open.</p></dialog>
+</body>
+</html>

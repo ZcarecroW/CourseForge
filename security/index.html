@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security - CourseForge docs</title>
+<meta name="description" content="Why CourseForge checks its own server before it stores a key, what to do when the check does not pass, and everything that protects your installation.">
+<link rel="canonical" href="https://zcarecrow.github.io/CourseForge/security/">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0a0e17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef1f7" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CourseForge">
+<meta property="og:title" content="Security">
+<meta property="og:description" content="Why CourseForge checks its own server before it stores a key, what to do when the check does not pass, and everything that protects your installation.">
+<meta property="og:url" content="https://zcarecrow.github.io/CourseForge/security/">
+<meta property="og:image" content="https://zcarecrow.github.io/CourseForge/images/content-light.webp">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css?v=9336ec371d">
+<script>try{var t=localStorage.getItem('cf-docs-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="../assets/site.js?v=16e7a974b6" defer></script>
+<script type="speculationrules">{"prefetch":[{"where":{"selector_matches":".nav a, .pager a, .cards a"},"eagerness":"moderate"}]}</script>
+</head>
+<body data-root="../">
+<a class="skip" href="#main">Skip to the content</a>
+<header class="topbar">
+<button class="topbar__menu" type="button" aria-label="Open the navigation" aria-controls="sidebar" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="5" x2="22" y2="5"/><line x1="2" y1="19" x2="22" y2="19"/></svg></button>
+<a class="brand" href="../"><img src="../favicon.svg" alt="" width="26" height="26"><span>CourseForge</span><span class="brand__docs">Docs</span></a>
+<span class="version" title="The release these pages describe">v5.7.0</span>
+<button class="search-button" type="button" aria-label="Search the documentation" aria-keyshortcuts="Control+K"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20.5" y1="20.5" x2="15" y2="15"/><circle cx="10" cy="10" r="7"/></svg><span>Search</span><kbd>Ctrl K</kbd></button>
+<nav class="topbar__links" aria-label="Elsewhere"><a href="https://github.com/ZcarecroW/CourseForge" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21L21 17L17 13"/><path d="M11.5 11L15.5 7L11.5 3"/><path d="M3 17H21H20.5"/><path d="M3 12L6.39951 7.75061C6.77906 7.27618 7.35368 7 7.96125 7H15.5H15"/></svg><span>GitHub</span></a><a href="https://github.com/ZcarecroW/CourseForge/releases/latest" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V16.5V16"/><path d="M8.5 13L12 16.5L15.5 13"/><path d="M7 10H4L2 20H22L20 10H17"/></svg><span>Download</span></a></nav>
+<div class="theme" role="group" aria-label="Colour theme"><button type="button" data-theme-set="light" aria-label="Light theme" title="Light"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18C15.3137 18 18 15.3137 18 12C18 8.68629 15.3137 6 12 6C8.68629 6 6 8.68629 6 12C6 15.3137 8.68629 18 12 18Z"/><path d="M12 1V2"/><path d="M12 22V23"/><path d="M23 12L22 12"/><path d="M2 12L1 12"/><path d="M19.7782 4.2218L19.0711 4.92891"/><path d="M4.92893 19.071L4.22183 19.7782"/><path d="M19.7782 19.7782L19.0711 19.0711"/><path d="M4.92893 4.92896L4.22183 4.22185"/></svg></button><button type="button" data-theme-set="auto" aria-label="Follow the system" title="Auto"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17V21"/><path d="M7 21H17"/><path d="M2 6L2 15C2 16.1046 2.89543 17 4 17L20 17C21.1046 17 22 16.1046 22 15L22 6C22 4.89543 21.1046 4 20 4L19 4L4 4C2.89543 4 2 4.89543 2 6Z"/></svg></button><button type="button" data-theme-set="dark" aria-label="Dark theme" title="Dark"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.9309C4 16.9396 8.0596 21 13.0674 21C16.4803 21 19.4528 19.1141 21 16.3273C20.4852 16.4181 19.9554 16.4655 19.4145 16.4655C14.4068 16.4655 10.3472 12.4051 10.3472 7.39637C10.3472 5.80122 10.7589 4.30225 11.4819 3C7.23006 3.74996 4 7.46316 4 11.9309Z"/></svg></button></div>
+</header>
+<div class="shell">
+<nav class="nav" id="sidebar" aria-label="Documentation"><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10.001,7h-3.038c-.608,0-1.183.277-1.563.752l-3.602,4.51,4.553,1.089"/><path d="m17,13.999v3.038c0,.608-.277,1.183-.752,1.563l-4.51,3.602-1.089-4.553"/><circle cx="15.5" cy="8.5" r=".5" fill="currentColor" stroke="none"/><path d="m4.402,16.95c-.31.153-.62.372-.918.67-1.161,1.161-1.484,4.38-1.484,4.38,0,0,3.22-.324,4.38-1.484.297-.297.516-.608.67-.918"/><path d="m10.649,17.649c5.762-1.583,10.564-6.504,11.351-15.649-9.145.786-14.067,5.588-15.649,11.351l4.299,4.299Z"/></svg>Start here</p><ul><li><a href="../introduction/">What it is</a></li><li><a href="../quick-start/">Your first course</a></li><li><a href="../how-to/">How do I…?</a></li><li><a href="../costs/">What it costs</a></li><li><a href="../questions/">Questions and answers</a></li><li><a href="../glossary/">Words explained</a></li><li><a href="../troubleshooting/">Something does not work</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3V21"/><path d="M19 3H5C3.89543 3 3 3.89543 3 5V19C3 20.1046 3.89543 21 5 21H19C20.1046 21 21 20.1046 21 19V5C21 3.89543 20.1046 3 19 3Z"/><path d="M7 7H8"/><path d="M7 15H8"/><path d="M7 11H8"/><path d="M16 7H17"/><path d="M16 15H17"/><path d="M16 11H17"/></svg>Set it up</p><ul><li><a href="../installation/">Installing CourseForge</a></li><li><a href="../ai-account/">Your AI account</a></li><li><a href="../connect-bookstack/">Your BookStack</a></li><li><a href="../scheduler/">The scheduler</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2V18"/><path d="M18 18V22"/><path d="M4 20L4 4C4 2.89543 4.89543 2 6 2L20 2L20 18"/><path d="M20 22H6C4.89543 22 4 21.1046 4 20V20C4 18.8954 4.89543 18 6 18H20"/><path d="M16 7H12V11H16V7Z"/></svg>Make a course</p><ul><li><a href="../interface/">The screens</a></li><li><a href="../outline/">The outline (Structure)</a></li><li><a href="../writing-pages/">Writing pages (Content)</a></li><li><a href="../runs/">Runs and batches</a></li><li><a href="../quality-levels/">Quality levels</a></li><li><a href="../content-details/">What a page contains (Details)</a></li><li><a href="../research/">Research</a></li><li><a href="../profiles/">Profiles</a></li><li><a href="../tags/">Tags</a></li><li><a href="../typography/">Punctuation</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3V3.5"/><path d="M8.5 6.5L12 3L15.5 6.5"/><path d="M7 10H4L2 20H22L20 10H17"/></svg>Publish it</p><ul><li><a href="../publishing/">Publishing</a></li><li><a href="../export/">Export</a></li><li><a href="../auto-links/">Links between pages</a></li><li><a href="../bookstackdev/">Better-looking pages (BookStackDev)</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V23"/><path d="M4 6V10.6667C4.00137 12.1131 4.4636 13.5237 5.32314 14.7043C6.18267 15.885 7.3973 16.7777 8.8 17.2599V20H15.2V17.2599C16.6027 16.7777 17.8173 15.885 18.6769 14.7043C19.5364 13.5237 19.9986 12.1131 20 10.6667V6"/><path d="M2 6H22"/><path d="M16 1V6"/><path d="M8 1V6"/></svg>Use an AI app</p><ul><li><a href="../mcp/">Working from an AI app</a></li><li><a href="../mcp-tools/">MCP tool reference</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.25C21 19 12 22 12 22C12 22 3 19 3 12.25V4.75L12 2.5L21 4.75V12.25Z"/><path d="M12 15.5L8 11.5L12 7.5L16 11.5L12 15.5Z"/></svg>Look after it</p><ul><li><a href="../accounts/">Accounts</a></li><li><a href="../security/" aria-current="page">Security</a></li><li><a href="../updates/">Updates</a></li><li><a href="../settings/">Settings</a></li><li><a href="../upgrading/">Coming from an older version</a></li></ul></div><div class="nav__group"><p class="nav__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 17.5L2 12L7.5 6.5"/><path d="M16.5 17.5L22 12L16.5 6.5"/></svg>Behind the scenes</p><ul><li><a href="../changelog/">What is new</a></li><li><a href="../providers/">AI providers</a></li><li><a href="../token-economy/">Tokens and caching</a></li><li><a href="../prompt-library/">The prompt library</a></li><li><a href="../architecture/">Architecture and contributing</a></li></ul></div></nav>
+<div class="nav-scrim" hidden></div>
+<main id="main" class="main">
+<article class="doc">
+<p class="crumbs"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.25C21 19 12 22 12 22C12 22 3 19 3 12.25V4.75L12 2.5L21 4.75V12.25Z"/><path d="M12 15.5L8 11.5L12 7.5L16 11.5L12 15.5Z"/></svg>Look after it</p>
+<h1>Security</h1>
+<p class="reader"><span class="reader__for reader__for--administrator"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.25C21 19 12 22 12 22C12 22 3 19 3 12.25V4.75L12 2.5L21 4.75V12.25Z"/><path d="M12 15.5L8 11.5L12 7.5L16 11.5L12 15.5Z"/></svg>For whoever runs the server</span><span>8 min to read</span></p>
+<p class="lead">Why CourseForge checks its own server before it stores a key, what to do when the check does not pass, and everything that protects your installation.</p>
+<div class="callout callout--short" role="note"><p class="callout__title"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5128 2H8.15898L5.46667 14H10.9231L10.4667 20.7059L19.5 9.5H12.9667L14.5128 2Z"/></svg>In short</p><p>CourseForge stores keys that cost money if somebody steals them. So it first checks whether its private files can be reached from outside, and takes no key until they cannot. On most web hosts the check passes by itself. If it does not, the screen shows what to paste where.</p>
+</div>
+<figure class="shot"><div class="shot__frame"><a href="../images/security-check-light.webp" class="shot__link only-light"><img src="../images/security-check-light.webp" alt="The Security screen after the check: this server keeps its private files private" width="1566" height="960" loading="lazy" decoding="async"></a><a href="../images/security-check-dark.webp" class="shot__link only-dark"><img src="../images/security-check-dark.webp" alt="The Security screen after the check: this server keeps its private files private" width="1566" height="960" loading="lazy" decoding="async"></a><div class="shot__marks" aria-hidden="true"><span class="shot__mark" style="left:97.3%;top:17.9%">1</span><span class="shot__mark" style="left:86.3%;top:2.5%">2</span><span class="shot__mark" style="left:97.3%;top:50.9%">3</span></div></div><figcaption>The check has passed.</figcaption></figure><ol>
+<li>The result.</li>
+<li>Repeats the check, for example after you have changed something on the server.</li>
+<li>What CourseForge has found out about this server.</li>
+</ol>
+<h2 id="what-the-results-mean">What the results mean<a class="anchor" href="#what-the-results-mean" aria-label="Link to this section">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>The screen says</th>
+<th>What it means</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>This server keeps its private files private</strong></td>
+<td>Everything is fine. Keys may be stored</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td><strong>This server hands out its private files</strong></td>
+<td>Anybody who guesses the address can read your files</td>
+<td>Follow the instructions below, then <strong>Check again</strong>. If keys were already stored, create new ones with your AI company and in BookStack</td>
+</tr>
+<tr>
+<td><strong>The verdict could not be taken</strong></td>
+<td>The server cannot reach its own address. Some web hosts do not allow it</td>
+<td>Enter the right address under <strong>Settings › General › Public address</strong>, and check again</td>
+</tr>
+<tr>
+<td><strong>Nobody has checked yet</strong></td>
+<td>The check has not run so far</td>
+<td>Click <strong>Check again</strong></td>
+</tr>
+</tbody></table>
+</div>
+<p>As long as the check has not passed, fields for keys are grey and marked in red, and a banner stands at the top of every screen. Everything else works. Keys that are already stored go on working too.</p>
+<p>The check is repeated every six hours if there is a <a class="term" href="../glossary/#scheduler" data-tip="A clock on the server that wakes CourseForge up once a minute. It is what lets writing and publishing go on after you have closed the browser. See The scheduler.">scheduler</a>, because a server can be changed later.</p>
+<h2 id="if-it-does-not-pass">If it does not pass<a class="anchor" href="#if-it-does-not-pass" aria-label="Link to this section">#</a></h2>
+<p>Every web server needs to be told that some folders are not for the public. The kind called <strong>Apache</strong> or <strong>LiteSpeed</strong>, which most hosting companies use, reads that from files CourseForge brings along. Others do not.</p>
+<div class="steps"><ol>
+<li>Open <strong>Security</strong> and scroll down to the instructions. CourseForge has recognised the server and shows the right text for it. If it is wrong - behind a proxy, for example - choose another one above it.</li>
+<li>Send that text to your web host&#39;s support, with the sentence: <em>&quot;Please add this to the configuration of my website.&quot;</em> Or do it yourself, if you have access.</li>
+<li>Click <strong>Check again</strong>.</li>
+</ol>
+</div><p><strong>Can your host not do this?</strong> Then there is a way that works on every server: put the folder <code>data</code> <a href="#the-safest-arrangement">outside the public part</a> of the website.</p>
+<h3 id="accepting-the-risk">Accepting the risk<a class="anchor" href="#accepting-the-risk" aria-label="Link to this section">#</a></h3>
+<p>If you have made sure in another way that nobody can reach the files - by typing <code>https://your-website.com/data/app.sqlite</code> into a browser and getting an error, for example - you can take the responsibility at the bottom of the screen. You type in a code that is shown there. It is recorded with your name, and you can take it back.</p>
+<h2 id="what-you-can-do-yourself">What you can do yourself<a class="anchor" href="#what-you-can-do-yourself" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>Use https.</strong> Without it, passwords and keys travel readable through the network. Every web host offers it, usually for free.</li>
+<li><strong>Install updates</strong> when they appear. See <a href="../updates/">Updates</a>.</li>
+<li><strong>Keep PHP up to date.</strong> See <a href="#the-php-floor">below</a>. It is a setting at your web host, often one click.</li>
+<li><strong>Give your AI key a limit.</strong> Then even the worst case has a price. See <a href="../ai-account/#set-a-limit">Set a limit</a>.</li>
+<li><strong>Give every person an account of their own</strong>, and close it when they leave.</li>
+<li><strong>Treat backups like keys.</strong> The folder <code>data</code> contains your AI keys in readable form.</li>
+</ul>
+<p>The rest of this page is for whoever runs the server.</p>
+<h2 id="the-safest-arrangement">The safest arrangement<a class="anchor" href="#the-safest-arrangement" aria-label="Link to this section">#</a></h2>
+<p>Everything worth protecting is in <code>data/</code>: the database with all password hashes and, in plain text, every AI key and wiki token. Point CourseForge at a folder that the web server does not serve at all, and there is nothing left to refuse:</p>
+<div class="code"><div class="code__bar"><span class="code__lang">Apache</span><button class="code__copy" type="button" aria-label="Copy to clipboard"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 1H19"/><path d="M21 5H3V22H21V5Z"/></svg><span>Copy</span></button></div><pre class="shiki" tabindex="0"><code><span class="line"><span class="k5">SetEnv</span><span class="k4"> COURSEFORGE_DATA_DIR /var/lib/courseforge</span></span></code></pre></div>
+<div class="code"><div class="code__bar"><span class="code__lang">nginx</span><button class="code__copy" type="button" aria-label="Copy to clipboard"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 1H19"/><path d="M21 5H3V22H21V5Z"/></svg><span>Copy</span></button></div><pre class="shiki" tabindex="0"><code><span class="line"><span class="k5">fastcgi_param </span><span class="k4">COURSEFORGE_DATA_DIR /var/lib/courseforge;</span></span></code></pre></div>
+<p>The command line needs it too: <code>COURSEFORGE_DATA_DIR=/var/lib/courseforge php tools/cron.php</code>. Move the existing folder there before you switch. Then only <code>index.html</code>, <code>assets/</code>, <code>api/</code>, <code>cron.php</code> and <code>bs.php</code> have to be public. The check recognises this arrangement and then asks only for what is still in the public part.</p>
+<h2 id="serving-it-somewhere-other-than-apache">Serving it somewhere other than Apache<a class="anchor" href="#serving-it-somewhere-other-than-apache" aria-label="Link to this section">#</a></h2>
+<p><strong>nginx, Caddy, IIS and PHP&#39;s built-in server ignore <code>.htaccess</code> entirely.</strong> On those you reproduce the protection yourself. The screen <strong>Security</strong> hands out the text for each, with the folder CourseForge is in already filled in; below it stands for an installation at the top of its own domain. For one in a folder, put that folder in front of every path: <code>/courseforge/data/</code> instead of <code>/data/</code>.</p>
+<p>The shipped rules do five things:</p>
+<ol>
+<li>route <code>/api/…</code> to <code>api/index.php</code>, and <code>/mcp</code> to <code>api/mcp.php</code>;</li>
+<li>leave <code>api/mcp.php</code> alone - it is a second front door with its own authentication;</li>
+<li>deny all access to <code>data/</code>, <code>config/</code>, <code>src/</code>, <code>tools/</code> and <code>tests/</code>, and to everything whose name begins with a dot;</li>
+<li>deny databases, configuration, logs, archives, keys and left-over copies everywhere, by their ending: <code>*.sqlite</code>, <code>*.json</code>, <code>*.ini</code>, <code>*.txt</code>, <code>*.zip</code>, <code>*.bak</code>, <code>*.pem</code> and the others in the lists below;</li>
+<li>re-expose the <code>Authorization</code> header, which Apache drops under CGI/FastCGI - without it every MCP request looks unauthenticated.</li>
+</ol>
+<p><code>.php</code> is deliberately not on the deny list, because the application is made of PHP files. Routing itself is optional - the app calls <code>api/index.php?r=&lt;route&gt;</code> and works with no rewrite rules at all - but the directory and file-type protection is not.</p>
+<h3 id="nginx">nginx<a class="anchor" href="#nginx" aria-label="Link to this section">#</a></h3>
+<div class="code"><div class="code__bar"><span class="code__lang">nginx</span><button class="code__copy" type="button" aria-label="Copy to clipboard"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 1H19"/><path d="M21 5H3V22H21V5Z"/></svg><span>Copy</span></button></div><pre class="shiki" tabindex="0"><code><span class="line"><span class="k7"># Block the private directories outright</span></span>
+<span class="line"><span class="k5">location</span><span class="k5"> ^~</span><span class="k1"> /data/   </span><span class="k4">{</span><span class="k5"> deny </span><span class="k3">all</span><span class="k4">; </span><span class="k5">return</span><span class="k3"> 403</span><span class="k4">; }</span></span>
+<span class="line"><span class="k5">location</span><span class="k5"> ^~</span><span class="k1"> /config/ </span><span class="k4">{</span><span class="k5"> deny </span><span class="k3">all</span><span class="k4">; </span><span class="k5">return</span><span class="k3"> 403</span><span class="k4">; }</span></span>
+<span class="line"><span class="k5">location</span><span class="k5"> ^~</span><span class="k1"> /src/    </span><span class="k4">{</span><span class="k5"> deny </span><span class="k3">all</span><span class="k4">; </span><span class="k5">return</span><span class="k3"> 403</span><span class="k4">; }</span></span>
+<span class="line"><span class="k5">location</span><span class="k5"> ^~</span><span class="k1"> /tools/  </span><span class="k4">{</span><span class="k5"> deny </span><span class="k3">all</span><span class="k4">; </span><span class="k5">return</span><span class="k3"> 403</span><span class="k4">; }</span></span>
+<span class="line"><span class="k5">location</span><span class="k5"> ^~</span><span class="k1"> /tests/  </span><span class="k4">{</span><span class="k5"> deny </span><span class="k3">all</span><span class="k4">; </span><span class="k5">return</span><span class="k3"> 403</span><span class="k4">; }</span></span>
+<span class="line"><span class="k5">location</span><span class="k5"> ~</span><span class="k1"> /\.(?!well-known) </span><span class="k4">{</span><span class="k5"> deny </span><span class="k3">all</span><span class="k4">; </span><span class="k5">return</span><span class="k3"> 403</span><span class="k4">; }</span></span>
+<span class="line"></span>
+<span class="line"><span class="k7"># Block sensitive file types anywhere. .txt is here for INVITE-CODE.txt.</span></span>
+<span class="line"><span class="k5">location</span><span class="k5"> ~*</span><span class="k1"> \.(sqlite|sqlite3|sqlite-wal|sqlite-shm|sqlite-journal|db|db-wal|db-shm|json|md|log|ini|txt|zip|tar|gz|bak|sql|sh|tmp|imported|new|old|orig|save|swp|pem|key|ppk|p12|pfx)$ </span><span class="k4">{</span></span>
+<span class="line"><span class="k5">    deny </span><span class="k3">all</span><span class="k4">; </span><span class="k5">return</span><span class="k3"> 403</span><span class="k4">;</span></span>
+<span class="line"><span class="k4">}</span></span>
+<span class="line"></span>
+<span class="line"><span class="k7"># API front controller. The regex location below matches .php first, so</span></span>
+<span class="line"><span class="k7"># api/mcp.php is handed to PHP rather than routed into index.php.</span></span>
+<span class="line"><span class="k5">location</span><span class="k2"> /api/ </span><span class="k4">{</span></span>
+<span class="line"><span class="k5">    try_files </span><span class="k4">$uri /api/index.php$is_args$args;</span></span>
+<span class="line"><span class="k4">}</span></span>
+<span class="line"></span>
+<span class="line"><span class="k5">location</span><span class="k5"> =</span><span class="k1"> /mcp </span><span class="k4">{ </span><span class="k5">rewrite</span><span class="k4"> ^ /api/mcp.php </span><span class="k5">last</span><span class="k4">; }</span></span>
+<span class="line"></span>
+<span class="line"><span class="k5">location</span><span class="k5"> ~</span><span class="k1"> \.php$ </span><span class="k4">{</span></span>
+<span class="line"><span class="k5">    include </span><span class="k4">fastcgi_params;</span></span>
+<span class="line"><span class="k5">    fastcgi_pass </span><span class="k4">unix:/run/php/php-fpm.sock;</span></span>
+<span class="line"><span class="k5">    fastcgi_param </span><span class="k4">SCRIPT_FILENAME $document_root$fastcgi_script_name;</span></span>
+<span class="line"><span class="k5">    fastcgi_read_timeout </span><span class="k3">1800</span><span class="k4">;          </span><span class="k7"># a page generation may take minutes</span></span>
+<span class="line"><span class="k4">}</span></span></code></pre></div>
+<h3 id="caddy">Caddy<a class="anchor" href="#caddy" aria-label="Link to this section">#</a></h3>
+<div class="code"><div class="code__bar"><span class="code__lang">Caddyfile</span><button class="code__copy" type="button" aria-label="Copy to clipboard"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 1H19"/><path d="M21 5H3V22H21V5Z"/></svg><span>Copy</span></button></div><pre class="shiki" tabindex="0"><code><span class="line">courseforge.example.com {</span>
+<span class="line">    root * /var/www/courseforge</span>
+<span class="line"></span>
+<span class="line">    @privateDirs path /data/* /config/* /src/* /tools/* /tests/* /.git/*</span>
+<span class="line">    respond @privateDirs 403</span>
+<span class="line"></span>
+<span class="line">    @privateFiles path *.sqlite *.sqlite3 *.sqlite-wal *.sqlite-shm *.sqlite-journal *.db *.db-wal *.db-shm *.json *.md *.log *.ini *.txt *.zip *.tar *.gz *.bak *.sql *.sh *.tmp *.imported *.new *.old *.orig *.save *.swp *.pem *.key *.ppk *.p12 *.pfx /.htaccess /.user.ini</span>
+<span class="line">    respond @privateFiles 403</span>
+<span class="line"></span>
+<span class="line">    rewrite /mcp /api/mcp.php</span>
+<span class="line">    php_fastcgi unix//run/php/php-fpm.sock</span>
+<span class="line">    file_server</span>
+<span class="line">}</span></code></pre></div>
+<h3 id="iis">IIS<a class="anchor" href="#iis" aria-label="Link to this section">#</a></h3>
+<p>IIS needs a <code>web.config</code> that lists the directories as <code>hiddenSegments</code> and the endings as forbidden <code>fileExtensions</code>. The screen <strong>Security</strong> shows the whole file, ready to copy. IIS does not read <code>.htaccess</code>, so nothing is protected until it is there.</p>
+<h3 id="phps-built-in-server">PHP&#39;s built-in server<a class="anchor" href="#phps-built-in-server" aria-label="Link to this section">#</a></h3>
+<p><code>tools/router-dev.php</code> refuses the same files the shipped <code>.htaccess</code> does. It is meant for trying things out on your own computer, not for serving anybody else.</p>
+<h2 id="the-data-directory-guards-itself">The data directory guards itself<a class="anchor" href="#the-data-directory-guards-itself" aria-label="Link to this section">#</a></h2>
+<p>The release ships <code>data/.htaccess</code>, which denies everything in that directory. Because there are ordinary ways to end up without it - PHP creating a missing directory empty, an update never writing into <code>data/</code>, a deploy tool that skips <code>data/</code> - CourseForge writes the file itself, from a constant in the code, on the way to opening the database. A file already there is left alone, including one you edited. A missing <code>data/.htaccess</code> is therefore reported as a <strong>failure</strong> by the installation check: it can only mean PHP was refused permission to write it.</p>
+<h2 id="the-php-floor">The PHP floor<a class="anchor" href="#the-php-floor" aria-label="Link to this section">#</a></h2>
+<p>CourseForge needs <strong>PHP 8.5.13 or newer</strong>; every 8.6 qualifies. That is about security, not about features:</p>
+<ul>
+<li><strong>21 October 2026</strong> - PHP fixed CVE-2026-109618 and CVE-2026-109619 (CVSS 9.2): unauthenticated remote code execution through PHP-FPM, Apache mod_php, php-cgi, FrankenPHP and LiteSpeed, reached while the request is still being parsed - before a line of CourseForge, or of any other application, runs. Fixed in 8.5.12, 8.4.27, 8.3.36 and 8.2.35.</li>
+<li><strong>19 November 2026</strong> - a further security release whose highest severity was critical (among the issues reported: CVE-2026-129289 in PHP-FPM and CVE-2026-115560 in sessions). Fixed in 8.5.13, 8.4.28, 8.3.37, 8.2.36 and 8.6.0.</li>
+<li><strong>PHP 8.1</strong> has been end of life since the end of 2025 and received none of the November fixes. <strong>PHP 8.2</strong> reaches end of life on 31 December 2026.</li>
+</ul>
+<p>So the patch release matters, not the branch: 8.5.0 to 8.5.12 are as exposed as 8.1. Below the floor, <strong>Settings › Installation check</strong> (and <code>php tools/diagnose.php</code>) reports a <strong>failure</strong> that names the vulnerabilities. CourseForge keeps running there on purpose: refusing to start would not protect the server - the attack happens before CourseForge is reached - and would lock you out of the screen that tells you what to do. Updating CourseForge does not close the hole; upgrading PHP on the server does. Ask your host, or choose the PHP version in its control panel. Until then, PHP&#39;s own advice for the October issues is <code>session.upload_progress.enabled = 0</code> in <code>php.ini</code> or the FPM pool (not <code>.user.ini</code>), see <a href="https://www.php.net/archive/2026.php" rel="noopener">php.net</a>.</p>
+<p>The updater reads the floor of a release before it installs it and refuses one that needs a newer PHP than the server runs, so an update never lands on a server it does not support.</p>
+<h2 id="hardening-applied-regardless-of-the-server">Hardening applied regardless of the server<a class="anchor" href="#hardening-applied-regardless-of-the-server" aria-label="Link to this section">#</a></h2>
+<ul>
+<li><strong>Sessions:</strong> the cookie is <code>HttpOnly</code>, <code>SameSite=Lax</code>, scoped to the install directory, and <code>Secure</code> whenever HTTPS is detected (including behind a proxy that sets <code>X-Forwarded-Proto</code>). Strict mode, so a made-up session id is never adopted; the id is renewed on sign-in and on a password change.</li>
+<li><strong>The check itself</strong> asks for each file at the public address, reads a few kilobytes and looks for something only that file contains, so that a friendly error page is not taken for a leak.</li>
+<li><strong>Requests:</strong> every non-GET request needs a CSRF token; bodies above 16 MB are refused before they are read.</li>
+<li><strong>Headers:</strong> every response sends <code>X-Content-Type-Options: nosniff</code> and <code>Cache-Control: no-store</code>; on Apache also <code>X-Frame-Options: SAMEORIGIN</code>, <code>Referrer-Policy: same-origin</code> and a <code>Content-Security-Policy</code> of <code>frame-ancestors &#39;self&#39;; base-uri &#39;none&#39;; object-src &#39;none&#39;; form-action &#39;self&#39;</code>. A <code>script-src</code> is deliberately not sent: the import map is inline and changes every release, and Vue&#39;s runtime template compiler needs <code>&#39;unsafe-eval&#39;</code>.</li>
+<li><strong>Outbound addresses</strong> a profile carries are vetted before they are stored: <code>http</code> or <code>https</code> only, a host, no credentials in the address, never the cloud metadata range (a local model server on the same machine is allowed). What an address answers is never quoted back verbatim. The HTTP client speaks HTTP and HTTPS only and follows redirects only to HTTPS, only for BookStack.</li>
+<li><strong>Secrets on profiles</strong> are kept only for the address they were stored against.</li>
+<li><strong>Host headers:</strong> <code>Host</code> is used for the addresses CourseForge hands out only when it looks like a host, and <code>X-Forwarded-Host</code> never; behind a rewriting proxy set <code>app.public_url</code> and <code>mcp.public_url</code>.</li>
+<li><strong>Throttling:</strong> sign-ins and password changes are throttled per account and per address, in the browser and over MCP.</li>
+<li><strong>Rendering:</strong> previews are sanitised with DOMPurify with <code>&lt;style&gt;</code>, forms and inline <code>style</code> attributes forbidden, because the author of the text is a language model and the preview lives in the application&#39;s own origin. MathJax runs without the packages that could fetch extensions or create <code>javascript:</code> links.</li>
+<li><strong>MCP:</strong> a bearer token, an <code>Origin</code> check against <code>mcp.allowed_origins</code>, scopes that only narrow, and connection tokens minted over MCP that die with the connection that minted them.</li>
+</ul>
+<h2 id="backups">Backups<a class="anchor" href="#backups" aria-label="Link to this section">#</a></h2>
+<p><code>data/</code> is the installation: <code>app.sqlite</code>, <code>config.json</code> and the backups of the program that updates make. Back it up like the secret it is. On a machine shared with others, look at the permissions of <code>app.sqlite</code> as well: installations that began with 5.6 create it for the server&#39;s account and its group alone (<code>660</code>), older ones left that to the machine. <code>chmod 660 data/app.sqlite</code> puts it right. The program backups are single zip files on purpose; as folders they would be a second copy of CourseForge that somebody could run.</p>
+
+</article>
+<footer class="doc-foot"><a href="https://github.com/ZcarecroW/CourseForge/edit/main/docs/pages/security.md" rel="noopener"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="14" y1="5" x2="19" y2="10"/><path d="m9,20l-6,1,1-6L15.464,3.536c1.381-1.381,3.619-1.381,5,0h0c1.381,1.381,1.381,3.619,0,5l-11.464,11.464Z"/><line x1="16.5" y1="7.5" x2="8" y2="16"/></svg>Edit this page on GitHub</a><span>CourseForge 5.7.0 · MIT licence</span></footer>
+<nav class="pager" aria-label="Previous and next"><a class="pager__prev" href="../accounts/"><span><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12L3 12L3.5 12"/><path d="M10 19L3 12L10 5"/></svg>Previous</span><strong>Accounts</strong></a><a class="pager__next" href="../updates/"><span>Next<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12L21 12L20.5 12"/><path d="M14 19L21 12L14 5"/></svg></span><strong>Updates</strong></a></nav>
+</main>
+<aside class="toc" aria-label="On this page"><p class="toc__title">On this page</p><ul><li class="toc--2"><a href="#what-the-results-mean">What the results mean</a></li><li class="toc--2"><a href="#if-it-does-not-pass">If it does not pass</a></li><li class="toc--2"><a href="#what-you-can-do-yourself">What you can do yourself</a></li><li class="toc--2"><a href="#the-safest-arrangement">The safest arrangement</a></li><li class="toc--2"><a href="#serving-it-somewhere-other-than-apache">Serving it somewhere other than Apache</a></li><li class="toc--2"><a href="#the-data-directory-guards-itself">The data directory guards itself</a></li><li class="toc--2"><a href="#the-php-floor">The PHP floor</a></li><li class="toc--2"><a href="#hardening-applied-regardless-of-the-server">Hardening applied regardless of the server</a></li><li class="toc--2"><a href="#backups">Backups</a></li></ul></aside>
+</div>
+<dialog class="search" aria-label="Search the documentation"><form method="dialog" class="search__box" role="search"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="20.5" y1="20.5" x2="15" y2="15"/><circle cx="10" cy="10" r="7"/></svg><input type="search" placeholder="Search the documentation" aria-label="Search" autocomplete="off" spellcheck="false"><button class="search__close" value="close" aria-label="Close search">Esc</button></form><ul class="search__results" role="listbox"></ul><p class="search__hint">Type to search every page. <kbd>↑</kbd> <kbd>↓</kbd> to move, <kbd>Enter</kbd> to open.</p></dialog>
+</body>
+</html>
