@@ -146,7 +146,15 @@ A reference from one page of the course to another ("as you saw in *Mixing and k
 
 A simple way to format text with ordinary characters: `**bold**` for bold, `##` for a heading, `-` for a list. Pages are stored this way.
 
-You can ignore it: beside the text, the editor shows the page as your readers will see it.
+You can ignore it: beside the text, the editor shows the page as your readers will see it. It becomes useful when you [take a course along](export.md), because a great many programs can read it.
+
+### Export
+
+Downloading a course as files to your own computer, to read it in another program or to keep a copy. See [Taking a course with you](export.md).
+
+### ZIP
+
+One file with several others packed into it. Your computer unpacks it: in Windows with a right click and **Extract All…**, on a Mac with a double click.
 
 ## The server
 

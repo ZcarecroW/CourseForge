@@ -44,6 +44,7 @@ src/Ai/Run/           RunManager, BatchDriver, LiveDriver
 src/Mcp/              Server (both protocol eras), Tools, Tool, Scopes, Resolve, Args, Prompts
 src/Mcp/Handlers/     one class per tool group
 src/Publish/          BookStackClient, Publisher, TargetPublisher
+src/Export/           Readers, CourseExport, PageText - a course as Markdown files
 src/Update/           GitHub, Release, Archive, Updater
 src/Api/              one controller per resource
 
@@ -57,7 +58,7 @@ docs/                 these pages: Markdown, the generator, images and diagrams
 
 Dependencies are vendored ES modules reached through bare specifiers in an import map, so application code reads `import { ref } from 'vue'` exactly as in a bundled project while deployment stays a file copy. The `@/` prefix gives every module an absolute path to any other.
 
-**Every asset URL carries the release** (`?v=5.6.0`). With no build step nothing is ever renamed when its contents change, while the caching rules promise `immutable` for a year - so the version stamp is what makes an upgrade reach returning visitors. `php tools/assets.php` writes the stamp into `index.html` after `CF_VERSION` is bumped, and `--check` says whether it was forgotten. Every module is listed in the map individually (a prefix mapping cannot carry a query string), and no module imports another by a relative path (a query string is not inherited). `index.html` is the one file served `no-cache`.
+**Every asset URL carries the release** (`?v=5.7.0`). With no build step nothing is ever renamed when its contents change, while the caching rules promise `immutable` for a year - so the version stamp is what makes an upgrade reach returning visitors. `php tools/assets.php` writes the stamp into `index.html` after `CF_VERSION` is bumped, and `--check` says whether it was forgotten. Every module is listed in the map individually (a prefix mapping cannot carry a query string), and no module imports another by a relative path (a query string is not inherited). `index.html` is the one file served `no-cache`.
 
 State is one reactive `state` object in `core/store.js` plus a few derived selectors: anything two views need lives in the store, anything one view needs stays in that view. All server traffic goes through `core/api.js`, which attaches the CSRF token, replays a request once after a 419, and turns an error envelope into an `ApiError`.
 

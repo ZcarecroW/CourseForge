@@ -46,7 +46,7 @@ const NAV = [
   { title: 'Start here', icon: 'rocket', pages: ['introduction', 'quick-start', 'how-to', 'costs', 'questions', 'glossary', 'troubleshooting'] },
   { title: 'Set it up', icon: 'server', pages: ['installation', 'ai-account', 'connect-bookstack', 'scheduler'] },
   { title: 'Make a course', icon: 'book', pages: ['interface', 'outline', 'writing-pages', 'runs', 'quality-levels', 'content-details', 'research', 'profiles', 'tags', 'typography'] },
-  { title: 'Publish it', icon: 'upload', pages: ['publishing', 'auto-links', 'bookstackdev'] },
+  { title: 'Publish it', icon: 'upload', pages: ['publishing', 'export', 'auto-links', 'bookstackdev'] },
   { title: 'Use an AI app', icon: 'plug', pages: ['mcp', 'mcp-tools'] },
   { title: 'Look after it', icon: 'shield', pages: ['accounts', 'security', 'updates', 'settings', 'upgrading'] },
   { title: 'Behind the scenes', icon: 'code', pages: ['changelog', 'providers', 'token-economy', 'prompt-library', 'architecture'] },

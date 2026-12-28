@@ -21,7 +21,7 @@ twice, one of the two is wrong after the next release.
 | Screen | On the site |
 |---|---|
 | Profiles | [Profiles](https://zcarecrow.github.io/CourseForge/profiles/) |
-| A course: Structure, Content, Details, Publish | [The outline](https://zcarecrow.github.io/CourseForge/outline/), [Writing pages](https://zcarecrow.github.io/CourseForge/writing-pages/), [Content details](https://zcarecrow.github.io/CourseForge/content-details/), [Publishing](https://zcarecrow.github.io/CourseForge/publishing/) |
+| A course: Structure, Content, Details, Publish, Export | [The outline](https://zcarecrow.github.io/CourseForge/outline/), [Writing pages](https://zcarecrow.github.io/CourseForge/writing-pages/), [Content details](https://zcarecrow.github.io/CourseForge/content-details/), [Publishing](https://zcarecrow.github.io/CourseForge/publishing/), [Taking a course with you](https://zcarecrow.github.io/CourseForge/export/) |
 | Tags, BookStackDev, Connect | [Tags](https://zcarecrow.github.io/CourseForge/tags/), [Better-looking pages](https://zcarecrow.github.io/CourseForge/bookstackdev/), [Working from an AI app](https://zcarecrow.github.io/CourseForge/mcp/) |
 | Administration | [Accounts](https://zcarecrow.github.io/CourseForge/accounts/), [Settings](https://zcarecrow.github.io/CourseForge/settings/), [Prompt library](https://zcarecrow.github.io/CourseForge/prompt-library/), [Updates](https://zcarecrow.github.io/CourseForge/updates/), [Security](https://zcarecrow.github.io/CourseForge/security/) |
 
@@ -1373,7 +1373,7 @@ nearest thing to signing out, and it is permanent rather than resumable.
 
 ### The tool groups
 
-There are a hundred and fifteen tools. They are not listed here, because `tools/list`
+There are a hundred and sixteen tools. They are not listed here, because `tools/list`
 lists them and every one carries its own description, its arguments and an
 annotation saying whether it reads, writes, destroys or spends money. What is
 worth knowing is the shape.
@@ -1390,7 +1390,7 @@ to be told it twice.
 | Group | Tools | What it is for | Spends |
 |---|---|---|---|
 | **account** | 9 | Who you are connected as, your own display name and password, your own connections. Never anybody else's. | no |
-| **courses** | 7 | List, read, create, rename and delete courses, what a course has used, and `get_next_step`, which says what to do next | no |
+| **courses** | 8 | List, read, create, rename, export and delete courses, what a course has used, and `get_next_step`, which says what to do next | no |
 | **research** | 3 | The briefing for the subject: what to look up, and where to store what was found | no |
 | **structure** | 7 | The outline: read the brief, write one, preview it, have CourseForge research the course and design it, or plan what each page alone teaches | yes |
 | **pages** | 14 | Read the brief of a chapter or a page, store plans and pages, edit them, find repeated passages, or have CourseForge plan, write and check | yes |
@@ -2455,7 +2455,8 @@ assets/bookstackdev/  the BookStackDev files as a wiki receives them - the
 config/defaults.json  the shipped configuration: settings, the detail
                       catalogue, the whole prompt library. Replaced by an update
 data/                 config.json (overrides only), app.sqlite, backups/,
-                      updates/, and nothing an update may write
+                      updates/, exports/ for as long as a download takes, and
+                      nothing an update may write
 
 api/index.php         the browser front controller: every route, in one list
 api/mcp.php           the MCP front door: bearer token, no cookie session
@@ -2491,6 +2492,8 @@ src/Mcp/Handlers/     one class per tool group: Account, Course, Structure,
                       Publish, Admin
 src/Update/           GitHub, Release, Archive, Updater
 src/Publish/          BookStackClient, Publisher
+src/Export/           Readers (the programs and their limits), CourseExport,
+                      PageText
 src/Api/              one controller per resource, plus Setup, User, Settings,
                       Config, Update, Connect and BookStackDev
 
@@ -2592,7 +2595,7 @@ bundled project, while deployment stays a file copy. The `@/` prefix gives every
 module an absolute path to any other, so no file depends on where it sits in the
 tree.
 
-**Every asset URL carries the release: `?v=5.6.0`.** No build step means nothing
+**Every asset URL carries the release: `?v=5.7.0`.** No build step means nothing
 is ever renamed when its contents change — `assets/vendor/vue.esm-browser.prod.js`
 is that path in every release — while the caching rules promise `immutable,
 max-age=31536000`. A browser holding an immutable entry does not revalidate, on a
@@ -2986,6 +2989,51 @@ bounded slice itself under the same lease, for the installation with no
 scheduler. The synchronous `push` and `links` routes and the MCP
 `publish_course` tool still run a push to the end inside one request, through
 the same publisher with an unlimited budget.
+
+### Exporting
+
+`Export\CourseExport` turns a course into Markdown files for a program other than
+BookStack; `Export\Readers` is the list of programs, each with how the course is divided,
+how large a file may get, and where that number comes from.
+
+**Headings.** A page starts at `##`, because BookStack owns its title. In a file the course,
+the chapter and the page's title need levels of their own, so everything in a page moves
+down: by two in one single file, by one in a chapter's file, not at all in a file of its
+own. Markdown stops at six; what would be deeper becomes a line in bold. The writing rules
+ask for three levels at most, which is what is left in the worst case. `PageText::below()`
+reads line by line, knows fences inside lists and quotations, and closes one a page forgot
+to close - in BookStack that costs the rest of the page, here it would cost the rest of the
+course.
+
+**Two rounds.** A cross reference has to say in which file its target ended up, and that is
+known only after every page has been measured. So the first round prepares each page with a
+mark in place of every address, and lays out the files; the second writes them and puts the
+addresses in. For the limit, every mark counts as the longest address there can be, so a
+file never ends up larger than it was planned. `AutoLinker` resolves the references, over an
+index whose addresses are those marks. Anchors follow GitHub's rule, with one difference:
+the second heading of a name is `-1` for GitHub and `-2` for Typora, whose `-1` is the first
+(tried in 1.14.18).
+
+**Dividing.** At chapters, then between two pages, inside a page only if it is over the limit
+alone, and never inside a block. As few files as it takes, and those as even as possible: the
+limit is searched for that needs no more files than the one asked for.
+
+**What a file costs.** Typora is not slow because of bytes. Measured with 1.14.18 on Windows,
+from outside, as the processor time one typed letter takes: 300 KB of plain text 38 ms,
+400 KB with 116 code blocks 42 ms, 100 KB with 350 formulas 37 ms, 200 KB with 720 formulas
+133 ms, 400 KB with 1,400 formulas 202 ms. From about 70 ms on it falls behind somebody who
+types. `Readers::weight()` therefore counts 500 bytes for every formula and code block and
+3,000 for every diagram, against a limit of 300 KB. For all others the limit is bytes.
+
+**Formulas.** `\( … \)` becomes `$ … $`, which every one of these programs takes, and every
+other dollar outside code and addresses gets a backslash. Typora reads `\( … \)` too, but
+only since 1.11 and only when it is switched on.
+
+**The answer** is a file in `data/exports/`, complete before the first byte is sent, so that
+an export that fails is an error message and not half a file. It is removed when it has been
+sent, and anything older than an hour with the next export. A course of fifty megabytes takes
+about eight seconds and fifty megabytes of memory: texts are held a chapter at a time, and
+the archive is written out every sixteen megabytes.
 
 ### Data
 

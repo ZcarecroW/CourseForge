@@ -1,12 +1,12 @@
 ---
 title: Finding your way around
 nav: The screens
-description: What is where - the menu, the five tabs of a course, the guided tour, themes, your account and the keyboard.
+description: What is where - the menu, the six tabs of a course, the guided tour, themes, your account and the keyboard.
 for: everyone
 ---
 
 > [!SHORT]
-> The menu is on the left, and what you are working on is beside it. You will spend nearly all your time under **Courses**. Open a course, and its five tabs follow the order of the work: Structure, Content, Details, Publish, Settings.
+> The menu is on the left, and what you are working on is beside it. You will spend nearly all your time under **Courses**. Open a course, and its six tabs follow the order of the work: Structure, Content, Details, Publish, Export, Settings.
 
 ## The window
 
@@ -42,6 +42,7 @@ The other entries of the menu:
 | **Content** | Have the pages written, read them, change them | [Writing pages](writing-pages.md) |
 | **Details** | Decide how much effort goes into the course, how long pages are and what they contain; look for repetitions | [Content details](content-details.md) |
 | **Publish** | Send the course to your wiki | [Publishing](publishing.md) |
+| **Export** | Download the course as files, for Typora, Obsidian and others | [Taking a course with you](export.md) |
 | **Settings** | Name, description, profile, tags, what the course has used, deleting it | |
 
 At the top right, small numbers show how the course is doing: pages written, pages published, pages that have changed since, and links between pages that work.

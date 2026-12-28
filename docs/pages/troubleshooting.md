@@ -108,6 +108,14 @@ CourseForge does not notice, and overwrites it the next time it sends that page.
 
 BookStack needs a [look](bookstackdev.md) for that. If you have one: is the wiki switched on in it, with exactly the address the browser shows?
 
+### Typora does not open the exported file
+
+*The file is too large to render in Typora* means that it is larger than 2 MB. On the tab **Export**, choose **Typora** instead of **One single file**: the course then comes in files Typora can handle. See [Taking a course with you](export.md#in-typora).
+
+### Formulas show dollar signs in Typora
+
+Typora has them switched off at first. **File** › **Preferences** › **Markdown** › **Inline Math**, then restart Typora.
+
 ### A link is only text
 
 The page it leads to is not published yet, or has another title. Publish everything; the log names what it could not find. See [Links between pages](auto-links.md).

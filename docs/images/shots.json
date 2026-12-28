@@ -65,6 +65,18 @@
  "estimate": {
   "alt": "What the selected pages would use, measured before anything is written"
  },
+ "export": {
+  "alt": "The Export tab: the programs to choose from, and the files with their sizes",
+  "marks": [
+   [2, 15.3],
+   [57.2, 15.3],
+   [59.2, 37.2]
+  ]
+ },
+ "export-options": {
+  "alt": "What goes into the files: what one of them holds, how large it may get, and three switches",
+  "narrow": true
+ },
  "invite": {
   "alt": "The form that invites somebody, and the invites that are open"
  },
@@ -98,7 +110,7 @@
   "alt": "The Structure tab with the outline of a course as text, as a preview and with the AI panel",
   "marks": [
    [1.7, 20.2],
-   [37.7, 40.1],
+   [37.7, 41.7],
    [64.5, 12.8],
    [97.7, 24.2],
    [97.7, 64.3]

@@ -17,6 +17,8 @@ correct and decide at every step.
   and have it rewritten.
 - **Published and kept up to date** in [BookStack](https://www.bookstackapp.com/),
   the free wiki - one or several. Only what has changed is sent again.
+- **Or taken along.** Download a course as Markdown files that suit Typora, Obsidian,
+  VS Code, GitHub or Notion.
 - **Your server, your AI.** Free and open source, on ordinary web space, with
   Claude, GPT, Gemini, twenty other providers or a model on your own computer.
 - **Or let your AI app do it.** Claude, Codex, Cursor and others can do everything
@@ -103,6 +105,44 @@ No build step, no package manager, no framework runtime to compile at load time.
 The technical background - why things are built the way they are - is in
 [docs.md](docs.md) and under
 [Architecture](https://zcarecrow.github.io/CourseForge/architecture/).
+
+## What is new in 5.7
+
+- **Take a course with you.** The new tab **Export** gives you a course as Markdown
+  files: for Typora, Obsidian, VS Code, GitHub, Notion or any other Markdown program,
+  or as one single file. No BookStack needed.
+- **Files your program can open.** A whole course in one piece is more than many
+  programs take; Typora refuses everything over 2 MB. So you say where you will read
+  it, and the course is divided to suit: at its chapters, and between two pages where
+  a chapter is too much. How large a file may get can also be set exactly.
+- **Everything still fits together.** Headings are arranged so that course, chapter,
+  page and section stand where they belong, links between pages lead to the right
+  file, and formulas are written the way these programs read them.
+
+You see every file and its size before you download anything. How to open the files in
+each program is explained in
+[Taking a course with you](https://zcarecrow.github.io/CourseForge/export/).
+
+**Your courses stay as they are.** Updating is one click.
+
+> **Your web host uses `open_basedir`, and you are on 5.4 to 5.5.2?** Then these
+> versions refuse to install an update from the browser. Let the scheduler do it, or
+> [update by hand](https://zcarecrow.github.io/CourseForge/updates/#updating-by-hand)
+> once; from 5.6 on it works again.
+
+### Also
+
+- Typora's limit is not only a size. Formulas slow it down far more than text, which
+  was measured, so a chapter full of them is divided earlier.
+- Pages are now written with at most three levels of headings below their title, so
+  that they fit into Markdown's six in one single file as well. Where a page has more,
+  the deepest become a line in bold. A prompt library you have changed stays as it is.
+- Two pages that each have a footnote 1 keep their own when they end up in one file,
+  and a code block somebody forgot to close no longer swallows what comes after it.
+- Connected AI apps can do the same with `export_course`. One that can write files,
+  such as Claude Code, puts the whole course into a folder of yours.
+- Downloading needs PHP's `zip` extension, which updating needs as well. Without it,
+  the files can be downloaded one at a time.
 
 ## What is new in 5.6
 

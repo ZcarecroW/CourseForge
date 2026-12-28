@@ -86,7 +86,11 @@ Not in CourseForge; they never see it. In BookStack you decide: open to everybod
 
 ### Can I publish somewhere other than BookStack?
 
-Not directly. BookStack can export every book as PDF, as a web page, as plain text or as Markdown.
+Publishing goes to BookStack. But you can take every course along as Markdown files on the tab **Export**, for Typora, Obsidian, VS Code, GitHub, Notion and many others, with or without a wiki. See [Taking a course with you](export.md). And BookStack itself can export a book as PDF or as a web page.
+
+### Can I read a course offline?
+
+Yes. Open the course, go to **Export**, choose the program you read in and download the files. See [Taking a course with you](export.md).
 
 ### Can I change a published course?
 

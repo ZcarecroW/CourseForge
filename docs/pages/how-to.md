@@ -144,6 +144,24 @@ Your wiki needs a [[look]] for that: one line that is pasted into BookStack once
 
 In BookStack: open the book, then **Permissions**, or **Delete**. CourseForge never removes anything from a wiki.
 
+## Taking a course with you
+
+### Read a course in Typora, Obsidian or another program
+
+Open the course › **Export** › choose the program › **Download the ZIP**. Unpack it and open the folder in your program. More: [Taking a course with you](export.md)
+
+### Get the whole course as one file
+
+**Export** › **One single file** › **Download the file**. If your program does not open it, it is too large for it: choose the program instead, and the course is divided to suit it.
+
+### Make the files smaller
+
+**Export** › under *What goes into the files*, change **Largest file**. The list on the right shows at once what comes out.
+
+### Keep a copy of a single course
+
+Export it as described above. That copy is for reading. To be able to bring a course back into CourseForge, an administrator needs a [backup](#make-a-backup).
+
 ## Models and money
 
 ### Use a different AI model

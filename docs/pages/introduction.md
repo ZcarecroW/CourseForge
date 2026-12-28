@@ -48,7 +48,7 @@ CourseForge is a program you run yourself, on a web server you rent or own. That
 
 1. **Web space** that offers [[PHP]] 8.5 or newer, as most hosting companies do. [Installing CourseForge](installation.md) is copying files.
 2. **An AI account.** Either a key from an AI company, paid by use - see [Your AI account](ai-account.md) and [What it costs](costs.md) - or an AI app you already pay for, such as Claude or Codex, [connected to CourseForge](mcp.md).
-3. **A BookStack**, the free program that shows the finished courses to your readers. See [Your BookStack](connect-bookstack.md). You can write a course without one and publish it later.
+3. **A BookStack**, the free program that shows the finished courses to your readers. See [Your BookStack](connect-bookstack.md). You can write a course without one, and [take it along as files](export.md) or publish it later.
 4. **About an hour** for setting up, once. If your office has somebody who looks after the website, this is a job for them. Everything after that needs no technical knowledge.
 
 CourseForge itself is free, and so is BookStack. What costs money is the web space and the AI.

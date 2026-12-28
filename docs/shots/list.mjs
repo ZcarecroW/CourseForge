@@ -265,16 +265,33 @@ export function define({ shot, nav, open, tab, page, button, card, answer, wiki,
     ],
   });
 
-  if (wiki) {
-    shot('bookstack', 'The finished course as a book in BookStack', {
-      at: 'https://wiki.example.com/books/baking-bread-at-home', width: 1360, height: 900,
-      go: (p) => p.waitForTimeout(800),
-    });
-    shot('bookstack-page', 'A page of the course in BookStack, with a table and a diagram', {
-      at: 'https://wiki.example.com/books/baking-bread-at-home/page/the-recipe-at-a-glance', width: 1360, height: 900,
-      go: async (p) => { await p.locator('main svg[id*=mermaid], .page-content svg').first().waitFor({ timeout: 20000 }); await p.waitForTimeout(500); },
-    });
-  }
+  const exporting = async (p) => { await open(p); await tab(p, 'Export'); await p.locator('.file-list li').first().waitFor(); };
+  shot('export', 'The Export tab: the programs to choose from, and the files with their sizes', {
+    width: 1280, height: 790, go: exporting,
+    clip: (p) => [p.locator('main')],
+    marks: (p) => [
+      [card(p, 'Where will you read it?'), 'corner'],
+      [card(p, 'What you get'), 'corner'],
+      [button(p, 'Download the ZIP'), 'corner'],
+    ],
+  });
+
+  shot('export-options', 'What goes into the files: what one of them holds, how large it may get, and three switches', {
+    width: 1280, height: 900,
+    go: async (p) => { await exporting(p); await card(p, 'What goes into the files').scrollIntoViewIfNeeded(); await p.waitForTimeout(200); },
+    clip: (p) => [card(p, 'What goes into the files')], narrow: true,
+  });
+
+  // Known without a wiki as well, so that their places are kept: an empty address leaves a picture as it is.
+  const inWiki = (path) => (wiki ? `https://wiki.example.com/books/${path}` : '');
+  shot('bookstack', 'The finished course as a book in BookStack', {
+    at: inWiki('baking-bread-at-home'), width: 1360, height: 900,
+    go: (p) => p.waitForTimeout(800),
+  });
+  shot('bookstack-page', 'A page of the course in BookStack, with a table and a diagram', {
+    at: inWiki('baking-bread-at-home/page/the-recipe-at-a-glance'), width: 1360, height: 900,
+    go: async (p) => { await p.locator('main svg[id*=mermaid], .page-content svg').first().waitFor({ timeout: 20000 }); await p.waitForTimeout(500); },
+  });
 
   shot('look', 'BookStackDev: the features a wiki can be given, each with a switch', {
     width: 1280, height: 800, go: (p) => nav(p, 'BookStackDev'), clip: (p) => [p.locator('main')],

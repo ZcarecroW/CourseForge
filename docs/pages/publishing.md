@@ -63,6 +63,9 @@ Publishing goes on in the background, so you may close the window. Pages without
 
 **A page somebody deleted in the wiki** is created again when you publish the next time.
 
+> [!TIP]
+> No wiki, or a reader who prefers files? The tab beside this one gives you the course as [files to download](export.md).
+
 ## When it does not work
 
 The card of the wiki and the log quote the wiki's own words.
