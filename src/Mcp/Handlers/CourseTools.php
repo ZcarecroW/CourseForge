@@ -9,6 +9,8 @@ use CourseForge\Domain\Profiles;
 use CourseForge\Domain\Projects;
 use CourseForge\Domain\Research;
 use CourseForge\Domain\Transfers;
+use CourseForge\Export\CourseExport;
+use CourseForge\Export\Readers;
 use CourseForge\Mcp\Args;
 use CourseForge\Mcp\Resolve;
 use CourseForge\Mcp\Schema;
@@ -102,6 +104,48 @@ final class CourseTools
                 // tool result, and the answer is built to fit inside it. Whole
                 // pages are dropped rather than the last one being cut in half,
                 // and `content` says which and where to carry on from.
+                maxResultChars: 500000,
+            ),
+
+            new Tool(
+                name: 'export_course',
+                scope: Scopes::COURSES,
+                title: 'Export a course as Markdown files',
+                description: 'The course as Markdown files for a program other than BookStack. Headings move below the '
+                    . 'titles of the course and its chapters, formulas come in dollar signs, cross references are links '
+                    . 'between the files, and no file is larger than the program opens without trouble. Without `file` '
+                    . 'this returns the list of files: folder, name, size. With it, the text of that one file, to be '
+                    . 'saved under its folder and name exactly as given, because the others link to it. In the browser '
+                    . 'the Export tab of the course hands out all of them as one ZIP.',
+                properties: [
+                    'course_id' => Schema::courseId(),
+                    'reader' => Schema::enum(
+                        'The program the files are for. ' . implode(' ', array_map(
+                            static fn(array $reader): string => $reader['key'] . ': ' . $reader['description'],
+                            Readers::catalogue()
+                        )) . ' Left out, it is ' . Readers::DEFAULT . '.',
+                        Readers::keys()
+                    ),
+                    'split' => Schema::enum(
+                        'What one file holds: a chapter, a page, or the whole course. Left out, what suits the program.',
+                        [Readers::CHAPTERS, Readers::PAGES, Readers::ONE]
+                    ),
+                    'max_kb' => Schema::int('The largest a file may get, in kilobytes. Left out, what the program takes well.'),
+                    'contents' => Schema::bool('Whether there is a table of contents with links. On unless you say false.'),
+                    'intros' => Schema::bool(
+                        'Whether the descriptions of the course and its chapters go in. On unless you say false.'
+                    ),
+                    'numbers' => Schema::bool('Whether titles are numbered, "3.2 Title". Off unless you say true.'),
+                    'file' => Schema::int(
+                        'Which file to read: its `file` number in the list. The list has to have been made with the same '
+                        . 'other arguments, which decide what is in which file.',
+                        0
+                    ),
+                ],
+                required: ['course_id'],
+                handler: static fn(Actor $actor, array $args): array => self::exportCourse($actor, Args::of($args)),
+                readOnly: true,
+                idempotent: true,
                 maxResultChars: 500000,
             ),
 
@@ -260,6 +304,44 @@ final class CourseTools
                 ? 'There are no courses yet. Call create_course to make one.'
                 : 'Call get_course with a course_id to see the outline.',
         ];
+    }
+
+    /**
+     * What an export would be, or one file of it.
+     *
+     * @return array<string,mixed>
+     */
+    private static function exportCourse(Actor $actor, Args $args): array
+    {
+        ['project' => $project] = Resolve::course($actor, $args->id());
+        $export = new CourseExport($project, Readers::options([
+            'reader' => $args->str('reader'),
+            'split' => $args->str('split'),
+            'max_kb' => $args->has('max_kb') ? $args->intOrNull('max_kb') : null,
+            'contents' => $args->bool('contents', true),
+            'intros' => $args->bool('intros', true),
+            'numbers' => $args->bool('numbers'),
+        ]));
+
+        if (!$args->has('file')) {
+            $plan = $export->plan();
+            $files = $plan['files'];
+            unset($plan['files'], $plan['can_zip'], $plan['name']);
+            return ['course_id' => (int)$project['id']] + $plan + [
+                'files' => array_map(static fn(array $file, int $i): array => ['file' => $i] + $file, $files, array_keys($files)),
+                'hint' => $files === []
+                    ? 'No page of this course has any text yet, so there is nothing to export.'
+                    : 'Call export_course again with the same arguments and `file` to read one of them.',
+            ];
+        }
+
+        $file = $export->file($args->int('file', -1));
+        if (mb_strlen(Tools::json($file)) > self::ANSWER_CHARS) {
+            throw HttpException::unprocessable('That file holds ' . number_format(strlen($file['text'])) . ' bytes, more than '
+                . 'one answer can carry. Make the list again divided into chapters or pages, with a max_kb of 300 or less, '
+                . 'or let somebody download it on the Export tab of the course.');
+        }
+        return $file;
     }
 
     /**

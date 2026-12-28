@@ -51,10 +51,14 @@ final class PageGenerator
     /** The most earlier text one page is given: fifty thousand tokens, roughly. */
     private const EARLIER_CHARS = 200000;
 
-    /** Enforced in code because the rest of the app depends on it. */
+    /**
+     * Enforced in code because the rest of the app depends on it. Three levels
+     * and no more: in an export the course, the chapter and the page's title
+     * take the first three of Markdown's six.
+     */
     private const NO_HEADING_RULE =
         'Never output a level-1 heading (`# `). The page title is owned by the platform. '
-        . 'Start directly with the content and use `## ` and deeper for internal structure.';
+        . 'Start directly with the content and use `## `, `### ` and at most `#### ` for internal structure.';
 
     /** BookStack renders Markdown; raw or interactive HTML must never appear. */
     private const NO_RAW_HTML_RULE =

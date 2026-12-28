@@ -751,6 +751,26 @@ button.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
   transition: background var(--speed) var(--ease);
 }
 .switch-row:hover { background: var(--surface-2); }
+.switch-row .hint { display: block; }
+/* The same row around a control of another kind: not one large button. */
+.switch-row--still { cursor: default; }
+.switch-row--still:hover { background: transparent; }
+@media (max-width: 560px) { .switch-row--still { flex-wrap: wrap; } }
+
+/* -- the files of an export ------------------------------------------------ */
+.file-list {
+  margin: 0;
+  padding: 0;
+  max-height: 420px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-md);
+  font-size: var(--t-sm);
+}
+.file-list:focus-visible { outline: none; box-shadow: var(--ring); }
+.file-list > li { display: flex; align-items: center; gap: var(--s-2); min-height: 34px; padding: 2px 6px 2px var(--s-3); }
+.file-list > li + li { border-top: 1px solid var(--border-soft); }
 
 /* -- a text field with a glyph in it ---------------------------------------
    Search boxes, mostly. The glyph says what the box is for without a label
@@ -934,6 +954,8 @@ button.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2p
 .level-grid { display: grid; gap: var(--s-3); }
 @container (min-width: 460px) { .level-grid { grid-template-columns: 1fr 1fr; } }
 @container (min-width: 900px) { .level-grid { grid-template-columns: repeat(4, 1fr); } }
+/* Seven of them are no two rows of four: three beside each other at the most. */
+@container (min-width: 760px) { .level-grid--wide { grid-template-columns: repeat(3, 1fr); } }
 .level-card {
   display: flex;
   flex-direction: column;

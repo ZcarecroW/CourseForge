@@ -9,6 +9,7 @@ import StructureTab from '@/views/project/StructureTab.js';
 import ContentTab from '@/views/project/ContentTab.js';
 import DetailsTab from '@/views/project/DetailsTab.js';
 import PublishTab from '@/views/project/PublishTab.js';
+import ExportTab from '@/views/project/ExportTab.js';
 import SettingsTab from '@/views/project/SettingsTab.js';
 
 const TABS = [
@@ -16,12 +17,13 @@ const TABS = [
   { key: 'content', label: 'Content', icon: 'file-text', hint: 'Write, edit and generate the pages' },
   { key: 'details', label: 'Details', icon: 'list-check', hint: 'What every page of this course is made of' },
   { key: 'publish', label: 'Publish', icon: 'upload', hint: 'Where this course goes, and sending it there' },
+  { key: 'export', label: 'Export', icon: 'download', hint: 'The course as Markdown files, for Typora, Obsidian and others' },
   { key: 'settings', label: 'Settings', icon: 'cog', hint: 'Name, prompt, profile, tags and punctuation' },
 ];
 
 export const ProjectView = {
   name: 'ProjectView',
-  components: { AppIcon, ViewHeader, StructureTab, ContentTab, DetailsTab, PublishTab, SettingsTab },
+  components: { AppIcon, ViewHeader, StructureTab, ContentTab, DetailsTab, PublishTab, ExportTab, SettingsTab },
   setup() {
     const project = openCourse;
     const stats = computed(() => project.value?.stats ?? { pages: 0, generated: 0, pushed: 0, dirty: 0, errors: 0, links: {} });

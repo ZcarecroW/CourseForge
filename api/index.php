@@ -13,6 +13,7 @@ require __DIR__ . '/../src/bootstrap.php';
 use CourseForge\Api\BookStackDevController;
 use CourseForge\Api\ConfigController;
 use CourseForge\Api\ConnectController;
+use CourseForge\Api\ExportController;
 use CourseForge\Api\PageController;
 use CourseForge\Api\ProfileController;
 use CourseForge\Api\ProjectController;
@@ -151,6 +152,8 @@ $router->add('POST', 'projects/{id}/chapters/{chapterId}/plan', [WritingControll
 $router->add('GET', 'projects/{id}/overlaps', [WritingController::class, 'overlaps']);
 $router->add('GET', 'projects/{id}/usage', [WritingController::class, 'usage']);
 $router->add('POST', 'projects/{id}/transfer', [ProjectController::class, 'transfer'], admin: true);
+$router->add('GET', 'projects/{id}/export', [ExportController::class, 'show']);
+$router->add('GET', 'projects/{id}/export/download', [ExportController::class, 'download']);
 
 $router->add('POST', 'projects/{id}/tags', [ProjectController::class, 'attachTag']);
 $router->add('PUT', 'projects/{id}/tags', [ProjectController::class, 'updateTag']);

@@ -431,10 +431,11 @@
 /* -- content-specific grids ------------------------------------------------ */
 .grid-model   { grid-template-columns: 1.1fr 1.6fr 0.7fr 0.8fr; align-items: end; }
 .grid-publish { grid-template-columns: minmax(0, 420px) minmax(0, 1fr); align-items: start; }
+.grid-export { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); align-items: start; }
 
 @media (max-width: 1279px) {
   .grid-model { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 1023px) {
-  .grid-model, .grid-publish { grid-template-columns: minmax(0, 1fr); }
+  .grid-model, .grid-publish, .grid-export { grid-template-columns: minmax(0, 1fr); }
 }

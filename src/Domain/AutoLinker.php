@@ -102,9 +102,11 @@ final class AutoLinker
      * put right (Markdown::repairTables()), on the way out like the links and
      * for the same reason: the stored text stays what was written.
      *
+     * @param bool $final whether this is the last pass there will be, as for an export: a target
+     *        without an address becomes plain text, because no later push will turn it into a link
      * @return array{content:string,resolved:int,pending:int,dropped:int,unknown:string[]}
      */
-    public static function apply(string $markdown, LinkIndex $index, int $selfPageId = 0): array
+    public static function apply(string $markdown, LinkIndex $index, int $selfPageId = 0, bool $final = false): array
     {
         $markdown = Markdown::repairTables($markdown);
         $result = ['content' => $markdown, 'resolved' => 0, 'pending' => 0, 'dropped' => 0, 'unknown' => []];
@@ -118,7 +120,7 @@ final class AutoLinker
         $unknown = [];
 
         $result['content'] = self::eachMarker($markdown, static function (string $marker, string $wanted) use (
-            $index, $selfPageId, &$resolved, &$pending, &$dropped, &$unknown
+            $index, $selfPageId, $final, &$resolved, &$pending, &$dropped, &$unknown
         ): string {
             if ($wanted === '') {
                 $dropped++;
@@ -138,7 +140,7 @@ final class AutoLinker
             }
             if ($target['url'] === '') {
                 $pending++; // not published yet – keep the marker for the next push
-                return $marker;
+                return $final ? '(' . $target['title'] . ')' : $marker;
             }
 
             $resolved++;

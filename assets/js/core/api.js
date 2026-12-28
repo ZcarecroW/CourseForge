@@ -123,6 +123,14 @@ async function lateAnswer(name) {
   return null;
 }
 
+/** Tells the application of a refusal that is about who is asking. True when it has told the person. */
+function announce(status, payload, path) {
+  if (status === 401 && path !== 'session') return onUnauthorized() === true;
+  if (status === 403 && payload?.must_change_password === true) return onPasswordDue() === true;
+  if (status === 403 && path.startsWith('admin/')) onDemoted();
+  return false;
+}
+
 /**
  * @param {string} path   route without a leading slash, e.g. `projects/3/pages/9`
  * @param {object} [options]
@@ -157,15 +165,7 @@ export async function api(path, { method = 'GET', body = null, soft = false, ret
   if (status === 419 && retry) {
     return api(path, { method, body, soft, retry: false });
   }
-  let announced = false;
-  if (status === 401 && path !== 'session') {
-    announced = onUnauthorized() === true;
-  }
-  if (status === 403 && payload?.must_change_password === true) {
-    announced = onPasswordDue() === true;
-  } else if (status === 403 && path.startsWith('admin/')) {
-    onDemoted();
-  }
+  const announced = announce(status, payload, path);
 
   if (soft) return payload;
   if (!payload || payload.ok !== true) {
@@ -177,6 +177,32 @@ export async function api(path, { method = 'GET', body = null, soft = false, ret
     );
   }
   return payload;
+}
+
+/**
+ * Fetches a file and hands it to the browser to save.
+ *
+ * Fetched rather than linked to: a server that has to refuse then says why in a
+ * message, instead of leaving a file on the disk with the refusal in it. The
+ * name is the server's, so that it always belongs to what is in the file.
+ */
+export async function download(path) {
+  const response = await fetch(`${ENDPOINT}?r=${encodeURI(path)}`, { credentials: 'same-origin' }).catch(() => null);
+  if (!response) throw new ApiError('The server could not be reached. Check your connection and try again.', 0, null);
+  const name = /filename\*=UTF-8''([^;]+)/.exec(response.headers.get('Content-Disposition') ?? '')?.[1];
+  if (!response.ok || !name) {
+    const payload = await response.json().catch(() => null);
+    throw new ApiError(payload?.error || `The server returned no file (HTTP ${response.status}).`,
+      response.status, payload, announce(response.status, payload, path));
+  }
+  const link = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(await response.blob()), download: decodeURIComponent(name),
+  });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Not at once: some browsers read it only after the click has returned.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
 export const get = (path) => api(path);

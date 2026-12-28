@@ -10,7 +10,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/host.php';
 
-const CF_VERSION = '5.6.0';
+const CF_VERSION = '5.7.0';
 
 /** Absolute path of the installation root (the folder holding index.html). */
 define('CF_ROOT', dirname(__DIR__));

@@ -168,6 +168,15 @@ const WORKSPACE = [
     ],
   },
   {
+    id: 'course-export', view: 'project', tab: 'export', target: '[data-tour="export-reader"]',
+    when: () => state.projects.length > 0,
+    title: 'Export',
+    body: [
+      'The course as Markdown files to download: for Typora, Obsidian, VS Code, GitHub or Notion, or as one single file. Say which program you read in, and CourseForge divides the course into files that program opens without trouble.',
+      'The list beside it shows what you get before you download anything.',
+    ],
+  },
+  {
     id: 'course-settings', view: 'project', tab: 'settings', target: '[data-tour="tab-settings"]',
     when: () => state.projects.length > 0,
     title: 'Course settings',
@@ -178,9 +187,9 @@ const WORKSPACE = [
   {
     id: 'course-none', view: 'projects', target: '[data-tour="view-header"]',
     when: () => state.projects.length === 0,
-    title: 'A course has five tabs',
+    title: 'A course has six tabs',
     body: [
-      'Structure for the outline, Content for the pages, Details for what every page is made of, Publish for sending it to BookStack, and Settings for the name, the profile and the tags.',
+      'Structure for the outline, Content for the pages, Details for what every page is made of, Publish for sending it to BookStack, Export for taking it along as files, and Settings for the name, the profile and the tags.',
       'There is no course yet, so the tour cannot show them; create one afterwards and open it.',
     ],
   },

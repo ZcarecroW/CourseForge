@@ -38,6 +38,12 @@ export function compactNumber(value) {
   return `${Math.round(n / 1000)}k`;
 }
 
+/** 212345 bytes -> "212 KB", in steps of a thousand, as the limits of an export are. */
+export function fileSize(bytes) {
+  if (bytes < 1000) return `${bytes} B`;
+  return bytes < 1_000_000 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
 export function uid() {
   return crypto.randomUUID
     ? crypto.randomUUID()
